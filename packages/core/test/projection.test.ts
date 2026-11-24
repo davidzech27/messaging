@@ -1,0 +1,214 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import type { MessagesPage } from '@bxs/contract';
+import { ME, type StubBeeper, makeRig, msgPath, ofType, sleep, stopAll, waitFor } from './helpers.ts';
+
+afterEach(stopAll);
+
+describe('projection: overlays over the mirror', () => {
+  test('chat flags: the overlay wins while it is active, the mirror shows through when it is gone', async () => {
+    const rig = await makeRig({ seed: (b) => void b.addChat('a', { unreadCount: 3, isLowPriority: true }) });
+    expect(await rig.chat('a')).toMatchObject({ view: 'low', unreadCount: 3, unread: true, lowPriority: true, localOnly: false });
+
+    const read = await rig.call('PATCH', '/api/chats/a', { unread: false, lowPriority: false });
+    expect(read.body).toMatchObject({ view: 'inbox', unreadCount: 0, unread: false, lowPriority: false, localOnly: true });
+    expect(read.body.rev).toBeGreaterThan(0);
+
+    // Beeper's state moves underneath: one more message arrives. Only that one counts as unread.
+    rig.beeper.inbound('a', 'new');
+    await waitFor('the new message to count', async () => (await rig.chat('a')).unreadCount === 1);
+    expect(await rig.chat('a')).toMatchObject({ unreadCount: 1, unread: true, lowPriority: false });
+
+    const marked = await rig.call('PATCH', '/api/chats/a', { unread: true });
+    expect(marked.body).toMatchObject({ unreadCount: 1, unread: true });
+    await rig.call('POST', '/api/dry-run/reset', {});
+    expect(await rig.chat('a')).toMatchObject({ view: 'low', unreadCount: 4, lowPriority: true, localOnly: false });
+  });
+
+  test('mark unread does not change unreadCount; every change bumps rev and emits one chat event', async () => {
+    const rig = await makeRig();
+    const before = await rig.chat('a');
+    const n = ofType(rig.events, 'chat.upserted').length;
+    const after = (await rig.call('PATCH', '/api/chats/a', { unread: true })).body;
+    expect(after).toMatchObject({ unreadCount: 0, unread: true });
+    expect(after.rev).toBeGreaterThan(before.rev);
+    const events = ofType(rig.events, 'chat.upserted').slice(n);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ seq: after.rev, chat: { id: 'a', rev: after.rev, participants: null } });
+    // Same request again: nothing changes, nothing is emitted.
+    const again = (await rig.call('PATCH', '/api/chats/a', { unread: true })).body;
+    expect(again.rev).toBe(after.rev);
+    expect(ofType(rig.events, 'chat.upserted')).toHaveLength(n + 1);
+  });
+
+  test('message overlays: edit, reaction and delete over a mirrored message; re-ingesting the mirror emits nothing', async () => {
+    const rig = await makeRig({
+      seed: (b) => {
+        b.addChat('a');
+        b.addMessage('a', 'mine', { isSender: true, senderID: ME, reactions: [{ participantID: '@other:a', reactionKey: '👍' }] });
+      },
+    });
+    const [m] = await rig.thread('a');
+    expect(m).toMatchObject({ text: 'mine', delivery: 'sent', reactions: [{ key: '👍', count: 1, mine: false }], localOnly: false });
+    const path = msgPath('a', m!.id);
+    expect((await rig.call('PATCH', path, { text: 'mine, edited' })).body).toMatchObject({ text: 'mine, edited', edited: true, localOnly: true });
+    const reacted = (await rig.call('PUT', `${path}/reactions/${encodeURIComponent('👍')}`, {})).body;
+    expect(reacted.reactions).toEqual([{ key: '👍', count: 2, mine: true }]);
+    // Idempotent.
+    expect((await rig.call('PUT', `${path}/reactions/${encodeURIComponent('👍')}`, {})).body.rev).toBe(reacted.rev);
+    expect((await rig.call('DELETE', `${path}/reactions/${encodeURIComponent('👍')}`)).body.reactions).toEqual([{ key: '👍', count: 1, mine: false }]);
+
+    const count = rig.events.length;
+    await rig.core.sync.fetchNewest('a');
+    await rig.core.sync.reconcile(true);
+    expect(rig.events.filter((e, i) => i >= count && e.type !== 'status')).toEqual([]);
+
+    expect((await rig.call('DELETE', path)).body).toMatchObject({ deleted: true, text: '', reactions: [], edited: false });
+    expect((await rig.chat('a')).preview).toBeNull();
+  });
+
+  test('a commit that touches a message and its chat emits the message event first', async () => {
+    const rig = await makeRig();
+    const n = rig.events.length;
+    const message = await rig.send('a', 'ordering');
+    const types = rig.events.slice(n).filter((e) => e.type !== 'status').map((e) => e.type);
+    expect(types.slice(0, 2)).toEqual(['message.upserted', 'chat.upserted']);
+    const chatEvent = ofType(rig.events.slice(n), 'chat.upserted')[0]!;
+    expect(chatEvent.chat.preview).toMatchObject({ text: 'ordering', isMe: true });
+    expect(chatEvent.seq).toBeGreaterThan(message.rev);
+  });
+
+  test('capabilities are flattened: a present capability object without a level means no', async () => {
+    const rig = await makeRig({
+      seed: (b) => {
+        b.addChat('strict', { capabilities: { reply: 2, delete: 1 } });
+        b.addMessage('strict', 'mine', { isSender: true, senderID: ME });
+        b.addChat('open');
+      },
+    });
+    expect((await rig.chat('strict')).can).toEqual({ send: true, reply: true, react: false, edit: false, delete: true });
+    expect((await rig.chat('open')).can).toEqual({ send: true, reply: true, react: true, edit: true, delete: true });
+    const [m] = await rig.thread('strict');
+    const edit = await rig.call('PATCH', msgPath('strict', m!.id), { text: 'x' });
+    expect([edit.status, edit.body.error.code]).toEqual([422, 'unsupported']);
+    expect((await rig.call('PUT', `${msgPath('strict', m!.id)}/reactions/x`, {})).status).toBe(422);
+  });
+});
+
+describe('an archived chat returns to the inbox on a new inbound message', () => {
+  test('dry: the archive is only our overlay, so core lifts it; nothing is written to Beeper', async () => {
+    const rig = await makeRig();
+    expect((await rig.call('PATCH', '/api/chats/a', { archived: true })).body.view).toBe('archive');
+    rig.beeper.inbound('a', 'are you there?');
+    await waitFor('back in inbox', () => rig.core.store.chat('a')?.view === 'inbox');
+    expect(await rig.chat('a')).toMatchObject({ archived: false, view: 'inbox', unread: true, localOnly: false, preview: { text: 'are you there?' } });
+    expect(rig.core.status().dryRun.changes).toBe(0);
+    expect(rig.beeper.writes).toEqual([]);
+  });
+
+  test('live: Beeper unarchives, the mirror follows, core sends no write of its own for it', async () => {
+    const rig = await makeRig();
+    await rig.live();
+    await rig.call('PATCH', '/api/chats/a', { archived: true });
+    await waitFor('archived at Beeper', () => rig.beeper.chats.get('a')?.isArchived === true);
+    await waitFor('overlay retired', () => rig.core.ops.chatOverlays('a').length === 0);
+    rig.beeper.inbound('a', 'ping');
+    await waitFor('back in inbox', () => rig.core.store.chat('a')?.view === 'inbox');
+    await sleep(30);
+    expect(rig.beeper.writes.map((w) => w.name)).toEqual(['archiveChat']);
+  });
+
+  test('loading older history of an archived chat does not unarchive it; an own message from elsewhere does not either', async () => {
+    const rig = await makeRig({
+      seed: (b) => {
+        b.addChat('a');
+        for (let i = 0; i < 45; i++) b.addMessage('a', `old ${i}`);
+      },
+    });
+    await rig.call('PATCH', '/api/chats/a', { archived: true });
+    const first = (await rig.call('GET', '/api/chats/a/messages?limit=50')).body;
+    expect(first.items.length).toBeGreaterThan(20);
+    const mine = rig.beeper.addMessage('a', 'sent from my phone', { isSender: true, senderID: ME, timestamp: new Date().toISOString() });
+    rig.beeper.emit({ type: 'message.upserted', chatID: 'a', ids: [mine.id], entries: [structuredClone(mine)] });
+    await waitFor('own message shown', async () => (await rig.thread('a')).some((m) => m.text === 'sent from my phone'));
+    expect(await rig.chat('a')).toMatchObject({ archived: true, view: 'archive' });
+  });
+});
+
+describe('merged chats are one conversation', () => {
+  function seed(b: StubBeeper) {
+    b.addChat('wa', { network: 'WhatsApp', title: 'Dana', mergedIntoChatID: 'merged' });
+    b.addChat('im', { network: 'iMessage', title: 'Dana', mergedIntoChatID: 'merged' });
+    b.addMessage('wa', 'wa 1');
+    b.addMessage('im', 'im 1');
+    b.addMessage('wa', 'wa 2');
+    b.addMessage('im', 'im 2', { isSender: true, senderID: ME });
+    b.addChat('merged', { title: 'Dana', network: 'WhatsApp', merge: { chatIDs: ['wa', 'im'] }, lastActivity: b.chats.get('im')!.lastActivity });
+    b.chats.get('wa')!.unreadCount = 2;
+    b.addChat('solo');
+    b.addMessage('solo', 'solo 1');
+  }
+
+  test('members are hidden; the merged chat carries the union thread, joined network names and summed unread', async () => {
+    const rig = await makeRig({ seed });
+    const inbox = await rig.chats('inbox');
+    expect(inbox.map((c) => c.id).sort()).toEqual(['merged', 'solo']);
+    const merged = await rig.chat('merged');
+    expect(merged).toMatchObject({ network: 'WhatsApp + iMessage', unreadCount: 2, unread: true, preview: { text: 'im 2', isMe: true } });
+    expect(merged.participants!.filter((p) => p.isMe)).toHaveLength(1);
+    expect((await rig.call('GET', '/api/chats/wa')).status).toBe(404);
+    expect((await rig.call('GET', '/api/chats/wa/messages')).status).toBe(404);
+
+    const thread = await rig.thread('merged');
+    expect(thread.map((m) => [m.text, m.chatId, m.network])).toEqual([
+      ['wa 1', 'merged', 'WhatsApp'],
+      ['im 1', 'merged', 'iMessage'],
+      ['wa 2', 'merged', 'WhatsApp'],
+      ['im 2', 'merged', 'iMessage'],
+    ]);
+    expect((await rig.thread('solo'))[0]!.network).toBeNull();
+    // No event ever named a member chat.
+    const ids = new Set([
+      ...ofType(rig.events, 'chat.upserted').map((e) => e.chat.id),
+      ...ofType(rig.events, 'message.upserted').map((e) => e.message.chatId),
+    ]);
+    expect([...ids].sort()).toEqual(['merged', 'solo']);
+  });
+
+  test('inbound on a member surfaces under the merged id; sends go to the merged id and bind to one row', async () => {
+    const rig = await makeRig({ seed });
+    await rig.live();
+    rig.beeper.inbound('im', 'via imessage');
+    await waitFor('inbound shown', async () => (await rig.thread('merged')).some((m) => m.text === 'via imessage'));
+    expect((await rig.thread('merged')).at(-1)).toMatchObject({ chatId: 'merged', network: 'iMessage' });
+    expect((await rig.chat('merged')).unreadCount).toBe(3);
+
+    const message = await rig.send('merged', 'to dana');
+    expect(message.chatId).toBe('merged');
+    await waitFor('sent', () => rig.core.store.localMessage(message.id)?.delivery === 'sent');
+    expect(rig.beeper.writes[0]).toMatchObject({ name: 'sendMessage', chatId: 'merged' });
+    const rows = (await rig.thread('merged')).filter((m) => m.text === 'to dana');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: message.id, chatId: 'merged', network: 'WhatsApp', delivery: 'sent' });
+  });
+
+  test('paging the union is contiguous across members', async () => {
+    const rig = await makeRig({
+      seed: (b) => {
+        b.addChat('wa', { network: 'WhatsApp', mergedIntoChatID: 'merged' });
+        b.addChat('im', { network: 'iMessage', mergedIntoChatID: 'merged' });
+        for (let i = 0; i < 70; i++) b.addMessage(i % 3 === 0 ? 'im' : 'wa', `m${i}`);
+        b.addChat('merged', { merge: { chatIDs: ['wa', 'im'] } });
+      },
+    });
+    const all: string[] = [];
+    let before: string | null = null;
+    for (let page = 0; page < 10; page++) {
+      const res: MessagesPage = (await rig.call('GET', `/api/chats/merged/messages?limit=25${before ? `&before=${encodeURIComponent(before)}` : ''}`)).body;
+      all.unshift(...res.items.map((m) => m.text));
+      if (!res.hasMore) break;
+      expect(res.items.length).toBe(25);
+      before = res.items[0]!.sortKey;
+    }
+    expect(all).toEqual(Array.from({ length: 70 }, (_, i) => `m${i}`));
+  });
+});

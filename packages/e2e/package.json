@@ -2,5 +2,6 @@
   "name": "@bxs/e2e",
   "private": true,
   "type": "module",
+  "scripts": { "test": "bun test", "typecheck": "tsc -p tsconfig.json" },
   "dependencies": { "@bxs/contract": "workspace:*", "@bxs/fake-beeper": "workspace:*" }
 }

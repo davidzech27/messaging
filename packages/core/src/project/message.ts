@@ -1,0 +1,179 @@
+import type { Attachment, AttachmentKind, Delivery, Message, Reaction } from '@bxs/contract';
+import type { BAttachment, BChat, BMessage } from '../beeper/port.ts';
+import { type OpRow, type Ops, payloadOf } from '../outbox/ops.ts';
+import type { MessageRow, Store, Unit } from '../store.ts';
+import { parseJson, singleLine } from '../util.ts';
+import { sendTarget } from './chat.ts';
+
+const MEDIA_TYPES = new Set(['IMAGE', 'VIDEO', 'VOICE', 'AUDIO', 'FILE', 'STICKER']);
+/** Synthetic participant for reactions that exist only as an overlay. */
+const ME = '\u0000me';
+
+export type MessageBody = Omit<Message, 'rev'>;
+
+export function attachmentKind(a: BAttachment): AttachmentKind {
+  if (a.type === 'img') return 'image';
+  if (a.type === 'video') return 'video';
+  if (a.type === 'audio') return 'audio';
+  return 'file';
+}
+
+export function attachmentUrl(listId: string, messageId: string, index: number): string {
+  return `/api/chats/${encodeURIComponent(listId)}/messages/${encodeURIComponent(messageId)}/attachments/${index}`;
+}
+
+function isSeen(seen: BMessage['seen']): boolean {
+  if (seen === true) return true;
+  if (typeof seen === 'string') return seen !== '';
+  if (seen && typeof seen === 'object') return Object.values(seen).some((v) => v === true || (typeof v === 'string' && v !== ''));
+  return false;
+}
+
+function deliveryOf(status: string | undefined): Delivery {
+  if (status === 'PENDING') return 'sending';
+  if (status === 'FAIL_RETRIABLE' || status === 'FAIL_PERMANENT') return 'failed';
+  return 'sent';
+}
+
+function reactionsOf(raw: BMessage | null, isSelf: (id: string) => boolean, overlays: OpRow[]): Reaction[] {
+  // key -> participants, in first-seen order
+  const byKey = new Map<string, Set<string>>();
+  for (const r of raw?.reactions ?? []) {
+    if (typeof r?.reactionKey !== 'string') continue;
+    const who = isSelf(r.participantID) ? ME : String(r.participantID);
+    byKey.set(r.reactionKey, (byKey.get(r.reactionKey) ?? new Set()).add(who));
+  }
+  for (const op of overlays) {
+    if (op.kind !== 'react') continue;
+    const { key, add } = payloadOf(op, 'react');
+    if (add) byKey.set(key, (byKey.get(key) ?? new Set()).add(ME));
+    else byKey.get(key)?.delete(ME);
+  }
+  const out: Reaction[] = [];
+  for (const [key, who] of byKey) if (who.size > 0) out.push({ key, count: who.size, mine: who.has(ME) });
+  return out;
+}
+
+/** True when the mirror already shows what a completed op did, so its overlay can go. */
+function shown(op: OpRow, raw: BMessage | null, isSelf: (id: string) => boolean): boolean {
+  if (!raw) return false;
+  switch (op.kind) {
+    case 'edit':
+      return (raw.text ?? '') === payloadOf(op, 'edit').text;
+    case 'delete':
+      return raw.isDeleted === true;
+    case 'react': {
+      const { key, add } = payloadOf(op, 'react');
+      const has = (raw.reactions ?? []).some((r) => r.reactionKey === key && isSelf(r.participantID));
+      return has === add;
+    }
+    default:
+      return false;
+  }
+}
+
+export interface MessageContext {
+  store: Store;
+  ops: Ops;
+  isSelf(id: string): boolean;
+}
+
+/** Mirror row + overlays -> the contract Message (without rev). null = not shown to the UI at all. */
+export function projectMessage(ctx: MessageContext, unit: Unit, row: MessageRow): MessageBody | null {
+  if (row.hidden) return null;
+  const { store, ops } = ctx;
+  const raw = parseJson<BMessage>(row.raw);
+  const listId = store.listId(row.chat_id);
+  // An unsent message in a merged chat is labelled with the network it will be routed to.
+  const sourceChatId = row.route_chat_id ?? (row.is_local ? sendTarget(store, listId) : row.chat_id);
+
+  const overlays: OpRow[] = [];
+  for (const op of ops.messageOverlays(row.chat_id, row.id)) {
+    if (op.state === 'done' && shown(op, raw, ctx.isSelf)) ops.retire(unit, op);
+    else overlays.push(op);
+  }
+
+  const isMe = row.is_me === 1;
+  let text = raw ? (raw.text ?? '') : (row.text ?? '');
+  let edited = Boolean(raw?.editedTimestamp);
+  let deleted = raw?.isDeleted === true;
+  for (const op of overlays) {
+    if (op.kind === 'edit') {
+      text = payloadOf(op, 'edit').text;
+      edited = true;
+    } else if (op.kind === 'delete') deleted = true;
+  }
+
+  const attachments: Attachment[] = deleted
+    ? []
+    : (raw?.attachments ?? []).map((a, i) => ({
+        kind: attachmentKind(a),
+        name: a.fileName ?? null,
+        mime: a.mimeType ?? null,
+        bytes: typeof a.fileSize === 'number' ? a.fileSize : null,
+        width: a.size?.width ?? null,
+        height: a.size?.height ?? null,
+        url: a.srcURL || a.id ? attachmentUrl(listId, row.id, i) : null,
+      }));
+
+  let delivery: Delivery | null;
+  let error: string | null = null;
+  if (row.is_local) {
+    delivery = (row.delivery as Delivery | null) ?? 'sent';
+    if (delivery === 'failed') error = row.error ?? 'not sent';
+  } else if (isMe) {
+    delivery = deliveryOf(raw?.sendStatus?.status);
+    if (delivery === 'failed') error = raw?.sendStatus?.message ?? 'not delivered';
+  } else delivery = null;
+
+  const reply = replyOf(ctx, row, raw, listId);
+  const merged = store.members(listId).length > 0;
+  const sourceChat = merged ? parseJson<BChat>(store.chat(sourceChatId)?.raw) : null;
+
+  return {
+    id: row.id,
+    chatId: listId,
+    sortKey: row.sort_key,
+    ts: row.ts,
+    sender: {
+      id: raw?.senderID ?? (isMe ? 'me' : ''),
+      name: raw?.senderName || (isMe ? 'You' : senderName(store, row.chat_id, raw?.senderID)),
+      isMe,
+    },
+    text: deleted ? '' : text,
+    kind: raw?.type === 'NOTICE' ? 'notice' : attachments.length > 0 || MEDIA_TYPES.has(raw?.type ?? '') ? 'media' : 'text',
+    attachments,
+    replyToId: reply.id,
+    replyToText: reply.text,
+    reactions: deleted ? [] : reactionsOf(raw, ctx.isSelf, overlays),
+    edited: edited && !deleted,
+    deleted,
+    delivery,
+    error,
+    sendAt: delivery === 'queued' ? row.send_at : null,
+    seen: isMe && isSeen(raw?.seen),
+    localOnly: row.local_only === 1 || overlays.some((op) => op.state === 'local'),
+    network: merged ? (sourceChat?.network ?? null) : null,
+  };
+}
+
+function senderName(store: Store, chatId: string, senderId: string | undefined): string {
+  if (!senderId) return '';
+  const chat = parseJson<BChat>(store.chat(chatId)?.raw);
+  const user = chat?.participants?.items?.find((p) => p.id === senderId);
+  return user?.fullName || user?.username || senderId;
+}
+
+function replyOf(ctx: MessageContext, row: MessageRow, raw: BMessage | null, listId: string): { id: string | null; text: string | null } {
+  const targetId = raw?.linkedMessageID ?? row.reply_to;
+  if (!targetId) return { id: null, text: null };
+  const { store } = ctx;
+  // The target may be one of our own sends, known to the UI under its local id.
+  const localId = targetId.startsWith('local:') ? targetId : store.binding(targetId, row.chat_id);
+  const target = localId ? store.localMessage(localId) : store.threadMessage(listId, targetId);
+  if (!target) return { id: targetId, text: null };
+  const body = parseJson<MessageBody>(target.proj);
+  if (!body || body.deleted) return { id: target.id, text: null };
+  const quote = body.text ? singleLine(body.text, 140) : (body.attachments[0]?.kind ?? null);
+  return { id: target.id, text: quote };
+}
