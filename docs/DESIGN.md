@@ -30,6 +30,14 @@ Framework: SolidJS 2.0.
   Esc, shows the focused chat again and puts focus back exactly where it was:
   the same place, the same message, the same caret position. Previews only start
   when the pointer itself moves, never when the list moves under it.
+- **Ctrl+O / Ctrl+I jump back and forward, as in vim.** Leaving a chat is a
+  jump only if something was done in it: focus went to its message box or to
+  one of its messages. Walking past chats in the list leaves no trail. What is
+  remembered is the last such place in that chat, so going back lands on the
+  very message, or in the message box with the caret where it was. One entry
+  per chat; from the newest end, Ctrl+O first remembers where you are so Ctrl+I
+  can return. They work from anywhere, including the message box and search.
+  Threads inside a chat, when they exist, get entries of the same kind.
 - **Vocabulary.** A chat or message is *focused*, never "selected". The three
   places focus can be are the chat row, the message box and the transcript.
 
@@ -129,13 +137,13 @@ Focus is always in exactly one of three places.
 
 | Key | Action |
 |---|---|
-| `ArrowUp` / `ArrowDown`, `k` / `j`, `K` / `J` | move; reaching the top loads older messages; `ArrowDown` past the newest returns to the message box (in a chat with no message box, it stays on the newest) |
+| `ArrowUp` / `ArrowDown`, `k` / `j`, `K` / `J` | move; reaching the top loads older messages; `ArrowDown` past the newest returns to the message box if that is where you came from; otherwise it stays on the newest |
 | `r` | reply to the focused message (focus the message box, quoted line above it) |
 | `+` | react (status line prompts for one emoji; Enter on empty input = 👍) |
 | `e` | edit your own message in the message box (Enter saves, Esc cancels) |
 | `Backspace` | delete your own message (press twice), or discard a failed one |
 | `Enter` | open the attachment, or retry a failed send |
-| `Esc` | back to the message box |
+| `Esc` | back to where the transcript was entered from: the message box, or the chat row |
 
 There is no key for read/unread, archive, done, snooze, pin, mute or views. Do not add any.
 

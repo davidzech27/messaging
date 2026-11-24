@@ -1,4 +1,5 @@
 /** Which chat is focused, where in it focus is, and previews. The thread follows the shown chat. */
+import { jumpList } from './jumps.ts';
 import { shown as shownMessages } from './model.ts';
 import type { Restore } from './ui/state.ts';
 import { chats, paging, threads } from './store.ts';
@@ -55,13 +56,97 @@ function follow(): void {
 
 export function startFollowing(): void {
   for (const state of [cursor, search, preview, chats, paging]) state.watch(follow);
+  focusedMessage.watch(() => {
+    if (focusedMessage.get() !== null) noteVisit();
+  });
 }
 
 // ───────────────────────────── Focus ─────────────────────────────
 
 export function focusChat(chatId: string): void {
+  const from = focusedChatId();
+  if (from !== null && from !== chatId && !jumping) leave(from);
   const at = inbox().findIndex((c) => c.id === chatId);
   cursor.set({ id: chatId, index: at >= 0 ? at : cursor.get().index });
+}
+
+// ───────────────────────────── Jumps (Ctrl+O / Ctrl+I) ─────────────────────────────
+// Leaving a chat is a jump only if the user did something in it: put focus in its
+// message box or on one of its messages. Walking past chats in the list leaves no
+// trail. What is remembered is the last such place, so going back lands on the
+// very message, or in the message box with the caret where it was.
+// (Threads inside a chat, when they exist, should get entries of the same kind.)
+
+interface Location extends Restore {
+  chatId: string;
+}
+const jumps = jumpList<Location>();
+/** Where focus last was inside the focused chat, off its row. Null: nothing done here yet. */
+let visit: Restore | null = null;
+let jumping = false;
+
+/** Called whenever focus may have settled somewhere inside the focused chat. */
+function noteVisit(): void {
+  if (preview.get()) return;
+  const here = whereFocusIs();
+  if (here.place !== 'row') visit = here;
+}
+
+/** The message box gained or lost the caret; on losing it, this is the last word on where the caret was. */
+export function noteBox(el: HTMLTextAreaElement, chatId: string): void {
+  // A box that belongs to a previewed chat, or to a chat already left, says nothing about this visit.
+  if (preview.get() || chatId !== focusedChatId() || focusedMessage.get() !== null) return;
+  visit = { place: 'box', message: null, caret: [el.selectionStart, el.selectionEnd], reply: replyTo.get() };
+}
+
+function leave(chatId: string): void {
+  noteVisit();
+  if (visit) jumps.push({ chatId, ...visit });
+  visit = null;
+}
+
+function here(): Location | null {
+  const chatId = focusedChatId();
+  if (chatId === null) return null;
+  noteVisit();
+  return { chatId, ...(visit ?? whereFocusIs()) };
+}
+
+const ROW: Restore = { place: 'row', message: null, caret: null, reply: null };
+
+function go(to: Location): void {
+  if (!chats.get().has(to.chatId)) return;
+  jumping = true;
+  if (focusedChatId() !== to.chatId) {
+    // The thread is rebuilt; its message box takes the caret as it appears.
+    arrival.box = to.place === 'box';
+    arrival.caret = to.caret;
+    focusChat(to.chatId);
+  } else if (to.place === 'box') {
+    focusBox();
+    if (to.caret) box.el?.setSelectionRange(to.caret[0], to.caret[1]);
+  } else box.el?.blur();
+  jumping = false;
+  replyTo.set(to.reply);
+  cameFrom = 'row';
+  focusedMessage.set(to.place === 'transcript' ? to.message : null);
+  visit = to.place === 'row' ? null : { place: to.place, message: to.message, caret: to.caret, reply: to.reply };
+}
+
+/** Ctrl+O (-1) and Ctrl+I (+1). */
+export function jump(delta: -1 | 1): void {
+  // A preview is let go first. The screen has not caught up yet, so where the user
+  // "is" comes from what the preview was holding, not from the page.
+  const held = preview.get()?.restore ?? null;
+  endPreview();
+  if (search.get()) search.set(null);
+  prompt.set(null);
+  help.set(false);
+  editing.set(null);
+  const chatId = focusedChatId();
+  const from = held === null || chatId === null ? here() : { chatId, ...(held.place !== 'row' ? held : (visit ?? ROW)) };
+  const to = delta < 0 ? jumps.back(from) : jumps.forward(from);
+  if (to) go(to);
 }
 
 // ───────────────────────────── Preview ─────────────────────────────
@@ -87,6 +172,7 @@ export function startPreview(chatId: string): void {
   const current = preview.get();
   if (chatId === focusedChatId()) return endPreview();
   if (current?.chatId === chatId) return;
+  if (!current) noteVisit();
   const restore = current?.restore ?? whereFocusIs();
   arrival.box = true;
   arrival.caret = null;
@@ -114,6 +200,8 @@ export function keepPreview(): void {
   arrival.caret = null;
   focusChat(current.chatId);
   preview.set(null);
+  // The user is typing in its message box: that is already something done here.
+  noteVisit();
 }
 
 /** `j` / `k`: to the next or previous row. */
@@ -148,8 +236,15 @@ export function hasBox(): boolean {
   return box.el !== null;
 }
 
+/** Which place the transcript was entered from, so Esc can go back there. */
+let cameFrom: 'row' | 'box' = 'box';
+export function transcriptCameFrom(): 'row' | 'box' {
+  return cameFrom;
+}
+
 /** Into the transcript, newest message focused. */
-export function focusTranscript(): void {
+export function focusTranscript(from: 'row' | 'box'): void {
+  cameFrom = from;
   const chatId = shownChatId();
   const messages = shownMessages((chatId !== null && threads.get().get(chatId)?.messages) || []);
   const newest = messages[messages.length - 1];

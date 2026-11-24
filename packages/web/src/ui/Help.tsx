@@ -10,6 +10,7 @@ const KEYS: ReadonlyArray<readonly [place: string, keys: ReadonlyArray<readonly 
       ['/ ⌘K', 'search. >live >dry >reset'],
       ['o', 'open in Beeper'],
       ['hover', 'preview a chat. type to focus it, esc to let go'],
+      ['ctrl O  ctrl I', 'back and forward through where you were working'],
       ['?', 'this list'],
     ],
   ],
@@ -32,7 +33,7 @@ const KEYS: ReadonlyArray<readonly [place: string, keys: ReadonlyArray<readonly 
       ['e', 'edit'],
       ['backspace', 'delete, twice'],
       ['enter', 'open attachment, retry failed'],
-      ['esc', 'message box'],
+      ['esc', 'back where you came from'],
     ],
   ],
 ];

@@ -5,7 +5,20 @@
 import type { Chat, Message } from '@bxs/contract';
 import { openInBeeper, remove, retry, toggleReaction } from './actions.ts';
 import { safeHref, shown } from './model.ts';
-import { closeSearch, endPreview, focusBox, focusRow, focusTranscript, hasBox, keepPreview, moveFocus, openSearch, toggleHelp } from './nav.ts';
+import {
+  closeSearch,
+  endPreview,
+  focusBox,
+  focusRow,
+  focusTranscript,
+  hasBox,
+  jump,
+  keepPreview,
+  moveFocus,
+  openSearch,
+  toggleHelp,
+  transcriptCameFrom,
+} from './nav.ts';
 import { chats, getMessage, threads } from './store.ts';
 import { loadThread } from './sync.ts';
 import { isComposing } from './ui/dom.ts';
@@ -71,11 +84,11 @@ function rowKey(key: string, chat: Chat | undefined): boolean {
     case 'J':
     case 'K':
       // Straight from the chat row into its messages, newest first.
-      focusTranscript();
+      focusTranscript('row');
       return true;
     case 'Enter':
       // A chat that cannot be written to has no message box; its transcript is the next place.
-      if (!focusBox()) focusTranscript();
+      if (!focusBox()) focusTranscript('row');
       return true;
     case '/':
       openSearch();
@@ -113,11 +126,12 @@ function transcriptKey(key: string, chat: Chat): boolean {
     case 'J':
     case 'ArrowDown':
       if (at < messages.length - 1) focusedMessage.set(messages[at + 1]!.id);
-      // Past the newest is the message box. A chat without one keeps its focus.
-      else if (hasBox()) focusBox();
+      // Past the newest is the message box, if that is where the user came from. Otherwise focus stays.
+      else if (hasBox() && transcriptCameFrom() === 'box') focusBox();
       return true;
     case 'Escape':
-      if (!focusBox()) focusRow();
+      // Back to wherever the transcript was entered from.
+      if (transcriptCameFrom() === 'row' || !focusBox()) focusRow();
       return true;
     case 'Enter':
       if (message.delivery === 'failed') retry(message);
@@ -175,6 +189,16 @@ function confirmRemove(message: Message, chat: Chat, neighbour: string | null): 
   if (cancels) focusedMessage.set(neighbour);
 }
 
+/** Ctrl+O / Ctrl+I work from anywhere, so they are caught before the message box or search sees them. */
+function onJumpKey(e: KeyboardEvent): void {
+  const key = e.key.toLowerCase();
+  if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || (key !== 'o' && key !== 'i') || isComposing(e)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  jump(key === 'o' ? -1 : 1);
+}
+
 export function installKeys(): void {
+  window.addEventListener('keydown', onJumpKey, true);
   window.addEventListener('keydown', onKeyDown);
 }

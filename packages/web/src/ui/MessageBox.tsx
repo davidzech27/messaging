@@ -1,7 +1,7 @@
 import { createEffect, onSettled, Show } from 'solid-js';
 import { saveDraft, saveEdit, send, unsend } from '../actions.ts';
 import { oneLine } from '../model.ts';
-import { endPreview, focusRow, focusTranscript, keepPreview } from '../nav.ts';
+import { endPreview, focusRow, focusTranscript, keepPreview, noteBox } from '../nav.ts';
 import { chats } from '../store.ts';
 import { caretOnFirstLine, followBottom, isComposing } from './dom.ts';
 import { arrival, box, editing, fill, focusedMessage, preview, replyTo } from './state.ts';
@@ -109,7 +109,7 @@ export function MessageBox(props: { chatId: string }) {
     } else if (e.key === 'ArrowUp' && !edit && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && caretOnFirstLine(el)) {
       // From the first line there is nowhere up to go but the transcript. The draft stays put.
       e.preventDefault();
-      focusTranscript();
+      focusTranscript('box');
     } else if (e.key.toLowerCase() === 'z' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !edit && el.value === '') {
       // An empty box has no typing to undo, so undo means the last send.
       if (chat && unsend(chat)) e.preventDefault();
@@ -140,7 +140,11 @@ export function MessageBox(props: { chatId: string }) {
         dir="auto"
         onInput={onInput}
         onKeyDown={onKeyDown}
-        onFocus={() => focusedMessage.set(null)}
+        onFocus={() => {
+          focusedMessage.set(null);
+          noteBox(el, chatId);
+        }}
+        onBlur={() => noteBox(el, chatId)}
       />
     </footer>
   );

@@ -466,6 +466,41 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   );
   await expect('the focus stayed with its chat', async () => (await row()).startsWith('Luca Moretti'));
 
+  // ── Jumps: Ctrl+O goes back to where you were working, Ctrl+I forward again ──
+  const caret = (): Promise<number> => page.evaluate(() => document.querySelector('textarea')?.selectionStart ?? -1);
+  await jump('luca', 'Luca Moretti');
+  await type('abcd');
+  await press('ArrowLeft');
+  await jump('hanna', 'Hanna Sato');
+  await press('Control+o');
+  await expect('Ctrl+O goes back to the chat, its message box, and the caret', async () =>
+    (await row()).startsWith('Luca Moretti') && (await focused()) === 'TEXTAREA' && (await box()) === 'abcd' && (await caret()) === 3,
+  );
+  await press('Control+i');
+  await expect('Ctrl+I goes forward again', async () => (await row()).startsWith('Hanna Sato') && (await focused()) === 'TEXTAREA');
+  await press('Escape', 'K', 'K');
+  const jumpedFrom = await text('.msg.focused');
+  await press('Escape');
+  await expect('Esc from a transcript entered from the chat row goes back to the row', async () =>
+    (await focused()) === 'BODY' && (await count('.msg.focused')) === 0,
+  );
+  await press('j', 'j');
+  await expect('walked two chats down the list', async () => !(await row()).startsWith('Hanna Sato'));
+  const passing = await row();
+  await press('Control+o');
+  await expect('Ctrl+O returns to the very message', async () =>
+    jumpedFrom !== '' && (await row()).startsWith('Hanna Sato') && (await text('.msg.focused')) === jumpedFrom,
+  );
+  await press('Control+i');
+  await expect('Ctrl+I returns to the chat that was only passed through, on its row', async () =>
+    (await row()) === passing && (await count('.msg.focused')) === 0 && (await focused()) === 'BODY',
+  );
+  await press('Control+o', 'Control+o');
+  await expect('chats merely walked past left no trail: two steps back is the first chat worked in', async () =>
+    (await row()).startsWith('Luca Moretti') && (await box()) === 'abcd',
+  );
+  await press('ControlOrMeta+a', 'Backspace');
+
   // ── Preview on hover: look without focusing, and get everything back ──
   const hover = async (name: string): Promise<void> => {
     const at = await page.evaluate((n) => {
@@ -483,7 +518,6 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   };
   const reads = (): Promise<number> =>
     page.evaluate(() => window.__mock.requests.filter((r) => r.method === 'PATCH' && (r.body as { unread?: boolean }).unread !== undefined).length);
-  const caret = (): Promise<number> => page.evaluate(() => document.querySelector('textarea')?.selectionStart ?? -1);
 
   await jump('luca', 'Luca Moretti');
   await press('Escape');
