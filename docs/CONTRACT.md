@@ -1,5 +1,9 @@
 # bxs contract v1 (normative)
 
+> Amended 2026-11-24 before first release: snooze removed (no `snoozedUntil`, no
+> `snoozed` view), undo-send on by default (`undoSendMs` 5000), and reading made
+> explicitly receipt-free. See sections 4 and 5.
+
 Types and URLs live in `packages/contract/src/index.ts`. This document says what
 they mean. If the two disagree, stop and flag it; do not guess.
 
@@ -66,8 +70,8 @@ is removed from the list.
 
 ## 3. Writes, the outbox and the dry-run gate
 
-Every write (send, edit, delete, react, archive, read, unread, snooze, pin,
-mute, low priority) follows the same path:
+Every write (send, edit, delete, react, archive, read, unread, pin, mute, low
+priority) follows the same path:
 
 1. core validates and commits the effect to the local store as an **overlay**
    on top of the mirrored Beeper state, and records an outbox op.
@@ -114,7 +118,8 @@ attach to the local row, not appear as a second message.
 
 **Send.** `POST messages` with a fresh `clientId`.
 - `201` + Message (`delivery: 'queued'`, `sendAt` = requested time or now +
-  `settings.undoSendMs`). Same `clientId` again: `200` + the existing Message,
+  `settings.undoSendMs`, default 5000). Until `sendAt` the message has not left
+  the machine and `DELETE` cancels it: that is undo send. Same `clientId` again: `200` + the existing Message,
   nothing new is sent.
 - `422 unsupported` if `chat.can.send` is false; `400` if text is empty after
   trim or longer than 20000 chars, or clientId is malformed.
@@ -154,24 +159,24 @@ messages, ascending. With `before=<sortKey>` it returns the `limit` messages
 just older. `items` may be empty with `hasMore: true` only when older history
 exists but Beeper is unreachable right now; web must not auto-retry in a loop.
 
-## 5. Chats and triage
+## 5. Chats
 
-`view` is derived by core, in this order: `snoozed` if `snoozedUntil` is in the
-future; else `archive` if `archived`; else `low` if `lowPriority`; else `inbox`.
+There is no triage model in v1 (no "done", no snooze). core exposes Beeper's
+facts and stays out of the way; the owner will design that layer later.
 
-- **Done** = `PATCH {archived: true}`. Maps to Beeper's archive, so it also
-  shows as archived on the user's other Beeper clients (live mode).
-- A done chat returns to the inbox when a new inbound message arrives, in both modes.
-- **Snooze** = `PATCH {snoozedUntil: T}`. core owns the timer. The chat is
-  archived while snoozed. At T, or earlier if a new inbound message arrives,
-  core clears `snoozedUntil`, unarchives, marks it unread and sets
-  `lastActivity` to that moment so it surfaces at the top.
-- `PATCH {archived: false}` on a snoozed chat also clears the snooze. `PATCH {archived: true}`
-  on a snoozed chat clears the snooze and leaves it in `archive`. A `snoozedUntil`
-  that is not in the future is `400`.
-- **Read state**: `PATCH {unread: false}` zeroes `unreadCount`. `PATCH {unread: true}`
-  marks unread without changing `unreadCount`. web decides when to mark read
-  (normally on open).
+`view` mirrors Beeper's own split: `archive` if `archived`; else `low` if
+`lowPriority`; else `inbox`.
+
+- `archived`, `pinned`, `muted`, `lowPriority` are Beeper-backed flags. They can
+  be PATCHed (through the outbox and the gate like any write) but no UI is bound to them in v1.
+- An archived chat returns to the inbox when a new inbound message arrives, in
+  both modes (Beeper does this itself; core does it for a dry-run archive).
+- **Reading is free.** `GET chat`, `GET messages`, search and the event stream
+  never mark anything read and never cause a read receipt, in either mode. A
+  chat becomes read only through an explicit `PATCH {unread: false}`, which zeroes
+  `unreadCount` and, in live mode, sends read receipts. `PATCH {unread: true}`
+  marks unread without changing `unreadCount`. Sending a message does not mark
+  the chat read either; web does that with its own PATCH if it wants to.
 - **Draft**: stored by core, local only, never sent to Beeper, not gated.
 - Lists are ordered by `lastActivity` descending, ties by `id` ascending.
   Pinned chats are NOT floated; `pinned` is just a field.
@@ -241,5 +246,5 @@ Anything not under `/api/` is the built web app (static files, SPA fallback to `
 
 ## 9. Not in v1
 
-Starting new chats, sending attachments, typing indicators, labels,
-multi-select, jumping to an old message from a search hit, email. Leave room; do not build.
+Any triage model (done, snooze, reminders), starting new chats, sending
+attachments, typing indicators, labels, multi-select, jumping to an old message from a search hit, email. Leave room; do not build.

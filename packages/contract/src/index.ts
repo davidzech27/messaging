@@ -31,8 +31,12 @@ export type Mode = 'dry' | 'live';
 
 // ───────────────────────────── Chat ─────────────────────────────
 
-/** Exactly one view per chat at any moment. Derived by core, never by the UI. */
-export type View = 'inbox' | 'snoozed' | 'archive' | 'low';
+/**
+ * Exactly one view per chat at any moment. Mirrors Beeper's own inbox split;
+ * core derives it, the UI never does. There is no triage model in v1: the UI
+ * shows 'inbox' and reaches the rest through search.
+ */
+export type View = 'inbox' | 'archive' | 'low';
 
 export interface ChatPreview {
   /** Single-line plain text; '' for media-only (then `media` says what). */
@@ -74,9 +78,8 @@ export interface Chat {
   unreadCount: number;
   /** True if unreadCount > 0 OR the chat was explicitly marked unread. Use this for styling. */
   unread: boolean;
+  /** Mirrors Beeper's archive flag. */
   archived: boolean;
-  /** Non-null and in the future while snoozed. Core flips the chat back to inbox when it passes. */
-  snoozedUntil: Ms | null;
   pinned: boolean;
   muted: boolean;
   lowPriority: boolean;
@@ -181,7 +184,8 @@ export function localMessageId(clientId: string): string {
 export interface Settings {
   /**
    * Delay between pressing send and handing the message to Beeper, during which
-   * DELETE on the message cancels it. 0 = send immediately. Default 0.
+   * DELETE on the message cancels it (undo send). 0 = send immediately.
+   * Default 5000. Range 0–60000.
    */
   undoSendMs: number;
 }
@@ -235,12 +239,14 @@ export interface MessagesPage {
 
 /** PATCH /api/chats/:id — any subset. Omitted keys are untouched. */
 export interface ChatPatch {
-  /** true = done. */
   archived?: boolean;
-  /** false = mark read through the latest message. true = mark unread. */
+  /**
+   * false = mark read through the latest message (in live mode this sends read
+   * receipts). true = mark unread. This is the ONLY way a chat becomes read:
+   * core never marks anything read on its own, so fetching and displaying a
+   * thread is always receipt-free.
+   */
   unread?: boolean;
-  /** Future time = snooze. null = unsnooze (back to inbox). */
-  snoozedUntil?: Ms | null;
   pinned?: boolean;
   muted?: boolean;
   lowPriority?: boolean;

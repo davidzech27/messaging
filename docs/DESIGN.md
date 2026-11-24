@@ -1,5 +1,9 @@
 # UI design brief
 
+> Amended 2026-11-24 by the owner: SolidJS 2.0 (not Preact). No "done", no
+> snooze, no views: he will design the triage model himself, so build none.
+> Peek: a way to read a chat without marking it read. Undo send is on.
+
 One user, one desktop browser window, keyboard first. The owner asked for the
 most minimalist frontend possible and to be ruthless about visual noise. He
 does not want it to look like Beeper. Treat every pixel that is not his words
@@ -23,7 +27,7 @@ or the other person's words as a cost.
 
 ## Screens (one at a time, full replace)
 
-**List** (inbox by default). Each row is one line:
+**List** (the inbox; there are no other views). Each row is one line:
 `name` · `preview` · `time`. Name in ink (heavier weight if `chat.unread`),
 preview muted and truncated with an ellipsis, relative time muted and right-aligned
 (`now`, `5m`, `3h`, `Tue`, `12 Mar`). The selected row is marked by a flat,
@@ -47,8 +51,35 @@ Delivery: `queued` and `sending` render the message muted; `failed` appends
 the accent-coloured word `failed` (Enter retries, Backspace discards); `sent` renders normally.
 
 **Composer.** A borderless auto-growing textarea at the bottom of the thread
-with the muted placeholder `Reply`. Focused as soon as a thread opens. Enter
-sends, Shift+Enter is a newline. Draft is saved to core (debounced) and restored.
+with the muted placeholder `Reply`. Focused as soon as a thread is opened with
+Enter (not when peeked). Enter sends, Shift+Enter is a newline. Draft is saved
+to core (debounced) and restored.
+
+## Open vs peek (read receipts)
+
+Reading never sends a read receipt by itself; only an explicit
+`PATCH {unread:false}` does. The UI offers two ways into a thread:
+
+- **Enter = open.** Marks the chat read (PATCH) and focuses the composer.
+- **Space = peek.** Shows the same thread but sends nothing: the chat stays
+  unread, here and for the other person. The composer is not focused, so `j`/`k`
+  move through messages. Space or Esc returns to the list with the selection
+  where it was, so `j` Space Space `j` Space walks the inbox like Quick Look.
+  While peeking, the status line shows the muted word `peek`.
+- From a peek, `Enter` (with no message selected) or `r` promotes it to open:
+  marks read and focuses the composer. Sending from a peek also marks read.
+- `u` toggles read/unread from the list or a thread without opening anything.
+- Prefetching a thread never marks it read.
+
+## Undo send
+
+`settings.undoSendMs` defaults to 5000. A sent message sits in `queued` (rendered
+muted) until `sendAt`; it has not left the machine. During that window the status
+line shows `z to undo`. Undo = `DELETE` the message, then put its text back in
+the composer with the caret at the end. Keys: `z` in navigation mode, and
+`Cmd+Z` / `Ctrl+Z` in the composer when the composer is empty (otherwise the
+browser's own text undo applies). Only the most recent send is undoable.
+`>undo N` changes the window in seconds; `>undo 0` turns it off.
 
 **Search / jump** (`/` or `Cmd+K`). The list is replaced by one input and
 results under it: chats first, then message hits (chat name, muted snippet).
@@ -63,7 +94,7 @@ A single muted word, fixed bottom-left, and only when there is something to say:
 - `syncing` during `status.sync.state === 'initial'`.
 - In live mode with everything healthy, the status line is empty.
 - A `notice` event replaces the status line with its text for about 5 seconds (errors in the accent colour).
-- After an undoable action it shows e.g. `done · z to undo` for about 5 seconds.
+- `peek` while peeking. `z to undo` while the last send is still queued.
 
 Local-only messages look exactly like sent messages while in dry mode. In live
 mode, a message with `localOnly: true` carries a muted `local` suffix so
@@ -76,14 +107,12 @@ Navigation mode (list, or thread with composer blurred):
 | Key | Action |
 |---|---|
 | `j` / `k`, arrows | move selection |
-| `Enter` | list: open chat. thread: act on selected message (open attachment / retry failed) |
+| `Enter` | list: open chat (marks read). thread: act on selected message (open attachment / retry failed); in a peek with nothing selected, promote to open |
+| `Space` | list: peek (no read receipt). peek: back to list |
 | `Esc` | thread: back to list. search: close |
-| `e` | done (archive); selection advances to the next chat |
-| `u` | toggle unread |
-| `h` | snooze: status line becomes a prompt `snooze until: ` accepting `1h`, `3h`, `tonight`, `tomorrow`, `mon`..`sun`, `next week` |
-| `z` | undo the last done / snooze / unread / send (if still queued) |
+| `u` | toggle read / unread |
+| `z` | undo the last send while it is still queued |
 | `/`, `Cmd+K` | search / jump |
-| `g i`, `g d`, `g s`, `g l` | views: inbox, done, snoozed, low priority |
 | `r` | thread: focus composer; with a message selected, reply to it |
 | `+` | thread: react to selected message (prompt takes one emoji; Enter with empty input = 👍) |
 | `Backspace` | thread: delete selected own message (press twice to confirm), or discard a failed one |
@@ -92,17 +121,17 @@ Navigation mode (list, or thread with composer blurred):
 
 In the composer: `Enter` send, `Shift+Enter` newline, `Esc` blur to navigation
 mode (second `Esc` returns to the list), `ArrowUp` in an empty composer edits
-your last message (Enter saves, Esc cancels).
+your last message (Enter saves, Esc cancels), `Cmd+Z` in an empty composer undoes the last send.
 
 Commands in the search input (prefix `>`): `>live` (asks to press Enter again
 to confirm), `>dry`, `>reset` (discard dry-run data, confirm the same way),
 `>undo 5` (set undo-send seconds; `>undo 0` turns it off).
 
-Opening a thread marks it read (`PATCH {unread:false}`).
+There is no key for archive, done, snooze, pin, mute or views. Do not add any.
 
 ## Feel
 
-Fast is the feature. Opening a thread, sending and marking done must each
+Fast is the feature. Opening or peeking a thread and sending must each
 paint in the same frame as the key press: apply optimistically, then reconcile
 with the response using the rev rule. Keep previously opened threads in memory
 so reopening is instant. Prefetch the thread under the selection after ~120ms of rest.
