@@ -100,6 +100,18 @@ export function fill(el: HTMLTextAreaElement, text: string): void {
   el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+// ───────────────────────────── Actions ─────────────────────────────
+
+/**
+ * The last chat the user acted on (sent, reacted, edited, deleted, retried, unsent,
+ * opened in Beeper). Every action reports here, so the jump list knows work was done
+ * in a chat even when focus never left its row. New actions must call `acted` too.
+ */
+export const lastAction = cell<{ chatId: string; n: number } | null>(null);
+export function acted(chatId: string): void {
+  lastAction.set({ chatId, n: (lastAction.get()?.n ?? 0) + 1 });
+}
+
 // ───────────────────────────── Status line ─────────────────────────────
 
 export interface Prompt {

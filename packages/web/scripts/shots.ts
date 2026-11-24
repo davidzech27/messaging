@@ -501,6 +501,27 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   );
   await press('ControlOrMeta+a', 'Backspace');
 
+  // Acting on a chat counts as work done there, even from its row; sends and reactions count too.
+  await press('Escape', 'j');
+  const actedOn = await row();
+  const opens = (await sent('POST')).length;
+  await press('o');
+  await expect('o asks core to open the chat in Beeper', async () => (await sent('POST')).length === opens + 1);
+  await press('j', 'j');
+  await press('Control+o');
+  await expect('a chat acted on from its row is a place to jump back to', async () => (await row()) === actedOn && (await focused()) === 'BODY');
+  await jump('flat', 'Flat 4B');
+  await type('jump check');
+  await press('Enter', 'Escape', 'j', 'j', 'Control+o');
+  await expect('after a send, Ctrl+O returns to that chat, caret in its message box', async () =>
+    (await row()).startsWith('Flat 4B') && (await focused()) === 'TEXTAREA',
+  );
+  await press('Escape', 'K', 'K', '+', 'Enter', 'Escape', 'j', 'j', 'Control+o');
+  await expect('after a reaction, Ctrl+O returns to the message reacted to', async () =>
+    (await row()).startsWith('Flat 4B') && (await text('.msg.focused')).includes('👍'),
+  );
+  await press('Escape');
+
   // ── Preview on hover: look without focusing, and get everything back ──
   const hover = async (name: string): Promise<void> => {
     const at = await page.evaluate((n) => {

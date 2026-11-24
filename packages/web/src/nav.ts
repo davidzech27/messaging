@@ -11,6 +11,7 @@ import {
   editing,
   help,
   inbox,
+  lastAction,
   pinned,
   preview,
   prompt,
@@ -59,6 +60,12 @@ export function startFollowing(): void {
   focusedMessage.watch(() => {
     if (focusedMessage.get() !== null) noteVisit();
   });
+  // An action counts as work done in the chat even if focus never left its row.
+  lastAction.watch(() => {
+    if (lastAction.get()?.chatId !== focusedChatId() || preview.get()) return;
+    noteVisit();
+    visit ??= ROW;
+  });
 }
 
 // ───────────────────────────── Focus ─────────────────────────────
@@ -72,8 +79,9 @@ export function focusChat(chatId: string): void {
 
 // ───────────────────────────── Jumps (Ctrl+O / Ctrl+I) ─────────────────────────────
 // Leaving a chat is a jump only if the user did something in it: put focus in its
-// message box or on one of its messages. Walking past chats in the list leaves no
-// trail. What is remembered is the last such place, so going back lands on the
+// message box or on one of its messages, or acted on it (sent, reacted, edited,
+// deleted, retried, unsent, opened it in Beeper). Walking past chats in the list
+// leaves no trail. What is remembered is the last such place, so going back lands on the
 // very message, or in the message box with the caret where it was.
 // (Threads inside a chat, when they exist, should get entries of the same kind.)
 

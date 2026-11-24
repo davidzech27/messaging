@@ -32,7 +32,9 @@ Framework: SolidJS 2.0.
   when the pointer itself moves, never when the list moves under it.
 - **Ctrl+O / Ctrl+I jump back and forward, as in vim.** Leaving a chat is a
   jump only if something was done in it: focus went to its message box or to
-  one of its messages. Walking past chats in the list leaves no trail. What is
+  one of its messages, or an action was taken on it (send, react, edit, delete,
+  retry, unsend, open in Beeper). Every action reports itself through one hook
+  (`acted` in `ui/state.ts`); any action added later must call it too. Walking past chats in the list leaves no trail. What is
   remembered is the last such place in that chat, so going back lands on the
   very message, or in the message box with the caret where it was. One entry
   per chat; from the newest end, Ctrl+O first remembers where you are so Ctrl+I

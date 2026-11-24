@@ -18,7 +18,7 @@ import {
   status,
   threads,
 } from './store.ts';
-import { box, fill, hush, pinned, say, shownChatId } from './ui/state.ts';
+import { acted, box, fill, hush, pinned, say, shownChatId } from './ui/state.ts';
 
 function fail(err: unknown): void {
   say(err instanceof Error ? err.message : String(err), true);
@@ -60,6 +60,7 @@ export function saveDraft(chatId: string, text: string): void {
 }
 
 export function openInBeeper(chat: Chat): void {
+  acted(chat.id);
   api.openInBeeper(chat.id).catch(fail);
 }
 
@@ -100,6 +101,7 @@ function giveBack(chatId: string, text: string): void {
 const lastSent = new Map<string, Sent>();
 
 export function send(chat: Chat, text: string, reply: Message | null): void {
+  acted(chat.id);
   const clientId = crypto.randomUUID();
   const held = threads.get().get(chat.id)?.messages ?? [];
   const mine = [...held].reverse().find((m) => m.sender.isMe);
@@ -154,6 +156,7 @@ export function send(chat: Chat, text: string, reply: Message | null): void {
 export function unsend(chat: Chat): boolean {
   const last = unsendable(lastSent.get(chat.id), Date.now());
   if (!last) return false;
+  acted(chat.id);
   lastSent.delete(chat.id);
   void takeBack(chat, last);
   return true;
@@ -203,6 +206,7 @@ async function takeBack(chat: Chat, sent: Sent): Promise<void> {
 }
 
 export function saveEdit(message: Message, text: string): void {
+  acted(message.chatId);
   void change(
     message,
     (m) => ({ text, edited: m.edited || m.delivery !== 'queued' }),
@@ -212,6 +216,7 @@ export function saveEdit(message: Message, text: string): void {
 
 /** Adds the user's reaction with this key, or removes it if it is already there. */
 export function toggleReaction(message: Message, key: string): void {
+  acted(message.chatId);
   const isMine = (m: Message): boolean => m.reactions.some((r) => r.key === key && r.mine);
   void change(
     message,
@@ -228,6 +233,7 @@ const cancels = (m: Message): boolean => m.delivery === 'queued' || m.delivery =
 
 /** Cancels a queued or failed message outright; anything else becomes a tombstone. */
 export function remove(message: Message): void {
+  acted(message.chatId);
   void change(
     message,
     (m) => (cancels(m) ? null : { deleted: true, text: '', attachments: [] }),
@@ -236,6 +242,7 @@ export function remove(message: Message): void {
 }
 
 export function retry(message: Message): void {
+  acted(message.chatId);
   void change(
     message,
     () => ({ delivery: 'queued', error: null }),

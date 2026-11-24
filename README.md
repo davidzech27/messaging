@@ -41,7 +41,8 @@ It starts in **dry-run**: everything looks sent but nothing leaves your machine
 - `K` from the chat row, or `ArrowUp` from the first line of the message box, steps into the transcript: `r` reply,
   `+` react, `e` edit, `Backspace` twice to delete, `Enter` to open an attachment or retry a failed send.
 - `Ctrl+O` / `Ctrl+I` jump back and forward through the places you were working (a specific
-  message, or the message box with its caret). Chats you only walked past are not remembered.
+  message, or the message box with its caret). Sending, reacting and the like count as working
+  in a chat; chats you only walked past are not remembered.
 - `/` or `Cmd+K` searches chats and messages. `o` opens the chat in Beeper. `?` lists the keys.
 
 There is deliberately no done, snooze, read/unread key or views. The backend
