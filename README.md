@@ -40,9 +40,9 @@ It starts in **dry-run**: everything looks sent but nothing leaves your machine
   your last message (the network's own delete-for-everyone) and gives you the text back.
 - `K` from the chat row, or `ArrowUp` from the first line of the message box, steps into the transcript: `r` reply,
   `+` react, `e` edit, `Backspace` twice to delete, `Enter` to open an attachment or retry a failed send.
-- `Ctrl+O` / `Ctrl+I` jump back and forward through the places you were working (a specific
-  message, or the message box with its caret). Sending, reacting and the like count as working
-  in a chat; chats you only walked past are not remembered.
+- `Ctrl+O` / `Ctrl+I` jump back and forward through where you worked: every send, reaction,
+  edit and the like is a stop (the exact message, or the message box with its caret), and so is
+  the place you left a chat from. Messages and chats you only passed over are not stops.
 - `/` or `Cmd+K` searches chats and messages. `o` opens the chat in Beeper. `?` lists the keys.
 
 There is deliberately no done, snooze, read/unread key or views. The backend

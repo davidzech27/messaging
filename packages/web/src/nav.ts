@@ -60,11 +60,14 @@ export function startFollowing(): void {
   focusedMessage.watch(() => {
     if (focusedMessage.get() !== null) noteVisit();
   });
-  // An action counts as work done in the chat even if focus never left its row.
+  // Every action is a jump point, at the message it was done to, else wherever focus is.
   lastAction.watch(() => {
-    if (lastAction.get()?.chatId !== focusedChatId() || preview.get()) return;
+    const did = lastAction.get();
+    if (!did || did.chatId !== focusedChatId() || preview.get()) return;
     noteVisit();
     visit ??= ROW;
+    const at: Restore = did.messageId !== null ? { place: 'transcript', message: did.messageId, caret: null, reply: null } : whereFocusIs();
+    jumps.push({ chatId: did.chatId, action: true, ...at });
   });
 }
 
@@ -78,17 +81,28 @@ export function focusChat(chatId: string): void {
 }
 
 // ───────────────────────────── Jumps (Ctrl+O / Ctrl+I) ─────────────────────────────
-// Leaving a chat is a jump only if the user did something in it: put focus in its
-// message box or on one of its messages, or acted on it (sent, reacted, edited,
-// deleted, retried, unsent, opened it in Beeper). Walking past chats in the list
-// leaves no trail. What is remembered is the last such place, so going back lands on the
-// very message, or in the message box with the caret where it was.
+// Two kinds of jump point:
+//  - Every action (send, react, edit, delete, retry, unsend, open in Beeper) is one,
+//    at the spot it happened. Several in one chat are several stops.
+//  - Leaving a chat is one, at the place focus last rested in it, but only if the
+//    user did something there: put focus in its message box or on a message, or
+//    acted. A chat has at most one such resting place; merely moving focus from
+//    message to message adds nothing, and walking past chats leaves no trail.
+// Going back lands on the very message, or in the message box with its caret.
 // (Threads inside a chat, when they exist, should get entries of the same kind.)
 
 interface Location extends Restore {
   chatId: string;
+  /** Something was done here, as opposed to focus merely resting here. */
+  action: boolean;
 }
-const jumps = jumpList<Location>();
+const jumps = jumpList<Location>((incoming, existing) => {
+  if (incoming.chatId !== existing.chatId) return null;
+  if (incoming.place === existing.place && incoming.message === existing.message) {
+    return { ...incoming, action: incoming.action || existing.action };
+  }
+  return !incoming.action && !existing.action ? incoming : null;
+});
 /** Where focus last was inside the focused chat, off its row. Null: nothing done here yet. */
 let visit: Restore | null = null;
 let jumping = false;
@@ -109,7 +123,7 @@ export function noteBox(el: HTMLTextAreaElement, chatId: string): void {
 
 function leave(chatId: string): void {
   noteVisit();
-  if (visit) jumps.push({ chatId, ...visit });
+  if (visit) jumps.push({ chatId, action: false, ...visit });
   visit = null;
 }
 
@@ -117,13 +131,17 @@ function here(): Location | null {
   const chatId = focusedChatId();
   if (chatId === null) return null;
   noteVisit();
-  return { chatId, ...(visit ?? whereFocusIs()) };
+  return { chatId, action: false, ...(visit ?? whereFocusIs()) };
 }
 
 const ROW: Restore = { place: 'row', message: null, caret: null, reply: null };
 
-function go(to: Location): void {
-  if (!chats.get().has(to.chatId)) return;
+function go(target: Location): void {
+  if (!chats.get().has(target.chatId)) return;
+  // A message that is gone (deleted, unsent) cannot take focus; its chat's message box stands in.
+  const loaded = threads.get().get(target.chatId)?.messages;
+  const gone = target.place === 'transcript' && loaded !== undefined && !shownMessages(loaded).some((m) => m.id === target.message);
+  const to: Location = gone ? { ...target, place: 'box', message: null, caret: null } : target;
   jumping = true;
   if (focusedChatId() !== to.chatId) {
     // The thread is rebuilt; its message box takes the caret as it appears.
@@ -152,7 +170,7 @@ export function jump(delta: -1 | 1): void {
   help.set(false);
   editing.set(null);
   const chatId = focusedChatId();
-  const from = held === null || chatId === null ? here() : { chatId, ...(held.place !== 'row' ? held : (visit ?? ROW)) };
+  const from = held === null || chatId === null ? here() : { chatId, action: false, ...(held.place !== 'row' ? held : (visit ?? ROW)) };
   const to = delta < 0 ? jumps.back(from) : jumps.forward(from);
   if (to) go(to);
 }

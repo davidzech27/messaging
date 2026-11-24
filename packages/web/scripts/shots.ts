@@ -522,6 +522,30 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   );
   await press('Escape');
 
+  // Within one chat every action is its own stop; messages merely passed over are not.
+  const focusedText = (): Promise<string> => page.evaluate(() => document.querySelector('.msg.focused .text')?.textContent ?? '');
+  await press('K', 'K', 'K', '+', 'Enter');
+  await expect('reacted two up from the newest', async () => (await status()) === 'dry' && (await focusedText()) !== '');
+  const stopOne = await focusedText();
+  await press('K', 'K', 'K', '+', 'Enter');
+  await expect('passed two messages, reacted to the third', async () => (await status()) === 'dry' && (await focusedText()) !== stopOne);
+  const stopTwo = await focusedText();
+  await press('Escape', 'Enter');
+  await type('third stop');
+  await press('Enter');
+  await expect('sent from the message box', async () => (await lastMessage()).includes('third stop') && (await box()) === '');
+  await press('Control+o');
+  await expect('Ctrl+O from the box goes to the last message acted on', async () => (await focusedText()) === stopTwo);
+  await press('Control+o');
+  await expect('then straight to the one before it, skipping messages that were only passed over', async () => (await focusedText()) === stopOne);
+  await press('Control+i');
+  await expect('Ctrl+I steps forward one action', async () => (await focusedText()) === stopTwo);
+  await press('Control+i');
+  await expect('and again, to the message box where the send happened', async () =>
+    (await row()).startsWith('Flat 4B') && (await focused()) === 'TEXTAREA' && (await count('.msg.focused')) === 0,
+  );
+  await press('Escape');
+
   // ── Preview on hover: look without focusing, and get everything back ──
   const hover = async (name: string): Promise<void> => {
     const at = await page.evaluate((n) => {

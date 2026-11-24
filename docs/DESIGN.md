@@ -30,16 +30,23 @@ Framework: SolidJS 2.0.
   Esc, shows the focused chat again and puts focus back exactly where it was:
   the same place, the same message, the same caret position. Previews only start
   when the pointer itself moves, never when the list moves under it.
-- **Ctrl+O / Ctrl+I jump back and forward, as in vim.** Leaving a chat is a
-  jump only if something was done in it: focus went to its message box or to
-  one of its messages, or an action was taken on it (send, react, edit, delete,
-  retry, unsend, open in Beeper). Every action reports itself through one hook
-  (`acted` in `ui/state.ts`); any action added later must call it too. Walking past chats in the list leaves no trail. What is
-  remembered is the last such place in that chat, so going back lands on the
-  very message, or in the message box with the caret where it was. One entry
-  per chat; from the newest end, Ctrl+O first remembers where you are so Ctrl+I
-  can return. They work from anywhere, including the message box and search.
-  Threads inside a chat, when they exist, get entries of the same kind.
+- **Ctrl+O / Ctrl+I jump back and forward, as in vim.** There are two kinds
+  of jump point:
+  - **Every action** (send, react, edit, delete, retry, unsend, open in Beeper)
+    is one, at the spot it happened: the message acted on, or the message box.
+    Several in one chat are several stops. Acting twice in the same spot is one stop.
+  - **Leaving a chat** is one, at the place focus last rested in it, but only if
+    something was done there: focus went to its message box or to a message, or
+    an action was taken. A chat keeps at most one such resting place.
+
+  Moving focus from message to message is never a jump, and walking past chats
+  in the list leaves no trail. Going back lands on the very message, or in the
+  message box with the caret where it was. From the newest end, Ctrl+O first
+  remembers where you are so Ctrl+I can return. They work from anywhere,
+  including the message box and search. A message that has since gone falls back
+  to its chat's message box. Every action reports itself through one hook
+  (`acted` in `ui/state.ts`); any action added later must call it too. Threads
+  inside a chat, when they exist, get entries of the same kind.
 - **Vocabulary.** A chat or message is *focused*, never "selected". The three
   places focus can be are the chat row, the message box and the transcript.
 

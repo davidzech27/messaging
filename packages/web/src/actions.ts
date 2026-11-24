@@ -206,7 +206,7 @@ async function takeBack(chat: Chat, sent: Sent): Promise<void> {
 }
 
 export function saveEdit(message: Message, text: string): void {
-  acted(message.chatId);
+  acted(message.chatId, message.id);
   void change(
     message,
     (m) => ({ text, edited: m.edited || m.delivery !== 'queued' }),
@@ -216,7 +216,7 @@ export function saveEdit(message: Message, text: string): void {
 
 /** Adds the user's reaction with this key, or removes it if it is already there. */
 export function toggleReaction(message: Message, key: string): void {
-  acted(message.chatId);
+  acted(message.chatId, message.id);
   const isMine = (m: Message): boolean => m.reactions.some((r) => r.key === key && r.mine);
   void change(
     message,
@@ -233,7 +233,7 @@ const cancels = (m: Message): boolean => m.delivery === 'queued' || m.delivery =
 
 /** Cancels a queued or failed message outright; anything else becomes a tombstone. */
 export function remove(message: Message): void {
-  acted(message.chatId);
+  acted(message.chatId, message.id);
   void change(
     message,
     (m) => (cancels(m) ? null : { deleted: true, text: '', attachments: [] }),
@@ -242,7 +242,7 @@ export function remove(message: Message): void {
 }
 
 export function retry(message: Message): void {
-  acted(message.chatId);
+  acted(message.chatId, message.id);
   void change(
     message,
     () => ({ delivery: 'queued', error: null }),

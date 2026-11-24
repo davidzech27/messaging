@@ -1,13 +1,14 @@
 /**
  * The jump list behind Ctrl+O / Ctrl+I, after vim's. Plain data, no UI.
  *
- * An entry is a place the user was working. There is at most one per chat (a newer
- * one replaces the older), so going back never visits the same chat twice.
+ * `absorb(incoming, existing)` says when a new entry makes an old one redundant:
+ * it returns the entry to keep in place of both, or null to keep both. That is
+ * how the caller decides what is "the same place".
  */
-export interface JumpList<T extends { chatId: string }> {
-  /** A jump motion happened: remember where the user left from. */
-  push(from: T): void;
-  /** Ctrl+O. `here` is where the user is now; from the tip it is remembered so Ctrl+I can return. */
+export interface JumpList<T> {
+  /** A jump point: remember this place, as the newest. */
+  push(place: T): void;
+  /** Ctrl+O. `here` is where the user is now; from the newest end it is remembered so Ctrl+I can return. */
   back(here: T | null): T | null;
   /** Ctrl+I. */
   forward(here: T | null): T | null;
@@ -15,24 +16,33 @@ export interface JumpList<T extends { chatId: string }> {
 
 const MAX = 100;
 
-export function jumpList<T extends { chatId: string }>(): JumpList<T> {
+export function jumpList<T>(absorb: (incoming: T, existing: T) => T | null): JumpList<T> {
   let entries: T[] = [];
-  /** Index of the entry the user is at; entries.length = at the tip, on no entry. */
+  /** Index of the entry the user is at; entries.length = at the newest end, on no entry. */
   let at = 0;
 
-  const add = (loc: T): void => {
-    entries = entries.filter((e) => e.chatId !== loc.chatId);
-    entries.push(loc);
+  const add = (place: T): void => {
+    let keep = place;
+    entries = entries.filter((existing) => {
+      const merged = absorb(keep, existing);
+      if (merged === null) return true;
+      keep = merged;
+      return false;
+    });
+    entries.push(keep);
     if (entries.length > MAX) entries.shift();
   };
-  /** Standing on an entry for the chat we are still in: keep it current. */
+  /** Standing on an entry that `here` would replace: keep it current. */
   const refresh = (here: T | null): void => {
-    if (here && entries[at]?.chatId === here.chatId) entries[at] = here;
+    const standing = entries[at];
+    if (here === null || standing === undefined) return;
+    const merged = absorb(here, standing);
+    if (merged !== null) entries[at] = merged;
   };
 
   return {
-    push(from) {
-      add(from);
+    push(place) {
+      add(place);
       at = entries.length;
     },
     back(here) {

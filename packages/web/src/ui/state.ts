@@ -103,13 +103,14 @@ export function fill(el: HTMLTextAreaElement, text: string): void {
 // ───────────────────────────── Actions ─────────────────────────────
 
 /**
- * The last chat the user acted on (sent, reacted, edited, deleted, retried, unsent,
- * opened in Beeper). Every action reports here, so the jump list knows work was done
- * in a chat even when focus never left its row. New actions must call `acted` too.
+ * The last thing the user did to a chat (sent, reacted, edited, deleted, retried,
+ * unsent, opened in Beeper). Every action reports here: each one is a jump point.
+ * `messageId` names the message acted on, when there is one. New actions must
+ * call `acted` too.
  */
-export const lastAction = cell<{ chatId: string; n: number } | null>(null);
-export function acted(chatId: string): void {
-  lastAction.set({ chatId, n: (lastAction.get()?.n ?? 0) + 1 });
+export const lastAction = cell<{ chatId: string; messageId: string | null; n: number } | null>(null);
+export function acted(chatId: string, messageId: string | null = null): void {
+  lastAction.set({ chatId, messageId, n: (lastAction.get()?.n ?? 0) + 1 });
 }
 
 // ───────────────────────────── Status line ─────────────────────────────
