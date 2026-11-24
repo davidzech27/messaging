@@ -1,13 +1,12 @@
 import { createEffect, onSettled, Show } from 'solid-js';
 import { saveDraft, saveEdit, send, unsend } from '../actions.ts';
 import { oneLine } from '../model.ts';
-import { endPreview, focusRow, focusTranscript, keepPreview, noteBox } from '../nav.ts';
+import { focusRow, focusTranscript, noteBox } from '../nav.ts';
 import { chats } from '../store.ts';
 import { caretOnFirstLine, followBottom, isComposing } from './dom.ts';
-import { arrival, box, editing, fill, focusedMessage, preview, replyTo } from './state.ts';
+import { arrival, box, editing, fill, focusedMessage, replyTo } from './state.ts';
 
 const DRAFT_SAVE_MS = 400;
-const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
 
 /**
  * The textarea is uncontrolled: its value belongs to the browser (and to an IME
@@ -34,7 +33,7 @@ export function MessageBox(props: { chatId: string }) {
   onSettled(() => {
     box.el = el;
     fill(el, chats.get().get(chatId)?.draft ?? '');
-    // A preview hands the caret over as it begins, and hands it back as it ends.
+    // A jump back into this chat's message box brings the caret with it.
     if (arrival.box) {
       el.focus({ preventScroll: true });
       if (arrival.caret) el.setSelectionRange(arrival.caret[0], arrival.caret[1]);
@@ -63,9 +62,7 @@ export function MessageBox(props: { chatId: string }) {
     () => followBottom(),
   );
 
-  const onInput = (e: Event): void => {
-    // Typing into a previewed chat focuses it. (`fill` also fires input; that is not typing.)
-    if (e.isTrusted) keepPreview();
+  const onInput = (): void => {
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
     followBottom();
@@ -77,15 +74,6 @@ export function MessageBox(props: { chatId: string }) {
     if (isComposing(e)) return;
     const chat = chats.get().get(chatId);
     const edit = editing.get();
-    if (preview.get()) {
-      // Esc lets a preview go; any other real key means the user is working here now.
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        endPreview();
-        return;
-      }
-      if (!MODIFIERS.has(e.key)) keepPreview();
-    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       const text = el.value.trim();

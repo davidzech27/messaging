@@ -1,5 +1,5 @@
 import { createEffect, createMemo, Show } from 'solid-js';
-import { pointerMoved, reveal } from './dom.ts';
+import { reveal } from './dom.ts';
 
 interface Props {
   name: string;
@@ -12,8 +12,6 @@ interface Props {
   snippet?: string;
   focused: boolean;
   onFocusChat(): void;
-  /** The pointer came to rest here (it moved; the page did not move under it). */
-  onHover?(): void;
 }
 
 /** One entry of the list: a chat, or a search result. */
@@ -24,7 +22,7 @@ export function Row(props: Props) {
     if (isFocused) reveal(el);
   });
   return (
-    <div ref={el} class={['row', { focused: focused(), hit: props.snippet !== undefined }]} onClick={() => props.onFocusChat()} onMouseMove={(e) => pointerMoved(e) && props.onHover?.()}>
+    <div ref={el} class={['row', { focused: focused(), hit: props.snippet !== undefined }]} onClick={() => props.onFocusChat()}>
       <div class="top">
         <bdi class={{ strong: props.strong }}>{props.name}</bdi>
         <bdi class="muted small">{props.snippet ?? props.time}</bdi>

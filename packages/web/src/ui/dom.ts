@@ -49,15 +49,3 @@ export function caretOnFirstLine(el: HTMLTextAreaElement): boolean {
   probe.remove();
   return first;
 }
-
-let pointer: { x: number; y: number } | null = null;
-/**
- * True only when the pointer itself moved. Browsers also report a "move" when the
- * page shifts under a resting pointer (a new message reorders the list); acting on
- * that would swap the chat under someone who is typing.
- */
-export function pointerMoved(e: MouseEvent): boolean {
-  const moved = pointer !== null && (pointer.x !== e.screenX || pointer.y !== e.screenY);
-  pointer = { x: e.screenX, y: e.screenY };
-  return moved;
-}

@@ -9,7 +9,6 @@ const KEYS: ReadonlyArray<readonly [place: string, keys: ReadonlyArray<readonly 
       ['enter', 'message box'],
       ['/ ⌘K', 'search. >live >dry >reset'],
       ['o', 'open in Beeper'],
-      ['hover', 'preview a chat. type to focus it, esc to let go'],
       ['ctrl O  ctrl I', 'back and forward through where you were working'],
       ['?', 'this list'],
     ],

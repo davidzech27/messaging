@@ -33,8 +33,6 @@ It starts in **dry-run**: everything looks sent but nothing leaves your machine
 
 - Focusing a chat shows its messages. `j`/`k` or arrows move focus.
 - `Enter` puts the caret in the message box. `Esc` returns to the chat row. That is all they do.
-- Resting the pointer on another chat previews it, caret in its message box.
-  Type and it becomes the focused chat; move away (or `Esc`) and everything is as it was.
 - Nothing is marked read, and no read receipt is sent, unless you send a message in that chat.
 - Sends leave immediately. `Cmd+Z` in an empty message box within 15 s unsends
   your last message (the network's own delete-for-everyone) and gives you the text back.

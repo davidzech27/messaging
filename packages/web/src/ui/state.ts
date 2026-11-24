@@ -42,34 +42,22 @@ function resultChatId({ results, at }: Search): string | null {
   return results.chats[at]?.id ?? results.messages[at - results.chats.length]?.chat.id ?? null;
 }
 
-// ───────────────────────────── Preview ─────────────────────────────
+// ───────────────────────────── Places ─────────────────────────────
 
-/** Where focus was when a preview began, so it can be put back exactly. */
+/** A place focus can be inside a chat, precise enough to put it back exactly. */
 export interface Restore {
   place: 'row' | 'box' | 'transcript';
   message: string | null;
   caret: [number, number] | null;
   reply: Message | null;
 }
-/**
- * Non-null while the pointer rests on another chat's row. That chat's thread is
- * shown and its message box takes the caret, but the focused chat does not change
- * until the user types (or clicks the row).
- */
-export const preview = cell<{ chatId: string; restore: Restore } | null>(null);
-
-/** What the next message box to appear should do: take the caret, and where to put it. */
+/** What the next message box to appear should do: take the caret, and where to put it. Set by a jump. */
 export const arrival: { box: boolean; caret: [number, number] | null } = { box: false, caret: null };
 
-function previewChatId(): string | null {
-  const id = preview.get()?.chatId;
-  return id !== undefined && chats.get().has(id) ? id : null;
-}
-
-/** The chat whose thread is on screen: the focused search result while searching, else a previewed chat, else the focused chat. */
+/** The chat whose thread is on screen: the focused search result while searching, else the focused chat. */
 export function shownChatId(): string | null {
   const s = search.get();
-  return (s && resultChatId(s)) ?? previewChatId() ?? focusedChatId();
+  return (s && resultChatId(s)) ?? focusedChatId();
 }
 
 /** Ids of the rows on screen, for finding the neighbours of the shown chat. */

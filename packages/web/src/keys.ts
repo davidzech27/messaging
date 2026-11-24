@@ -7,13 +7,11 @@ import { openInBeeper, remove, retry, toggleReaction } from './actions.ts';
 import { safeHref, shown } from './model.ts';
 import {
   closeSearch,
-  endPreview,
   focusBox,
   focusRow,
   focusTranscript,
   hasBox,
   jump,
-  keepPreview,
   moveFocus,
   openSearch,
   toggleHelp,
@@ -22,7 +20,7 @@ import {
 import { chats, getMessage, threads } from './store.ts';
 import { loadThread } from './sync.ts';
 import { isComposing } from './ui/dom.ts';
-import { editing, focusedMessage, help, hush, preview, prompt, replyTo, say, search, shownChatId } from './ui/state.ts';
+import { editing, focusedMessage, help, hush, prompt, replyTo, say, search, shownChatId } from './ui/state.ts';
 
 const CONFIRM_MS = 3000;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -42,15 +40,6 @@ function onKeyDown(e: KeyboardEvent): void {
     return;
   }
   if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (preview.get()) {
-    // A previewed chat with no message box: Esc lets it go, any other key works on it.
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      endPreview();
-      return;
-    }
-    if (e.key.length === 1 || e.key.startsWith('Arrow') || e.key === 'Enter') keepPreview();
-  }
   if (dispatch(e.key)) e.preventDefault();
 }
 

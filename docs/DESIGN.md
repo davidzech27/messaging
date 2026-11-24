@@ -24,12 +24,6 @@ Framework: SolidJS 2.0.
   out immediately (`settings.undoSendMs` is 0 and the UI offers no way to change it).
   Undo = `DELETE` the sent message (delete for everyone) and restore its text.
 
-- **Hovering a chat previews it.** Resting the pointer on another chat's row
-  shows that chat with the caret in its message box, without focusing it.
-  Typing (or clicking the row) focuses it for good. Moving the pointer away, or
-  Esc, shows the focused chat again and puts focus back exactly where it was:
-  the same place, the same message, the same caret position. Previews only start
-  when the pointer itself moves, never when the list moves under it.
 - **Ctrl+O / Ctrl+I jump back and forward, as in vim.** There are two kinds
   of jump point:
   - **Every action** (send, react, edit, delete, retry, unsend, open in Beeper)
@@ -79,7 +73,7 @@ held). Name is heavier if `chat.unread`, with a small dot on the right, or the
 count when more than one is unread. Times read like a phone's message list:
 `10:29 AM` today, `Yesterday`, the weekday within a week, then `11/17/26`. The
 focused chat has a flat, barely-there tint; it keeps the tint while focus is in
-the message box and while another chat is previewed. Ordered by `lastActivity`,
+the message box. Ordered by `lastActivity`,
 newest first. No avatars and no network marks.
 
 **Thread.** The shown chat's transcript, bottom-anchored, with the message box

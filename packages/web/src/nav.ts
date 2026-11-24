@@ -1,4 +1,4 @@
-/** Which chat is focused, where in it focus is, and previews. The thread follows the shown chat. */
+/** Which chat is focused, where in it focus is, and jumps. The thread follows the shown chat. */
 import { jumpList } from './jumps.ts';
 import { shown as shownMessages } from './model.ts';
 import type { Restore } from './ui/state.ts';
@@ -13,7 +13,6 @@ import {
   inbox,
   lastAction,
   pinned,
-  preview,
   prompt,
   replyTo,
   rowIds,
@@ -56,14 +55,14 @@ function follow(): void {
 }
 
 export function startFollowing(): void {
-  for (const state of [cursor, search, preview, chats, paging]) state.watch(follow);
+  for (const state of [cursor, search, chats, paging]) state.watch(follow);
   focusedMessage.watch(() => {
     if (focusedMessage.get() !== null) noteVisit();
   });
   // Every action is a jump point, at the message it was done to, else wherever focus is.
   lastAction.watch(() => {
     const did = lastAction.get();
-    if (!did || did.chatId !== focusedChatId() || preview.get()) return;
+    if (!did || did.chatId !== focusedChatId()) return;
     noteVisit();
     visit ??= ROW;
     const at: Restore = did.messageId !== null ? { place: 'transcript', message: did.messageId, caret: null, reply: null } : whereFocusIs();
@@ -109,15 +108,14 @@ let jumping = false;
 
 /** Called whenever focus may have settled somewhere inside the focused chat. */
 function noteVisit(): void {
-  if (preview.get()) return;
   const here = whereFocusIs();
   if (here.place !== 'row') visit = here;
 }
 
 /** The message box gained or lost the caret; on losing it, this is the last word on where the caret was. */
 export function noteBox(el: HTMLTextAreaElement, chatId: string): void {
-  // A box that belongs to a previewed chat, or to a chat already left, says nothing about this visit.
-  if (preview.get() || chatId !== focusedChatId() || focusedMessage.get() !== null) return;
+  // A box that belongs to a chat already left says nothing about this visit.
+  if (chatId !== focusedChatId() || focusedMessage.get() !== null) return;
   visit = { place: 'box', message: null, caret: [el.selectionStart, el.selectionEnd], reply: replyTo.get() };
 }
 
@@ -161,24 +159,14 @@ function go(target: Location): void {
 
 /** Ctrl+O (-1) and Ctrl+I (+1). */
 export function jump(delta: -1 | 1): void {
-  // A preview is let go first. The screen has not caught up yet, so where the user
-  // "is" comes from what the preview was holding, not from the page.
-  const held = preview.get()?.restore ?? null;
-  endPreview();
   if (search.get()) search.set(null);
   prompt.set(null);
   help.set(false);
   editing.set(null);
-  const chatId = focusedChatId();
-  const from = held === null || chatId === null ? here() : { chatId, action: false, ...(held.place !== 'row' ? held : (visit ?? ROW)) };
+  const from = here();
   const to = delta < 0 ? jumps.back(from) : jumps.forward(from);
   if (to) go(to);
 }
-
-// ───────────────────────────── Preview ─────────────────────────────
-// Resting the pointer on another chat's row shows that chat with the caret in its
-// message box. Typing (or clicking the row) focuses it for good; moving the pointer
-// away puts everything back as it was. Previewing reads only: nothing is marked read.
 
 function whereFocusIs(): Restore {
   const el = box.el;
@@ -190,44 +178,6 @@ function whereFocusIs(): Restore {
     caret: inBox ? [el.selectionStart, el.selectionEnd] : null,
     reply: replyTo.get(),
   };
-}
-
-/** The pointer moved onto a chat's row. */
-export function startPreview(chatId: string): void {
-  if (search.get() || help.get() || prompt.get() || editing.get()) return;
-  const current = preview.get();
-  if (chatId === focusedChatId()) return endPreview();
-  if (current?.chatId === chatId) return;
-  if (!current) noteVisit();
-  const restore = current?.restore ?? whereFocusIs();
-  arrival.box = true;
-  arrival.caret = null;
-  preview.set({ chatId, restore });
-}
-
-/** The pointer left: the focused chat is shown again and focus goes back where it was. */
-export function endPreview(): void {
-  const current = preview.get();
-  if (!current) return;
-  const { restore } = current;
-  arrival.box = restore.place === 'box';
-  arrival.caret = restore.caret;
-  // Showing the focused chat again rebuilds its thread and clears thread state; then put it back.
-  preview.set(null);
-  replyTo.set(restore.reply);
-  focusedMessage.set(restore.place === 'transcript' ? restore.message : null);
-}
-
-/** The previewed chat becomes the focused chat. Focus stays where it is: in its message box. */
-export function keepPreview(): void {
-  const current = preview.get();
-  if (!current) return;
-  arrival.box = false;
-  arrival.caret = null;
-  focusChat(current.chatId);
-  preview.set(null);
-  // The user is typing in its message box: that is already something done here.
-  noteVisit();
 }
 
 /** `j` / `k`: to the next or previous row. */
@@ -282,7 +232,6 @@ export function focusTranscript(from: 'row' | 'box'): void {
 // ───────────────────────────── Search, help ─────────────────────────────
 
 export function openSearch(): void {
-  endPreview();
   help.set(false);
   prompt.set(null);
   focusedMessage.set(null);

@@ -4,13 +4,13 @@ import type { Command } from '../model.ts';
 import { oneLine, parseCommand, previewLine } from '../model.ts';
 import { resetDryRun, setMode } from '../actions.ts';
 import { api } from '../api.ts';
-import { closeSearch, endPreview, focusBox, focusChat, focusRow, keepPreview, startPreview } from '../nav.ts';
+import { closeSearch, focusBox, focusChat, focusRow } from '../nav.ts';
 import { applyChats, chats } from '../store.ts';
 import { loadList } from '../sync.ts';
 import { listTime } from '../time.ts';
 import { isComposing } from './dom.ts';
 import { Row } from './Row.tsx';
-import { focusedChatId, inbox, now, preview, search } from './state.ts';
+import { inbox, now, search } from './state.ts';
 
 const NEAR_END_PX = 600;
 const TYPE_AHEAD_MS = 60;
@@ -20,14 +20,12 @@ const NOTHING: SearchResponse = { chats: [], messages: [] };
 export function List(props: { shown: string | null }) {
   let el!: HTMLElement;
   const items = createMemo(inbox);
-  // The tint marks the focused chat, which a preview does not change.
-  const focusedId = createMemo(() => (search.get() ? props.shown : focusedChatId()));
   // Fetch the next page as the scroll position nears the end (the focus does the same in nav.ts).
   const onScroll = (): void => {
     if (el.scrollTop + el.clientHeight > el.scrollHeight - NEAR_END_PX) loadList(true);
   };
   return (
-    <nav ref={el} class="list" onScroll={onScroll} onMouseLeave={() => endPreview()}>
+    <nav ref={el} class="list" onScroll={onScroll}>
       <Show
         when={search.get()}
         fallback={
@@ -39,15 +37,11 @@ export function List(props: { shown: string | null }) {
                 time={listTime(chat().lastActivity, now.get())}
                 preview={previewLine(chat())}
                 unread={chat().unreadCount}
-                focused={chat().id === focusedId()}
+                focused={chat().id === props.shown}
                 onFocusChat={() => {
-                  // Clicking a previewed chat keeps it, caret and all.
-                  if (preview.get()?.chatId === chat().id) return keepPreview();
-                  endPreview();
                   focusChat(chat().id);
                   focusRow();
                 }}
-                onHover={() => startPreview(chat().id)}
               />
             )}
           </For>
