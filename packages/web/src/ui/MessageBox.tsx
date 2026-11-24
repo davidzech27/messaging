@@ -1,10 +1,10 @@
 import { createEffect, onSettled, Show } from 'solid-js';
 import { saveDraft, saveEdit, send, unsend } from '../actions.ts';
-import { oneLine } from '../model.ts';
+import { oneLine, shown, threadMessages } from '../model.ts';
 import { backToRow, noteBox } from '../nav.ts';
-import { chats } from '../store.ts';
+import { chats, threads } from '../store.ts';
 import { followBottom, isComposing } from './dom.ts';
-import { arrival, box, editing, fill, focusedMessage, replyTo } from './state.ts';
+import { arrival, box, editing, fill, focusedMessage, replyTo, threadRoot } from './state.ts';
 
 const DRAFT_SAVE_MS = 400;
 
@@ -64,7 +64,8 @@ export function MessageBox(props: { chatId: string }) {
 
   const onInput = (): void => {
     el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
+    // scrollHeight leaves out the border; the height being set includes it.
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
     followBottom();
     clearTimeout(draftTimer);
     draftTimer = setTimeout(saveDraftNow, DRAFT_SAVE_MS);
@@ -83,7 +84,9 @@ export function MessageBox(props: { chatId: string }) {
         endEdit();
       } else {
         clearTimeout(draftTimer);
-        send(chat, text, replyTo.get());
+        // With a thread focused, what is sent belongs to it: a reply to its newest message.
+        const thread = chat.can.reply ? threadMessages(shown(threads.get().get(chatId)?.messages ?? []), threadRoot.get()) : null;
+        send(chat, text, replyTo.get() ?? thread?.[thread.length - 1] ?? null);
         replyTo.set(null);
         fill(el, '');
       }
@@ -107,15 +110,14 @@ export function MessageBox(props: { chatId: string }) {
         fallback={
           <Show when={replyTo.get()}>
             {(reply) => (
-              <div class="muted clip">
-                {'> '}
+              <div class="quote">
                 <bdi>{oneLine(reply().text) || reply().attachments[0]?.kind}</bdi>
               </div>
             )}
           </Show>
         }
       >
-        <div class="muted">edit</div>
+        <div class="editing">Editing</div>
       </Show>
       <textarea
         ref={el}

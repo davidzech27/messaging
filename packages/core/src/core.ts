@@ -32,6 +32,9 @@ const DEFAULT_UNDO_MS = 0;
 const MAX_UNDO_MS = 60_000;
 
 /** Everything except HTTP: the store, the Beeper connection, the outbox, and the operations the routes call. */
+/** Bump whenever the shape of a projected Chat or Message changes. */
+const PROJECTION_SHAPE = '2';
+
 export class Core {
   readonly store: Store;
   readonly gate: Gate;
@@ -79,6 +82,23 @@ export class Core {
     sync.onStatus = () => this.flushStatus();
     sync.onConnected = () => outbox.kick();
     sync.onReconciled = () => void sender.settle().catch(() => {});
+    this.reprojectIfShapeChanged();
+  }
+
+  /**
+   * The cached Chat and Message objects are stored as JSON. When the contract gains
+   * a field, an existing database still holds the old shape: rebuild them all, once.
+   */
+  private reprojectIfShapeChanged(): void {
+    const { store } = this;
+    if (store.kv('proj_shape') === PROJECTION_SHAPE) return;
+    store.write((unit) => {
+      for (const m of store.sql.query<{ chat_id: string; id: string }, []>('SELECT chat_id, id FROM messages').all()) {
+        unit.touchMessage(m.chat_id, m.id);
+      }
+      for (const c of store.sql.query<{ id: string }, []>('SELECT id FROM chats').all()) unit.touchChat(c.id);
+      store.setKv('proj_shape', PROJECTION_SHAPE);
+    });
   }
 
   /**

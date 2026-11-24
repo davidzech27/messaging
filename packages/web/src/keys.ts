@@ -4,14 +4,30 @@
  */
 import type { Chat, Message } from '@bxs/contract';
 import { openInBeeper, remove, retry, toggleReaction } from './actions.ts';
-import { safeHref, shown, toRuns } from './model.ts';
-import { backToRow, closeSearch, focusBox, focusMessage, focusRow, jump, leapFrom, moveFocus, openSearch, toggleHelp } from './nav.ts';
+import { safeHref, shown, threadMessages, threadsOf, toRuns } from './model.ts';
+import {
+  backToRow,
+  closeSearch,
+  closeThread,
+  enterThread,
+  focusBox,
+  focusMessage,
+  focusRow,
+  jump,
+  leapFrom,
+  leaveThread,
+  moveFocus,
+  openSearch,
+  toggleHelp,
+} from './nav.ts';
 import { chats, getMessage, threads } from './store.ts';
 import { loadThread } from './sync.ts';
 import { isComposing } from './ui/dom.ts';
-import { editing, focusedMessage, help, hush, prompt, replyTo, say, search, shownChatId } from './ui/state.ts';
+import { editing, focusedMessage, help, hush, prompt, replyTo, say, search, shownChatId, threadRoot, times } from './ui/state.ts';
 
 const CONFIRM_MS = 3000;
+/** `t` held at least this long is a peek: the times go away again on release. Shorter is a tap: they stay. */
+const PEEK_MS = 200;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
 const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
@@ -23,6 +39,27 @@ let burst: string | null = null;
 
 /** The message a first Backspace armed for deletion. */
 let armed: { id: string; until: number } | null = null;
+
+/** When `t` went down and turned the times on; null when it is not down, or turned them off. */
+let timesDown: number | null = null;
+
+function timesKey(repeat: boolean): void {
+  if (repeat) return;
+  timesDown = times.get() ? null : performance.now();
+  times.set(!times.get());
+}
+
+function onKeyUp(e: KeyboardEvent): void {
+  if (e.key.toLowerCase() !== 't' || timesDown === null) return;
+  if (performance.now() - timesDown >= PEEK_MS) times.set(false);
+  timesDown = null;
+}
+
+/** The window lost the keyboard mid-press: the key-up will never come, so a peek ends here. */
+function onBlur(): void {
+  if (timesDown !== null) times.set(false);
+  timesDown = null;
+}
 
 function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
@@ -37,7 +74,10 @@ function onKeyDown(e: KeyboardEvent): void {
     return;
   }
   if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (dispatch(e.key)) e.preventDefault();
+  if (e.key === 't' && !search.get() && !help.get()) {
+    e.preventDefault();
+    timesKey(e.repeat);
+  } else if (dispatch(e.key)) e.preventDefault();
 }
 
 function dispatch(key: string): boolean {
@@ -119,7 +159,14 @@ function seriesKey(key: 'J' | 'K', chat: Chat, messages: readonly Message[], at:
 }
 
 function transcriptKey(key: string, chat: Chat): boolean {
-  const messages = shown(threads.get().get(chat.id)?.messages ?? []);
+  const all = shown(threads.get().get(chat.id)?.messages ?? []);
+  // With a thread focused, only its messages are in play.
+  let inThread = threadMessages(all, threadRoot.get());
+  if (inThread && !inThread.some((m) => m.id === focusedMessage.get())) {
+    threadRoot.set(null);
+    inThread = null;
+  }
+  const messages = inThread ?? all;
   const at = messages.findIndex((m) => m.id === focusedMessage.get());
   const message = messages[at];
   // The focused message is gone (cancelled, or reset away): so is the transcript's focus.
@@ -144,8 +191,19 @@ function transcriptKey(key: string, chat: Chat): boolean {
     case 'ArrowDown':
       if (at < messages.length - 1) focusMessage(messages[at + 1]!.id, 'message');
       return true;
+    case 'l': {
+      // Into the thread this message belongs to; again, back out, staying on the message.
+      if (inThread) leaveThread();
+      else {
+        const root = threadsOf(all).rootOf.get(message.id);
+        if (root !== undefined) enterThread(root);
+      }
+      return true;
+    }
     case 'Escape':
-      backToRow();
+      // Out of a thread first: back to the message it was opened from.
+      if (inThread) closeThread();
+      else backToRow();
       return true;
     case 'Enter':
       if (message.delivery === 'failed') retry(message);
@@ -187,6 +245,8 @@ function openAttachment(message: Message): void {
     const href = a.url === null ? null : safeHref(a.url, location.href);
     if (href) return void window.open(href, '_blank', 'noopener,noreferrer');
   }
+  const link = message.links[0] ? safeHref(message.links[0].url) : null;
+  if (link) window.open(link, '_blank', 'noopener,noreferrer');
 }
 
 /** A failed message is discarded at once; anything else needs a second Backspace. */
@@ -216,4 +276,6 @@ function onJumpKey(e: KeyboardEvent): void {
 export function installKeys(): void {
   window.addEventListener('keydown', onJumpKey, true);
   window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onBlur);
 }

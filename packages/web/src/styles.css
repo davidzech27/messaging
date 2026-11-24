@@ -1,18 +1,45 @@
+/*
+ * Two panes: the list, and the focused chat. Bubbles follow Instagram's shape
+ * (iOS) in iMessage's colours; replies and threads follow iMessage.
+ */
 :root {
   color-scheme: light dark;
-  --bg: #fcfcfb;
-  --ink: #1b1b19;
-  --muted: #74746e;
-  --tint: #f0f0ec;
-  --accent: #c2361b;
+  --bg: #ffffff;
+  --side: #f5f5f7;
+  --ink: #111113;
+  --muted: #8a8a8e;
+  /* Their bubbles, reaction chips, the search field. */
+  --tint: #e9e9eb;
+  --row: #e4e4e8;
+  --line: #e2e2e6;
+  /* Outlines of quotes and the line from a quote to its replies: opaque, so overlapping pieces do not show. */
+  --rail: #d4d4d9;
+  --blue: #0a7aff;
+  --mine: linear-gradient(#3f9dff, #1470f5);
+  --accent: #ff3b30;
+
+  /* One knob per measure worth tuning. */
+  --text: 16px;
+  --leading: 20px;
+  --pad-y: 7px;
+  --pad-x: 12px;
+  --round: 18px;
+  --tight: 4px;
+  --gutter: 0px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #141413;
-    --ink: #e5e5e0;
-    --muted: #8b8b84;
-    --tint: #1f1f1d;
-    --accent: #ff7158;
+    --bg: #161618;
+    --side: #1e1e21;
+    --ink: #f2f2f4;
+    --muted: #8e8e93;
+    --tint: #2c2c30;
+    --row: #2f2f34;
+    --line: #2a2a2e;
+    --rail: #46464b;
+    --blue: #0a84ff;
+    --mine: linear-gradient(#2f8fff, #0a6cf0);
+    --accent: #ff453a;
   }
 }
 
@@ -24,41 +51,13 @@
 body {
   background: var(--bg);
   color: var(--ink);
-  font: 15px/24px system-ui, sans-serif;
+  font: 15px/20px system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
-
-/* The list on the left edge, the thread across everything else. The bottom band is the status line's. */
 #app {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  column-gap: 24px;
+  grid-template-columns: 340px minmax(0, 1fr);
   height: 100vh;
-  padding: 16px 16px 48px;
-}
-/* 8px of padding on every region is where the focus tint bleeds past the text. */
-.list,
-.transcript,
-.box,
-.help {
-  padding: 0 8px;
-}
-.list,
-.transcript {
-  overflow-y: auto;
-}
-.thread {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.transcript {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow-anchor: none;
-}
-.runs {
-  margin-top: auto;
 }
 
 .muted {
@@ -71,138 +70,488 @@ body {
   color: var(--accent);
 }
 .small {
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 12px;
+  line-height: 16px;
 }
-.clip,
-.top > * {
+/* Names and previews give way with an ellipsis rather than wrap. */
+.who bdi,
+.box .quote bdi {
+  display: block;
+  text-align: left;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.row,
-.msg {
-  cursor: default;
-}
-.row {
-  margin: 0 -8px;
-  padding: 0 8px;
-}
-.row.focused {
-  background: var(--tint);
-}
-
-/* A chat: name … time, then up to two lines of what was said last, and an unread mark. */
-.row {
-  padding-top: 6px;
-  padding-bottom: 6px;
-  border-radius: 8px;
-  font-variant-numeric: tabular-nums;
-}
-.top,
-.under {
-  display: flex;
-  column-gap: 8px;
-  align-items: baseline;
-}
-/* Only the name gives way. */
-.top > :first-child {
-  flex: 0 1 auto;
-  margin-right: auto;
-}
-.top > :last-child {
-  flex: none;
-}
-.preview {
-  flex: 1;
-  min-width: 0;
+.quote bdi,
+.caption bdi {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.dot,
-.count {
+
+/* ───────────── The list ───────────── */
+
+.side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 8px 44px;
+  background: var(--side);
+}
+.find,
+.search {
   flex: none;
-  align-self: flex-start;
+  margin: 0 8px 8px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--row);
+}
+.side input {
+  width: auto;
+}
+.note {
+  padding: 0 20px 8px;
+}
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.row,
+.msg {
+  cursor: default;
+}
+/* Picture, then name over what was said last and how long ago, then the unread dot. */
+.row {
+  display: flex;
+  align-items: center;
+  column-gap: 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+}
+.row.focused {
+  background: var(--row);
+}
+.avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #9c9ca3;
+  object-fit: cover;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  user-select: none;
+}
+.avatar::before {
+  content: attr(data-initials);
+}
+.who {
+  flex: 1;
+  min-width: 0;
+}
+.name,
+.under {
+  display: flex;
+  white-space: pre;
+}
+.name > .muted {
+  flex: none;
+}
+.under {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+/* Only the words give way; the time is always whole. */
+.ago {
+  flex: none;
+}
+.row.unread .preview {
+  color: var(--ink);
   font-weight: 600;
 }
 .dot {
-  width: 7px;
-  height: 7px;
-  margin-top: 6px;
-  border-radius: 50%;
-  background: var(--ink);
-}
-/* A message hit: name, then as much of the snippet as fits. */
-.row.hit .top > :first-child {
   flex: none;
-  max-width: 45%;
-  margin-right: 0;
-}
-.row.hit .top > :last-child {
-  flex: 1;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--blue);
 }
 
-/* Bubbles: theirs on the left, yours on the right, each as wide as its words up to most of the thread. */
+/* ───────────── The chat ───────────── */
+
+.thread {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  column-gap: 12px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.head .avatar {
+  width: 36px;
+  height: 36px;
+  font-size: 13px;
+}
+.pane {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.transcript {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 20px 4px;
+  overflow-y: auto;
+  overflow-anchor: none;
+}
+.runs {
+  margin-top: auto;
+}
+
+/* A thread is focused: the transcript falls away behind it. */
+.threaded .transcript:not(.over) {
+  filter: blur(18px);
+  opacity: 0.35;
+  pointer-events: none;
+}
+.over .runs {
+  margin: auto 0;
+}
+
+/* A series: consecutive messages from one sender. */
 .runs section {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   row-gap: 2px;
 }
-.runs section.me {
-  align-items: flex-end;
-}
 .runs section + section {
-  margin-top: 12px;
+  margin-top: 10px;
+}
+.sep {
+  align-self: center;
+  padding: 14px 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
 }
 .label {
-  padding: 0 12px;
+  padding: 0 var(--pad-x) 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
 }
+
+/*
+ * One message. Rows: the quote it answers, the reply count beside the line down
+ * from the quote, the bubble, and what is said under it. The second column is
+ * the time, when times are shown.
+ */
+.line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--gutter);
+  justify-items: start;
+  transition: grid-template-columns 0.18s ease;
+}
+.line.me {
+  justify-items: end;
+}
+.thread.times {
+  --gutter: 84px;
+}
+.at {
+  grid-area: 3 / 2;
+  align-self: center;
+  justify-self: end;
+  width: 66px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
 .msg {
-  max-width: min(72%, 760px);
-  padding: 5px 12px;
-  border-radius: 17px;
+  grid-area: 3 / 1;
+  position: relative;
+  max-width: min(72%, 640px);
+  border-radius: var(--round);
+  font-size: var(--text);
+  line-height: var(--leading);
+}
+/* Within a series, the corners on the sender's side close up. */
+.msg.above {
+  border-top-left-radius: var(--tight);
+}
+.msg.below {
+  border-bottom-left-radius: var(--tight);
+}
+.msg.me.above {
+  border-top-left-radius: var(--round);
+  border-top-right-radius: var(--tight);
+}
+.msg.me.below {
+  border-bottom-left-radius: var(--round);
+  border-bottom-right-radius: var(--tight);
+}
+.body {
+  overflow: hidden;
+  border-radius: inherit;
   background: var(--tint);
   overflow-wrap: anywhere;
 }
-.msg.me {
-  background: var(--ink);
-  color: var(--bg);
+/* Yours: one gradient laid over the window, so a bubble's blue depends on where it is. */
+.msg.me > .body {
+  background: var(--mine) fixed;
+  color: #fff;
 }
-/* On your own bubble, muted means dimmed, whatever the theme. */
-.msg.me.muted,
 .msg.me .muted {
   color: inherit;
+  opacity: 0.7;
+}
+.msg.pending {
   opacity: 0.55;
 }
-.msg.notice {
-  align-self: center;
-  max-width: 100%;
-  background: none;
-}
 .msg.focused {
-  outline: 2px solid var(--muted);
-  outline-offset: 1px;
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.text,
+.file {
+  display: block;
+  padding: var(--pad-y) var(--pad-x);
 }
 .text {
   white-space: pre-wrap;
 }
-.tag {
-  margin-left: 12px;
+.file {
+  text-decoration: none;
 }
+.msg.notice {
+  justify-self: center;
+  max-width: 100%;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.msg.notice > .body,
+.msg.jumbo > .body {
+  background: none;
+  color: inherit;
+}
+.msg.notice .text {
+  padding: 4px 0;
+}
+.msg.jumbo .text {
+  padding: 2px 0;
+  font-size: 44px;
+  line-height: 52px;
+}
+.pic {
+  display: block;
+  max-width: min(100%, 320px);
+  max-height: 360px;
+  height: auto;
+}
+.pic + .pic {
+  margin-top: 2px;
+}
+.card {
+  display: block;
+  min-width: min(300px, 100%);
+  text-decoration: none;
+}
+.card img {
+  display: block;
+  width: 100%;
+  max-height: 200px;
+  object-fit: cover;
+}
+.caption {
+  padding: 8px var(--pad-x) 9px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  font-size: 13px;
+  line-height: 17px;
+}
+.title {
+  font-weight: 600;
+}
+.summary,
+.domain {
+  display: block;
+  opacity: 0.6;
+}
+
+/* Reactions: a chip hanging off the bubble's bottom left corner. */
+.line.chips > .msg {
+  margin-bottom: 22px;
+}
+.line.chips > .at {
+  margin-bottom: 22px;
+}
+.line.chips > .rail.end::before,
+.line.chips.rail-right > .rail.end::before {
+  bottom: calc(50% + 10px);
+}
+.chipset {
+  position: absolute;
+  left: 6px;
+  top: calc(100% - 8px);
+  display: flex;
+  column-gap: 2px;
+  white-space: nowrap;
+}
+.chip {
+  padding: 3px 7px;
+  border: 2px solid var(--bg);
+  border-radius: 13px;
+  background: var(--tint);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+/* Under a bubble: its state, and how many replies it has. */
+.meta {
+  grid-area: 4 / 1;
+  display: flex;
+  column-gap: 8px;
+  padding: 4px 11px 6px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.replies {
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/*
+ * A reply, iMessage's way: the message it answers, small and outlined, on that
+ * message's side; a line down from it that turns toward the reply; the reply
+ * count beside the line.
+ */
+.quote {
+  grid-area: 1 / 1;
+  justify-self: start;
+  max-width: min(60%, 420px);
+  margin-top: 10px;
+  padding: 3px 8px;
+  border: 1px solid var(--rail);
+  border-radius: 11px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 13px;
+}
+.count {
+  grid-area: 2 / 1;
+  justify-self: stretch;
+  position: relative;
+  min-height: 12px;
+  padding: 5px 0 6px 24px;
+  line-height: 16px;
+}
+.count::before {
+  content: '';
+  position: absolute;
+  left: 14px;
+  top: 6px;
+  bottom: 0;
+  width: 2px;
+  border-radius: 1px 1px 0 0;
+  background: var(--rail);
+}
+.rail {
+  grid-area: 3 / 1;
+  justify-self: start;
+  align-self: stretch;
+  position: relative;
+  width: 44px;
+  pointer-events: none;
+}
+.rail.mid {
+  grid-row: 3 / 5;
+}
+/* Reaches up over the gap to the row above, where the line is already drawn. */
+.rail::before {
+  content: '';
+  position: absolute;
+  inset: -20px 0 0 14px;
+  border-left: 2px solid var(--rail);
+}
+.rail.end::before {
+  bottom: calc(50% - 1px);
+  border-bottom: 2px solid var(--rail);
+  border-bottom-left-radius: 16px;
+}
+.line.indent > .msg {
+  margin-left: 48px;
+  max-width: min(calc(72% - 48px), 640px);
+}
+/* The quoted message was yours: all of it mirrored. */
+.rail-right > .quote,
+.rail-right > .rail {
+  justify-self: end;
+}
+.rail-right > .count {
+  padding: 5px 24px 6px 0;
+  text-align: right;
+}
+.rail-right > .count::before {
+  left: auto;
+  right: 14px;
+}
+.rail-right > .rail::before {
+  inset: -20px 14px 0 0;
+  border-left: 0;
+  border-right: 2px solid var(--rail);
+}
+.rail-right > .rail.end::before {
+  bottom: calc(50% - 1px);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 16px;
+}
+.line.indent.rail-right > .msg {
+  margin-left: 0;
+  margin-right: 48px;
+}
+
+/* ───────────── The message box ───────────── */
+
 .box {
-  padding-top: 12px;
+  flex: none;
+  padding: 8px 20px 16px;
 }
 .box textarea {
-  padding: 5px 12px;
-  border-radius: 17px;
-  background: var(--tint);
+  padding: var(--pad-y) 14px;
+  border: 1px solid var(--rail);
+  border-radius: var(--round);
+  font-size: var(--text);
+  line-height: var(--leading);
 }
-.box > div {
-  padding: 0 12px;
+.box > .quote {
+  width: fit-content;
+  margin: 0 0 6px;
+}
+.editing {
+  padding: 0 14px 6px;
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 textarea,
@@ -229,12 +578,10 @@ a {
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
-.attachment {
-  text-decoration: none;
-}
 
-.search {
-  margin-bottom: 12px;
+.help {
+  padding: 20px;
+  overflow-y: auto;
 }
 .help dl {
   display: grid;
@@ -248,7 +595,7 @@ a {
 
 .status {
   position: fixed;
-  left: 16px;
+  left: 20px;
   bottom: 12px;
   color: var(--muted);
 }

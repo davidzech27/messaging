@@ -1,28 +1,34 @@
-import { createEffect, createMemo, For, Match, Show, Switch } from 'solid-js';
-import type { Attachment, Message } from '@bxs/contract';
-import { linkify, oneLine, safeHref, shown, toRuns } from '../model.ts';
+import { createEffect, createMemo, For, Show } from 'solid-js';
+import type { Attachment, Chat, LinkPreview, Message } from '@bxs/contract';
+import { emojiOnly, linkify, oneLine, safeHref, safeImage, shown, threadMessages, threadsOf, toRuns, type Threads } from '../model.ts';
+import { enterThread, focusMessage } from '../nav.ts';
 import { chats, status, threads } from '../store.ts';
 import { loadThread } from '../sync.ts';
-import { clockTime } from '../time.ts';
-import { atBottom, revealMessage, revealSeries } from './dom.ts';
+import { clock, separator } from '../time.ts';
+import { Avatar } from './Avatar.tsx';
+import { atBottom, followBottom, revealMessage, revealSeries } from './dom.ts';
 import { MessageBox } from './MessageBox.tsx';
-import { focusedMessage, now, pinned, revealBy } from './state.ts';
+import { focusedMessage, now, pinned, revealBy, threadRoot, times } from './state.ts';
 
 const NONE: readonly Message[] = [];
 const NEAR_TOP_PX = 400;
+/** The largest an inline picture is drawn. */
+const PICTURE_MAX = { width: 320, height: 360 };
 
-/** The focused chat: its transcript, bottom-anchored, and the message box under it. */
+/**
+ * The focused chat: who it is, its transcript, bottom-anchored, and the message box.
+ * While a thread is focused, the transcript is blurred and the thread's own messages
+ * are laid over it.
+ */
 export function Thread(props: { chatId: string }) {
   const chatId = props.chatId;
   let transcript!: HTMLDivElement;
   const chat = createMemo(() => chats.get().get(chatId));
   const messages = createMemo(() => shown(threads.get().get(chatId)?.messages ?? NONE));
-  const runs = createMemo(() => toRuns(messages(), chat()?.kind === 'group'));
+  const group = createMemo(() => chat()?.kind === 'group');
   const live = createMemo(() => status.get()?.mode === 'live');
-  const quoteOf = (m: Message): string | null => {
-    if (m.replyToId === null || m.deleted) return null;
-    return m.replyToText ?? (oneLine(messages().find((x) => x.id === m.replyToId)?.text ?? '') || null);
-  };
+  const replies = createMemo(() => threadsOf(messages()));
+  const focusedThread = createMemo(() => threadMessages(messages(), threadRoot.get()));
 
   // Follow the bottom if the user is there; otherwise hold still when older messages arrive above.
   let before = { first: undefined as string | undefined, height: 0 };
@@ -32,39 +38,26 @@ export function Thread(props: { chatId: string }) {
     else if (before.first !== list[0]?.id) transcript.scrollTop += height - before.height;
     before = { first: list[0]?.id, height };
   });
+  // The time column narrows the bubbles, which can make them taller.
+  createEffect(
+    () => times.get(),
+    () => followBottom(),
+  );
   const onScroll = (): void => {
     pinned.current = atBottom(transcript);
-    if (transcript.scrollTop < NEAR_TOP_PX) loadThread(chatId, true, true);
+    // Following the bottom is not asking for history, however short the thread.
+    if (!pinned.current && transcript.scrollTop < NEAR_TOP_PX) loadThread(chatId, true, true);
   };
 
   return (
-    <main class="thread">
-      <div ref={transcript} class="transcript" onScroll={onScroll}>
-        <div class="runs">
-          <For each={runs()} keyed={(run) => run.messages[0]!.id}>
-            {(run) => (
-              <section class={{ me: run().me }}>
-                <Show when={run().name !== null || run().time !== null}>
-                  <div class="muted label">
-                    <bdi>{run().name}</bdi>
-                    {run().name !== null && run().time !== null && ' · '}
-                    {run().time !== null && clockTime(run().time!, now.get())}
-                  </div>
-                </Show>
-                <For each={run().messages} keyed={(m) => m.id}>
-                  {(m) => (
-                    <MessageRow
-                      message={m()}
-                      quote={quoteOf(m())}
-                      focused={m().id === focusedMessage.get()}
-                      live={live()}
-                    />
-                  )}
-                </For>
-              </section>
-            )}
-          </For>
+    <main class={['thread', { times: times.get(), threaded: focusedThread() !== null }]}>
+      <Show when={chat()}>{(c) => <Head chat={c()} />}</Show>
+      <div class="pane">
+        {/* The time column opens with a transition; the bottom is followed until it is done. */}
+        <div ref={transcript} class="transcript" onScroll={onScroll} onTransitionEnd={() => followBottom()}>
+          <Runs messages={messages()} group={group()} live={live()} threads={replies()} active={focusedThread() === null} />
         </div>
+        <Show when={focusedThread()}>{(list) => <Over messages={list()} group={group()} live={live()} />}</Show>
       </div>
       <Show when={chat()?.can.send}>
         <MessageBox chatId={chatId} />
@@ -73,15 +66,171 @@ export function Thread(props: { chatId: string }) {
   );
 }
 
-interface RowProps {
-  message: Message;
-  quote: string | null;
-  focused: boolean;
-  /** In live mode, local-only leftovers are marked. */
-  live: boolean;
+/** Who this is: picture, name, and how they are reached. Later, the way into their profile. */
+function Head(props: { chat: Chat }) {
+  const reach = (): string => {
+    const c = props.chat;
+    const more = c.kind === 'group' ? `${c.participantCount} people` : c.handle;
+    return more ? `${c.network} · ${more}` : c.network;
+  };
+  return (
+    <header class="head">
+      <Avatar src={props.chat.avatar} name={props.chat.title} />
+      <div class="who">
+        <bdi class="strong">{props.chat.title}</bdi>
+        <bdi class="muted small">{reach()}</bdi>
+      </div>
+    </header>
+  );
 }
 
-type Line = { text: string } | { attachment: Attachment } | { deleted: true };
+/** A focused thread: its messages alone, in order, over the blurred transcript. */
+function Over(props: { messages: readonly Message[]; group: boolean; live: boolean }) {
+  let el!: HTMLDivElement;
+  // A reply sent from the message box arrives at the bottom; with a message focused, the view is the user's.
+  createEffect(
+    () => [props.messages.length, focusedMessage.get() === null] as const,
+    ([, free]) => {
+      if (free) el.scrollTop = el.scrollHeight;
+    },
+  );
+  return (
+    <div ref={el} class="transcript over">
+      <Runs messages={props.messages} group={props.group} live={props.live} threads={null} active />
+    </div>
+  );
+}
+
+/** The quoted message above a group of replies, as iMessage draws it. */
+interface Lead {
+  quote: string;
+  /** Replies in the thread; 0 when the thread is not loaded. */
+  count: number;
+  root: string | null;
+  /** The quoted message is the user's own, so the quote and the line from it sit on the right. */
+  right: boolean;
+}
+
+/** What surrounds a message and so shapes how it is drawn. */
+interface Around {
+  lead: Lead | null;
+  /** The line from the quote passes this message ('mid') or ends at it ('end'). */
+  rail: 'none' | 'mid' | 'end';
+  railRight: boolean;
+  /** For the first message of a thread: how many replies it has. */
+  replies: number;
+  /** Joined to the bubble above, below: those corners are tight. */
+  above: boolean;
+  below: boolean;
+}
+
+const ALONE: Around = { lead: null, rail: 'none', railRight: false, replies: 0, above: false, below: false };
+
+interface RunsProps {
+  messages: readonly Message[];
+  group: boolean;
+  /** In live mode, local-only leftovers are marked. */
+  live: boolean;
+  /** Reply threads among the messages; null inside a focused thread, where everything is one. */
+  threads: Threads | null;
+  /** False while a focused thread covers this transcript: nothing in it shows focus. */
+  active: boolean;
+}
+
+function Runs(props: RunsProps) {
+  const runs = createMemo(() => toRuns(props.messages, props.group));
+
+  const around = createMemo(() => {
+    const t = props.threads;
+    const byId = new Map(props.messages.map((m) => [m.id, m]));
+    const out = new Map<string, Around>();
+    const hasUnder = (m: Message): boolean =>
+      m.reactions.length > 0 || metaOf(m, props.live).length > 0 || (t?.replies.get(m.id) ?? 0) > 0;
+
+    let prev: Message | undefined;
+    for (const run of runs()) {
+      /** The group of replies being walked: consecutive replies in one thread, from one sender. */
+      let open: { root: string | null; right: boolean; last: Around } | null = null;
+      for (const m of run.messages) {
+        const a: Around = { ...ALONE, replies: t?.replies.get(m.id) ?? 0 };
+        out.set(m.id, a);
+        const root = t?.rootOf.get(m.id);
+        const isReply = t !== null && m.replyToId !== null && !m.deleted && root !== m.id;
+        if (!isReply) open = null;
+        else if (open && root !== undefined && open.root === root) {
+          open.last.rail = 'mid';
+          a.rail = 'end';
+          a.railRight = open.right;
+          open.last = a;
+        } else if (root !== undefined && prev !== undefined && t!.rootOf.get(prev.id) === root) {
+          // Straight after another message of the same thread: nothing needs saying.
+          open = null;
+        } else {
+          const target = byId.get(m.replyToId!);
+          const quote = m.replyToText ?? (target ? oneLine(target.text) || target.attachments[0]?.kind : null);
+          if (quote) {
+            const right = target ? target.sender.isMe : !m.sender.isMe;
+            a.lead = { quote, count: root !== undefined ? (t!.replies.get(root) ?? 0) : 0, root: root ?? null, right };
+            a.rail = 'end';
+            a.railRight = right;
+            open = { root: root ?? null, right, last: a };
+          } else open = null;
+        }
+        prev = m;
+      }
+      // Corners: a bubble joins its neighbour in the run unless something sits between them.
+      run.messages.forEach((m, i) => {
+        const a = out.get(m.id)!;
+        const before = run.messages[i - 1];
+        const after = run.messages[i + 1];
+        a.above = before !== undefined && a.lead === null && !hasUnder(before);
+        a.below = after !== undefined && !hasUnder(m) && out.get(after.id)!.lead === null;
+      });
+    }
+    return out;
+  });
+
+  return (
+    <div class="runs">
+      <For each={runs()} keyed={(run) => run.messages[0]!.id}>
+        {(run) => (
+          <section class={{ me: run().me }}>
+            <Show when={run().time}>{(time) => <div class="sep">{separator(time(), now.get())}</div>}</Show>
+            <Show when={run().name}>{(name) => <bdi class="label">{name()}</bdi>}</Show>
+            <For each={run().messages} keyed={(m) => m.id}>
+              {(m) => (
+                <MessageRow
+                  message={m()}
+                  around={around().get(m().id) ?? ALONE}
+                  focused={props.active && m().id === focusedMessage.get()}
+                  live={props.live}
+                />
+              )}
+            </For>
+          </section>
+        )}
+      </For>
+    </div>
+  );
+}
+
+/** What is said under a bubble about its state. */
+function metaOf(m: Message, live: boolean): Array<{ text: string; error: boolean }> {
+  const out: Array<{ text: string; error: boolean }> = [];
+  if (m.delivery === 'failed') out.push({ text: 'Not Delivered', error: true });
+  if (m.edited && !m.deleted) out.push({ text: 'Edited', error: false });
+  if (live && m.localOnly) out.push({ text: 'local', error: false });
+  return out;
+}
+
+const countLabel = (n: number): string => (n === 1 ? '1 Reply' : `${n} Replies`);
+
+interface RowProps {
+  message: Message;
+  around: Around;
+  focused: boolean;
+  live: boolean;
+}
 
 function MessageRow(props: RowProps) {
   let el!: HTMLDivElement;
@@ -90,76 +239,127 @@ function MessageRow(props: RowProps) {
     if (isFocused) (revealBy.current === 'series' ? revealSeries : revealMessage)(el);
   });
 
-  const lines = createMemo((): Line[] => {
-    const m = props.message;
-    if (m.deleted) return [{ deleted: true }];
-    const all: Line[] = m.attachments.map((attachment) => ({ attachment }));
-    return m.text || all.length === 0 ? [{ text: m.text }, ...all] : all;
-  });
+  const me = (): boolean => props.message.sender.isMe && props.message.kind !== 'notice';
+  const notice = (): boolean => props.message.kind === 'notice';
   const waiting = (): boolean => props.message.delivery === 'queued' || props.message.delivery === 'sending';
+  const meta = createMemo(() => metaOf(props.message, props.live));
+  const pictures = createMemo(() => props.message.attachments.filter((a) => a.kind === 'image' && safeImage(a.url, location.href) !== null));
+  const files = createMemo(() => props.message.attachments.filter((a) => !pictures().includes(a)));
+  const cards = createMemo(() => props.message.links.filter((l) => safeHref(l.url) !== null));
+  /** The text, unless it is nothing but the link a card already shows. */
+  const text = createMemo((): string | null => {
+    const m = props.message;
+    if (m.deleted) return null;
+    if (cards().some((l) => l.url === m.text.trim())) return null;
+    return m.text !== '' || (pictures().length === 0 && files().length === 0 && cards().length === 0) ? m.text : null;
+  });
+  const jumbo = createMemo(() => {
+    const t = text();
+    return t !== null && pictures().length + files().length + cards().length === 0 && emojiOnly(t);
+  });
+  /** Into the thread, by pointer: the message takes focus first, as `l` would find it. */
+  const open = (root: string | null): void => {
+    if (root === null) return;
+    focusMessage(props.message.id, 'series');
+    enterThread(root);
+  };
 
   return (
     <div
-      ref={el}
       class={[
-        'msg',
+        'line',
         {
-          me: props.message.sender.isMe && props.message.kind !== 'notice',
-          notice: props.message.kind === 'notice',
-          muted: waiting() || props.message.kind === 'notice',
-          focused: focused(),
+          me: me(),
+          notice: notice(),
+          chips: props.message.reactions.length > 0,
+          'rail-right': props.around.railRight,
+          indent: props.around.rail !== 'none' && props.around.railRight === me(),
         },
       ]}
-      onClick={() => focusedMessage.set(props.message.id)}
     >
-      <Show when={props.quote}>
-        {(quote) => (
-          <div class="muted clip">
-            {'> '}
-            <bdi>{quote()}</bdi>
-          </div>
+      <Show when={props.around.lead}>
+        {(lead) => (
+          <>
+            <div class="quote" onClick={() => open(lead().root)}>
+              <bdi>{lead().quote}</bdi>
+            </div>
+            <div class="count">
+              <Show when={lead().count > 0}>
+                <span class="replies" onClick={() => open(lead().root)}>
+                  {countLabel(lead().count)}
+                </span>
+              </Show>
+            </div>
+          </>
         )}
       </Show>
-      <For each={lines()} keyed={false}>
-        {(line, i) => (
-          <div>
-            <LineContent line={line()} />
-            {/* Reactions and state trail the message's last line. */}
-            <Show when={i === lines().length - 1}>
-              <For each={props.message.reactions} keyed={(r) => r.key}>
-                {(r) => <span class="muted tag">{r().count > 1 ? `${r().key} ${r().count}` : r().key}</span>}
-              </For>
-              <Show when={props.message.delivery === 'failed'}>
-                <span class="error tag">failed</span>
-              </Show>
-              <Show when={props.live && props.message.localOnly}>
-                <span class="muted tag">local</span>
-              </Show>
-            </Show>
+      <Show when={props.around.rail !== 'none'}>
+        <span class={['rail', props.around.rail]} />
+      </Show>
+      <div
+        ref={el}
+        class={[
+          'msg',
+          {
+            me: me(),
+            notice: notice(),
+            pending: waiting(),
+            jumbo: jumbo(),
+            above: props.around.above,
+            below: props.around.below,
+            focused: focused(),
+          },
+        ]}
+        onClick={() => focusedMessage.set(props.message.id)}
+      >
+        <div class="body">
+          <For each={pictures()} keyed={false}>
+            {(a) => <Picture attachment={a()} />}
+          </For>
+          <Show when={props.message.deleted}>
+            <div class="text muted">deleted</div>
+          </Show>
+          <Show when={text() !== null}>
+            <Text text={text() ?? ''} />
+          </Show>
+          <For each={files()} keyed={false}>
+            {(a) => <FileLine attachment={a()} />}
+          </For>
+          <For each={cards()} keyed={false}>
+            {(l) => <Card link={l()} />}
+          </For>
+        </div>
+        <Show when={props.message.reactions.length > 0}>
+          <div class="chipset">
+            <For each={props.message.reactions} keyed={(r) => r.key}>
+              {(r) => <span class={['chip', { mine: r().mine }]}>{r().count > 1 ? `${r().key} ${r().count}` : r().key}</span>}
+            </For>
           </div>
-        )}
-      </For>
+        </Show>
+      </div>
+      <Show when={meta().length > 0 || props.around.replies > 0}>
+        <div class="meta">
+          <For each={meta()} keyed={false}>
+            {(part) => <span class={part().error ? 'error' : 'muted'}>{part().text}</span>}
+          </For>
+          <Show when={props.around.replies > 0}>
+            <span class="replies" onClick={() => open(props.message.id)}>
+              {countLabel(props.around.replies)}
+            </span>
+          </Show>
+        </div>
+      </Show>
+      <Show when={times.get() && !notice()}>
+        <time class="at">{clock(props.message.ts)}</time>
+      </Show>
     </div>
-  );
-}
-
-function LineContent(props: { line: Line }) {
-  return (
-    <Switch fallback={<span class="muted">deleted</span>}>
-      <Match when={'text' in props.line && props.line} keyed>
-        {(line) => <Text text={line.text} />}
-      </Match>
-      <Match when={'attachment' in props.line && props.line} keyed>
-        {(line) => <AttachmentLine attachment={line.attachment} />}
-      </Match>
-    </Switch>
   );
 }
 
 /** Network text goes in as text nodes. http(s) URLs become links, built as elements. */
 function Text(props: { text: string }) {
   return (
-    <span class="text" dir="auto">
+    <div class="text" dir="auto">
       <For each={linkify(props.text)} keyed={false}>
         {(segment) => (
           <Show when={segment().href} fallback={segment().text}>
@@ -171,11 +371,32 @@ function Text(props: { text: string }) {
           </Show>
         )}
       </For>
-    </span>
+    </div>
   );
 }
 
-function AttachmentLine(props: { attachment: Attachment }) {
+/** An image, in the thread. Its box is sized before it loads when the network said how large it is. */
+function Picture(props: { attachment: Attachment }) {
+  const size = (): { width: string; 'aspect-ratio': string } | undefined => {
+    const { width, height } = props.attachment;
+    if (!width || !height) return undefined;
+    const scale = Math.min(PICTURE_MAX.width / width, PICTURE_MAX.height / height, 1);
+    return { width: `${Math.round(width * scale)}px`, 'aspect-ratio': `${width} / ${height}` };
+  };
+  return (
+    <img
+      class="pic"
+      src={safeImage(props.attachment.url, location.href) ?? ''}
+      alt={props.attachment.name ?? ''}
+      style={size()}
+      draggable={false}
+      onLoad={() => followBottom()}
+    />
+  );
+}
+
+/** Anything that is not a picture: what it is and its name, a link when it can be fetched. */
+function FileLine(props: { attachment: Attachment }) {
   const href = (): string | null => {
     const url = props.attachment.url;
     return url === null ? null : safeHref(url, location.href);
@@ -194,12 +415,28 @@ function AttachmentLine(props: { attachment: Attachment }) {
     </>
   );
   return (
-    <Show when={href()} fallback={<span class="muted">{label}</span>}>
+    <Show when={href()} fallback={<div class="file muted">{label}</div>}>
       {(h) => (
-        <a class="muted attachment" href={h()} target="_blank" rel="noopener noreferrer">
+        <a class="file" href={h()} target="_blank" rel="noopener noreferrer">
           {label}
         </a>
       )}
     </Show>
+  );
+}
+
+/** What a link points to: its picture, title, a line of summary, and the site. */
+function Card(props: { link: LinkPreview }) {
+  return (
+    <a class="card" href={safeHref(props.link.url) ?? undefined} target="_blank" rel="noopener noreferrer">
+      <Show when={safeImage(props.link.image, location.href)}>
+        {(src) => <img src={src()} alt="" draggable={false} onLoad={() => followBottom()} />}
+      </Show>
+      <div class="caption">
+        <bdi class="title">{props.link.title}</bdi>
+        <Show when={props.link.summary}>{(summary) => <bdi class="summary">{summary()}</bdi>}</Show>
+        <span class="domain">{props.link.domain}</span>
+      </div>
+    </a>
   );
 }

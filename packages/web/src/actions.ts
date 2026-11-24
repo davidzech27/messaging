@@ -116,6 +116,7 @@ export function send(chat: Chat, text: string, reply: Message | null): void {
     text,
     kind: 'text',
     attachments: [],
+    links: [],
     replyToId: reply?.id ?? null,
     replyToText: reply ? oneLine(reply.text) : null,
     reactions: [],

@@ -48,6 +48,8 @@ function resultChatId({ results, at }: Search): string | null {
 export interface Restore {
   place: 'row' | 'box' | 'transcript';
   message: string | null;
+  /** The thread that was focused (its first message's id), when focus was inside one. */
+  thread: string | null;
   caret: [number, number] | null;
   reply: Message | null;
 }
@@ -74,6 +76,11 @@ export function rowIds(): string[] {
  * series (J/K and jumps), 'message' only keeps the message off the edges (j/k).
  */
 export const revealBy: { current: 'message' | 'series' } = { current: 'message' };
+
+/** The thread that is focused: everything outside it is blurred and j/k stay inside it. Its first message's id. */
+export const threadRoot = cell<string | null>(null);
+/** Whether each message shows its time in a column on the right (`t`). */
+export const times = cell(false);
 
 /** Non-null exactly while focus is in the transcript. */
 export const focusedMessage = cell<string | null>(null);

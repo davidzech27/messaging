@@ -237,6 +237,8 @@ interface ChatOpts {
   pinned?: boolean;
   lowPriority?: boolean;
   readOnly?: boolean;
+  /** false: the chat has no picture (most have one). */
+  avatar?: boolean;
   description?: string;
 }
 
@@ -252,6 +254,7 @@ interface MsgOpts {
   editedAfterMs?: number;
   deleted?: boolean;
   seen?: BMessage['seen'];
+  links?: NonNullable<BMessage['links']>;
 }
 
 class Builder {
@@ -286,6 +289,12 @@ class Builder {
       snooze: null,
     };
     if (o.description !== undefined) chat.description = o.description;
+    // Every third chat has no picture, so a client's fallback is exercised too.
+    if (o.avatar ?? index % 3 !== 0) {
+      const url = `mxc://fake/avatar-${index}`;
+      this.assets.push({ url, mime: 'image/png', fileName: `avatar-${index}.png`, color: [(index * 67 + 40) % 256, (index * 131 + 90) % 256, (index * 197 + 20) % 256] });
+      chat.imgURL = url;
+    }
     if (o.capabilities !== null) chat.capabilities = structuredClone(o.capabilities ?? FULL_CAPS);
     // Sort keys are fixed-width, unique and ordered WITHIN a chat only. Each chat
     // gets an unrelated base so keys of different chats say nothing about time.
@@ -318,6 +327,7 @@ class Builder {
     } else {
       if (o.text) msg.text = o.text;
       if (o.attachments) msg.attachments = o.attachments;
+      if (o.links) msg.links = o.links;
     }
     if (o.replyTo) msg.linkedMessageID = o.replyTo;
     if (o.reactions) {
@@ -556,6 +566,16 @@ function seedDefault(now: number): SeedData {
   b.msg(att, { from: null, text: 'Here is the map', type: 'IMAGE', at: now - 6 * HOUR - 20 * MIN, attachments: [b.image('trail-map', [60, 150, 70], 1024, 768)], seen: true });
   b.msg(att, { from: 'Wren Okafor', text: 'And the tide tables', type: 'FILE', at: now - 6 * HOUR - 10 * MIN, attachments: [b.file('tide-tables-fake.pdf', 'application/pdf')] });
   b.msg(att, { from: null, text: 'Perfect, thanks.', at: now - 6 * HOUR, seen: true });
+  b.assets.push({ url: 'mxc://fake/link-tides', mime: 'image/png', fileName: 'link-tides.png', color: [30, 110, 170] });
+  b.msg(att, {
+    from: 'Wren Okafor',
+    text: 'Also this: https://www.example.com/tides/week-48',
+    at: now - 5 * HOUR - 50 * MIN,
+    links: [
+      { url: 'https://www.example.com/tides/week-48', title: 'Tide tables, week 48', summary: 'High and low water for the fictional harbour of Tidewater.', img: 'mxc://fake/link-tides' },
+      { url: 'javascript:alert(1)', title: 'not a web link' },
+    ],
+  });
 
   // 16. A plain quiet DM for write tests.
   const plain = b.chat({ id: C.plain, net: 'whatsapp', title: SEED.search.title, type: 'single', people: ['Juniper Hale'] });

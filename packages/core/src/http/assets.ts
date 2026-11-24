@@ -1,6 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import type { BAttachment, BMessage } from '../beeper/port.ts';
 import type { Core } from '../core.ts';
+import { avatarSource } from '../project/chat.ts';
 import type { ChatRow } from '../store.ts';
 import { notFound, parseJson } from '../util.ts';
 
@@ -35,6 +36,59 @@ function headersFor(a: BAttachment, upstreamType: string | null): Headers {
     'Content-Security-Policy': "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'",
     'Accept-Ranges': 'bytes',
   });
+}
+
+const PICTURE = /^image\/(png|jpeg|gif|webp|avif|bmp)$/;
+
+/** Headers for a chat picture or a link preview image: an image or nothing, cached for as long as its url lives. */
+function pictureHeaders(upstreamType: string | null): Headers | null {
+  const mime = (upstreamType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+  if (!PICTURE.test(mime)) return null;
+  return new Headers({
+    'Content-Type': mime,
+    'Cache-Control': 'private, max-age=31536000, immutable',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "sandbox; default-src 'none'",
+  });
+}
+
+/** A picture from wherever Beeper says it lives: an mxc or file url, a local path, a web url or a data url. */
+async function servePicture(core: Core, source: string | null | undefined): Promise<Response> {
+  if (!source) throw notFound('picture');
+  const data = /^data:([^;,]+);base64,(.*)$/s.exec(source);
+  if (data) {
+    const headers = pictureHeaders(data[1] ?? null);
+    if (!headers) throw notFound('picture');
+    return new Response(Buffer.from(data[2] ?? '', 'base64'), { headers });
+  }
+  const resolved = sourceOf({ srcURL: source });
+  if (!resolved) throw notFound('picture');
+  let upstream: Response | null = null;
+  try {
+    upstream = BEEPER_SCHEMES.test(resolved) ? await core.port.serveAsset(resolved, null) : await fetch(resolved, { redirect: 'follow' });
+  } catch (err) {
+    core.sync.failure(err);
+  }
+  const headers = upstream?.status === 200 ? pictureHeaders(upstream.headers.get('content-type')) : null;
+  if (upstream && headers) return new Response(upstream.body, { headers });
+  // Beeper could not serve it; a local file can still be read straight from disk.
+  if (/^file:/i.test(resolved)) {
+    const file = Bun.file(new URL(resolved));
+    const fileHeaders = (await file.exists()) ? pictureHeaders(file.type) : null;
+    if (fileHeaders) return new Response(file, { headers: fileHeaders });
+  }
+  throw notFound('picture');
+}
+
+/** GET Chat.avatar. */
+export function serveAvatar(core: Core, chat: ChatRow): Promise<Response> {
+  return servePicture(core, avatarSource(core.store, chat));
+}
+
+/** GET LinkPreview.image. */
+export function serveLinkImage(core: Core, chat: ChatRow, messageId: string, index: number): Promise<Response> {
+  const raw = parseJson<BMessage>(core.store.threadMessage(chat.id, messageId)?.raw);
+  return servePicture(core, raw?.isDeleted ? null : raw?.links?.[index]?.img);
 }
 
 /** GET Attachment.url: proxies Beeper so the browser only ever talks to core. Reads are not gated. */

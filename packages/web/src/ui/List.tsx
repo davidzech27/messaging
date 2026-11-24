@@ -1,13 +1,13 @@
 import { createMemo, createSignal, For, onSettled, Show } from 'solid-js';
-import type { SearchResponse } from '@bxs/contract';
+import type { Chat, SearchResponse } from '@bxs/contract';
 import type { Command } from '../model.ts';
 import { oneLine, parseCommand, previewLine } from '../model.ts';
 import { resetDryRun, setMode } from '../actions.ts';
 import { api } from '../api.ts';
-import { closeSearch, focusBox, focusChat, focusRow } from '../nav.ts';
+import { closeSearch, focusBox, focusChat, focusRow, openSearch } from '../nav.ts';
 import { applyChats, chats } from '../store.ts';
 import { loadList } from '../sync.ts';
-import { listTime } from '../time.ts';
+import { ago } from '../time.ts';
 import { isComposing } from './dom.ts';
 import { Row } from './Row.tsx';
 import { inbox, now, search } from './state.ts';
@@ -16,45 +16,72 @@ const NEAR_END_PX = 600;
 const TYPE_AHEAD_MS = 60;
 const NOTHING: SearchResponse = { chats: [], messages: [] };
 
-/** The inbox, one line per chat; or, while searching, the input and its results. */
+/** The search field, and under it the inbox, one row per chat; or, while searching, the results. */
 export function List(props: { shown: string | null }) {
   let el!: HTMLElement;
   const items = createMemo(inbox);
+  /** Names that more than one row has: those rows also say their network. */
+  const shared = createMemo(() => {
+    const seen = new Set<string>();
+    const twice = new Set<string>();
+    for (const c of items()) (seen.has(c.title) ? twice : seen).add(c.title);
+    return twice;
+  });
   // Fetch the next page as the scroll position nears the end (the focus does the same in nav.ts).
   const onScroll = (): void => {
     if (el.scrollTop + el.clientHeight > el.scrollHeight - NEAR_END_PX) loadList(true);
   };
   return (
-    <nav ref={el} class="list" onScroll={onScroll}>
+    <aside class="side">
       <Show
         when={search.get()}
-        fallback={
-          <For each={items()} keyed={(chat) => chat.id}>
-            {(chat) => (
-              <Row
-                name={chat().title}
-                strong={chat().unread}
-                time={listTime(chat().lastActivity, now.get())}
-                preview={previewLine(chat())}
-                unread={chat().unreadCount}
-                focused={chat().id === props.shown}
-                onFocusChat={() => {
-                  focusChat(chat().id);
-                  focusRow();
-                }}
-              />
-            )}
-          </For>
-        }
+        fallback={<input class="find" placeholder="Search" readonly tabindex={-1} onFocus={() => openSearch()} />}
       >
-        <Results />
+        <SearchField />
       </Show>
-    </nav>
+      <nav ref={el} class="list" onScroll={onScroll}>
+        <Show
+          when={search.get()}
+          fallback={
+            <For each={items()} keyed={(chat) => chat.id}>
+              {(chat) => (
+                <ChatRow
+                  chat={chat()}
+                  network={shared().has(chat().title)}
+                  focused={chat().id === props.shown}
+                  onFocusChat={() => {
+                    focusChat(chat().id);
+                    focusRow();
+                  }}
+                />
+              )}
+            </For>
+          }
+        >
+          <Results />
+        </Show>
+      </nav>
+    </aside>
+  );
+}
+
+function ChatRow(props: { chat: Chat; network?: boolean; focused: boolean; onFocusChat(): void }) {
+  return (
+    <Row
+      name={props.chat.title}
+      avatar={props.chat.avatar}
+      network={props.network ? props.chat.network : null}
+      unread={props.chat.unread}
+      preview={previewLine(props.chat)}
+      ago={ago(props.chat.lastActivity, now.get())}
+      focused={props.focused}
+      onFocusChat={props.onFocusChat}
+    />
   );
 }
 
 /** Search and jump over every chat, whatever its view; with `>`, a command line. */
-function Results() {
+function SearchField() {
   let input!: HTMLInputElement;
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** Counts lookups, so a slow answer to an old query is not shown over a newer one. */
@@ -63,8 +90,6 @@ function Results() {
   const [note, setNote] = createSignal<{ text: string; error: boolean } | null>(null);
   /** The command a first Enter armed. A plain variable: a signal would not read back until the next flush. */
   let armed: Command | null = null;
-  const results = createMemo(() => search.get()?.results ?? NOTHING);
-  const at = createMemo(() => search.get()?.at ?? 0);
 
   onSettled(() => {
     input.focus();
@@ -139,31 +164,31 @@ function Results() {
 
   return (
     <>
-      <input ref={input} class="search" dir="auto" spellcheck={false} onInput={onInput} onKeyDown={onKeyDown} />
-      <Show when={note()}>{(n) => <div class={n().error ? 'error' : 'muted'}>{n().text}</div>}</Show>
+      <input ref={input} class="search" placeholder="Search" dir="auto" spellcheck={false} onInput={onInput} onKeyDown={onKeyDown} />
+      <Show when={note()}>{(n) => <div class={['note', n().error ? 'error' : 'muted']}>{n().text}</div>}</Show>
+    </>
+  );
+}
+
+function Results() {
+  const results = createMemo(() => search.get()?.results ?? NOTHING);
+  const at = createMemo(() => search.get()?.at ?? 0);
+  const show = (index: number): void => {
+    if (search.get()) search.set({ results: results(), at: index });
+  };
+  return (
+    <>
       <For each={results().chats} keyed={(hit) => hit.id}>
-        {(hit, i) => {
-          const chat = () => chats.get().get(hit().id) ?? hit();
-          return (
-            <Row
-              name={chat().title}
-              strong={chat().unread}
-              time={listTime(chat().lastActivity, now.get())}
-                preview={previewLine(chat())}
-                unread={chat().unreadCount}
-              focused={i() === at()}
-              onFocusChat={() => show(results(), i())}
-            />
-          );
-        }}
+        {(hit, i) => <ChatRow chat={chats.get().get(hit().id) ?? hit()} focused={i() === at()} onFocusChat={() => show(i())} />}
       </For>
       <For each={results().messages} keyed={(hit) => hit.message.id}>
         {(hit, i) => (
           <Row
             name={hit().chat.title}
+            avatar={chats.get().get(hit().chat.id)?.avatar ?? null}
             snippet={oneLine(hit().message.text) || (hit().message.attachments[0]?.kind ?? '')}
             focused={results().chats.length + i() === at()}
-            onFocusChat={() => show(results(), results().chats.length + i())}
+            onFocusChat={() => show(results().chats.length + i())}
           />
         )}
       </For>

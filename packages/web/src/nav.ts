@@ -21,6 +21,7 @@ import {
   focusedChatId,
   focusedMessage,
   shownChatId,
+  threadRoot,
 } from './ui/state.ts';
 
 const PREFETCH_REST_MS = 50;
@@ -42,6 +43,7 @@ function follow(): void {
   if (next === shown) return;
   shown = next;
   focusedMessage.set(null);
+  threadRoot.set(null);
   replyTo.set(null);
   editing.set(null);
   pinned.current = true;
@@ -66,7 +68,10 @@ export function startFollowing(): void {
     if (!did || did.chatId !== focusedChatId()) return;
     noteVisit();
     visit ??= ROW;
-    const at: Restore = did.messageId !== null ? { place: 'transcript', message: did.messageId, caret: null, reply: null } : whereFocusIs();
+    const at: Restore =
+      did.messageId !== null
+        ? { place: 'transcript', message: did.messageId, thread: threadRoot.get(), caret: null, reply: null }
+        : whereFocusIs();
     jumps.push({ chatId: did.chatId, fixed: true, ...at });
   });
 }
@@ -89,10 +94,13 @@ export function focusChat(chatId: string): void {
 //  - Stepping back out to the chat row (Esc), and leaving a chat, record the place
 //    focus was resting, if the user did anything in the chat. These are not fixed:
 //    a chat keeps one resting place inside it, and one for its row.
+//  - A thread is to its chat what a chat is to the list. Opening one (`l`) is a leap:
+//    the message it was opened from is fixed. Stepping out with `l` records the place
+//    left, as a resting place of that thread. Esc out of a thread goes back to the
+//    message it was opened from and records nothing.
 // Moving focus from message to message with j/k is never a jump, and walking past
-// chats leaves no trail. Going back lands on the very message, or in the message
-// box with its caret. (Threads inside a chat, when they exist, should get entries
-// of the same kind.)
+// chats leaves no trail. Going back lands on the very message, in the thread it was
+// in, or in the message box with its caret.
 
 interface Location extends Restore {
   chatId: string;
@@ -101,12 +109,18 @@ interface Location extends Restore {
 }
 const jumps = jumpList<Location>((incoming, existing) => {
   if (incoming.chatId !== existing.chatId) return null;
-  if (incoming.place === existing.place && incoming.message === existing.message) {
+  if (incoming.place === existing.place && incoming.message === existing.message && incoming.thread === existing.thread) {
     return { ...incoming, fixed: incoming.fixed || existing.fixed };
   }
+  // A chat keeps one resting place for its row, one for each thread, and one for the rest.
   const bothResting = !incoming.fixed && !existing.fixed;
-  return bothResting && (incoming.place === 'row') === (existing.place === 'row') ? incoming : null;
+  return bothResting && region(incoming) === region(existing) ? incoming : null;
 });
+function region(at: Restore): string {
+  return at.place === 'row' ? 'row' : at.thread !== null ? `thread:${at.thread}` : 'chat';
+}
+/** The message the focused thread was opened from: where Esc goes back to. */
+let threadOrigin: string | null = null;
 /** Where focus last was inside the focused chat, off its row. Null: nothing done here yet. */
 let visit: Restore | null = null;
 let jumping = false;
@@ -121,7 +135,7 @@ function noteVisit(): void {
 export function noteBox(el: HTMLTextAreaElement, chatId: string): void {
   // A box that belongs to a chat already left says nothing about this visit.
   if (chatId !== focusedChatId() || focusedMessage.get() !== null) return;
-  visit = { place: 'box', message: null, caret: [el.selectionStart, el.selectionEnd], reply: replyTo.get() };
+  visit = { place: 'box', message: null, thread: threadRoot.get(), caret: [el.selectionStart, el.selectionEnd], reply: replyTo.get() };
 }
 
 function leave(chatId: string): void {
@@ -151,7 +165,39 @@ export function leapFrom(): void {
   if (chatId !== null && from.place === 'transcript') jumps.push({ chatId, fixed: true, ...from });
 }
 
-const ROW: Restore = { place: 'row', message: null, caret: null, reply: null };
+const ROW: Restore = { place: 'row', message: null, thread: null, caret: null, reply: null };
+
+// ───────────────────────────── Threads ─────────────────────────────
+
+/** `l` on a message that is part of a thread: the thread takes over the pane, focus stays on the message. */
+export function enterThread(root: string): void {
+  const chatId = focusedChatId();
+  const from = whereFocusIs();
+  if (chatId !== null && from.place === 'transcript') jumps.push({ chatId, fixed: true, ...from });
+  threadOrigin = from.message;
+  threadRoot.set(root);
+  noteVisit();
+}
+
+/** `l` again: out of the thread, still on the same message. The place left is one to jump back to. */
+export function leaveThread(): void {
+  const chatId = focusedChatId();
+  const from = whereFocusIs();
+  if (chatId !== null && from.thread !== null) jumps.push({ chatId, fixed: false, ...from });
+  revealBy.current = 'series';
+  threadRoot.set(null);
+  noteVisit();
+}
+
+/** Esc: out of the thread, back on the message it was opened from. Not a jump. */
+export function closeThread(): void {
+  const chatId = focusedChatId();
+  const loaded = chatId === null ? undefined : threads.get().get(chatId)?.messages;
+  revealBy.current = 'series';
+  threadRoot.set(null);
+  if (threadOrigin !== null && loaded && shownMessages(loaded).some((m) => m.id === threadOrigin)) focusedMessage.set(threadOrigin);
+  noteVisit();
+}
 
 function go(target: Location): void {
   if (!chats.get().has(target.chatId)) return;
@@ -172,8 +218,10 @@ function go(target: Location): void {
   jumping = false;
   replyTo.set(to.reply);
   revealBy.current = 'series';
+  threadRoot.set(to.place === 'row' ? null : to.thread);
+  threadOrigin = to.thread !== null ? to.message : null;
   focusedMessage.set(to.place === 'transcript' ? to.message : null);
-  visit = to.place === 'row' ? null : { place: to.place, message: to.message, caret: to.caret, reply: to.reply };
+  visit = to.place === 'row' ? null : { place: to.place, message: to.message, thread: to.thread, caret: to.caret, reply: to.reply };
 }
 
 /** Ctrl+O (-1) and Ctrl+I (+1). */
@@ -191,9 +239,11 @@ function whereFocusIs(): Restore {
   const el = box.el;
   const inBox = el !== null && document.activeElement === el;
   const message = focusedMessage.get();
+  const place = message !== null ? 'transcript' : inBox ? 'box' : 'row';
   return {
-    place: message !== null ? 'transcript' : inBox ? 'box' : 'row',
+    place,
     message,
+    thread: place === 'row' ? null : threadRoot.get(),
     caret: inBox ? [el.selectionStart, el.selectionEnd] : null,
     reply: replyTo.get(),
   };
@@ -212,10 +262,12 @@ export function moveFocus(delta: 1 | -1): void {
 
 // ───────────────────────────── Focus ─────────────────────────────
 // Three places: the chat row (nothing has DOM focus), the message box (the textarea
-// has it), and the transcript (a message is focused).
+// has it), and the transcript (a message is focused). Inside the last two, a thread
+// may be focused: then only its messages are in play.
 
 export function focusRow(): void {
   focusedMessage.set(null);
+  threadRoot.set(null);
   box.el?.blur();
 }
 

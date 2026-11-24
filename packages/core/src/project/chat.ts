@@ -2,7 +2,7 @@ import type { Chat, ChatCan, ChatPreview, Participant, View } from '@bxs/contrac
 import type { BChat, BUser } from '../beeper/port.ts';
 import { type OpRow, type Ops, payloadOf } from '../outbox/ops.ts';
 import type { ChatRow, MessageRow, Store, Unit } from '../store.ts';
-import { fold, parseJson, parseTs, singleLine } from '../util.ts';
+import { fold, parseJson, parseTs, shortHash, singleLine } from '../util.ts';
 import type { MessageBody } from './message.ts';
 
 export type ChatBody = Omit<Chat, 'rev'>;
@@ -145,6 +145,28 @@ export function canOf(chat: BChat | null, readOnly: boolean): ChatCan {
 
 const nameOf = (u: BUser) => u.fullName || u.username || u.phoneNumber || u.email || u.id;
 
+/** In a DM, the person who is not the user. */
+function counterpart({ own, members }: Raws): BUser | null {
+  for (const chat of [own, ...members]) {
+    const other = chat.participants?.items?.find((u) => typeof u?.id === 'string' && u.isSelf !== true);
+    if (other) return other;
+  }
+  return null;
+}
+
+/** Where the chat's picture comes from: the chat's own, a merged member's, or in a DM the other person's. */
+export function avatarSource(store: Store, row: ChatRow): string | null {
+  const raws = rawsOf(store, row);
+  const dm = (raws.own.type ?? raws.members[0]?.type) !== 'group';
+  const candidates = [raws.own.imgURL, ...raws.members.map((m) => m.imgURL), dm ? counterpart(raws)?.imgURL : null];
+  return candidates.find((v): v is string => typeof v === 'string' && v !== '') ?? null;
+}
+
+export function avatarUrl(listId: string, source: string): string {
+  // The hash changes when the picture does, so the browser may cache each version for good.
+  return `/api/chats/${encodeURIComponent(listId)}/avatar?v=${shortHash(source)}`;
+}
+
 export function participantsOf(store: Store, row: ChatRow): Participant[] {
   const { own, members } = rawsOf(store, row);
   const seen = new Map<string, Participant>();
@@ -215,12 +237,17 @@ export function projectChat(store: Store, ops: Ops, unit: Unit | null, row: Chat
   const people = participantsOf(store, row);
   const view: View = flags.archived ? 'archive' : flags.low ? 'low' : 'inbox';
   const title = own.title || members.find((m) => m.title)?.title || '';
+  const kind = (own.type ?? members[0]?.type) === 'group' ? 'group' : 'dm';
+  const picture = avatarSource(store, row);
+  const other = kind === 'dm' ? counterpart(raws) : null;
 
   const body: ChatBody = {
     id: row.id,
     title,
-    kind: (own.type ?? members[0]?.type) === 'group' ? 'group' : 'dm',
+    kind,
     network: networks.length > 0 ? networks.join(' + ') : (own.network ?? ''),
+    avatar: picture ? avatarUrl(row.id, picture) : null,
+    handle: other?.username || other?.phoneNumber || other?.email || null,
     view,
     lastActivity,
     preview: previewOf(newest),

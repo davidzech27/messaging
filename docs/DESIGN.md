@@ -1,10 +1,21 @@
-# UI design brief (revision 4, supersedes everything before it)
+# UI design brief (revision 5, supersedes everything before it)
 
-One user, one desktop browser window, keyboard first. The owner asked for the
-most minimalist frontend possible and to be ruthless about visual noise. He
-does not want it to look like Beeper. Treat every pixel that is not his words
-or the other person's words as a cost. He will design the triage model himself:
-build no "done", no snooze, no views, no read/unread toggling.
+One user, one desktop browser window, keyboard first. The owner asked for a
+minimalist frontend, ruthless about visual noise, that looks like the two
+messaging apps he likes best:
+
+- **Bubbles: Instagram on iOS is the reference** for shape, grouping, spacing
+  and reactions (not for padding, which is tighter here, and not for colour).
+- **Colour: iMessage's.** Blue for his own bubbles, grey for everyone else's.
+- **Replies and threads: iMessage's**, measured from his screenshots, drawn
+  with the bubble shape above (so no tails).
+- **The chat list and the strip above the thread: Instagram's.**
+
+Anything neither app has (focus, the status line, jumps) stays as quiet as it
+can be. He will design the triage model himself: build no "done", no snooze,
+no views, no read/unread toggling. The strip above the thread exists because
+this is meant to grow into a light CRM: it is where a person's profile will
+open from (`i`, not built yet).
 
 Framework: SolidJS 2.0.
 
@@ -56,67 +67,131 @@ Framework: SolidJS 2.0.
   you are so Ctrl+I can return. They work from anywhere, including the message
   box and search. A message that has since gone falls back to its chat's message
   box. Every action reports itself through one hook (`acted` in `ui/state.ts`);
-  any action added later must call it too. Threads inside a chat, when they
-  exist, get entries of the same kind.
+  any action added later must call it too.
+- **A thread is a message and everything that replies to it,** directly or
+  through another reply. `l` on any message of a thread focuses the thread:
+  the transcript blurs away and the thread's messages stand alone, in order.
+  `j`/`k`/`J`/`K` then move inside it only, and whatever is sent is a reply in
+  it (to the message `r` was pressed on, else to its newest).
+  - `l` again leaves the thread and stays on the same message.
+  - `Esc` leaves it and goes back to the message it was opened from. From the
+    message box, `Esc` goes to the chat row as always, which also closes it.
+  - Jumps treat a thread as a chat within the chat. Opening one is a leap: the
+    message it was opened from is a stop. Leaving with `l` records where focus
+    was resting in the thread (one such place per thread), so Ctrl+O goes back
+    in. Leaving with `Esc` records nothing. A send inside a thread is a stop
+    like any other send, and returns to the thread's message box.
+- **Times are a key away.** Separators give the time of a series; `t` shows
+  every message's own time in a column on the right, as Instagram's swipe does.
+  The times appear on key-down. Released within 200 ms it was a tap and they
+  stay until `t` is pressed again; held longer it was a peek and they go on
+  release. (`PEEK_MS` in `keys.ts`.)
 - **Vocabulary.** A chat or message is *focused*, never "selected". The three
-  places focus can be are the chat row, the message box and the transcript.
+  places focus can be are the chat row, the message box and the transcript; in
+  the last two a thread may be focused as well.
 
 ## Hard rules
 
-- The whole window is used: the chat list on the left edge (about 300px) and
-  the thread across everything else, separated by whitespace only.
-- Messages are bubbles: other people's on the left, yours on the right, each as
-  wide as its words up to about 72% of the thread. Yours are ink with paper
-  text; theirs are the faint tint. No tails, no colours.
-- No header bar, no titles, no divider lines, no avatars, no icons, no buttons,
-  no borders, no cards, no shadows, no logos, no network colours, no spinners,
-  no toasts, no tooltips.
-- One typeface (the system UI font), two sizes at most, two weights at most.
-- Two text colours: ink and muted. One accent, used ONLY for errors.
-- Light and dark from `prefers-color-scheme`. Backgrounds are flat.
-- No motion. No transitions over 80ms.
+- The whole window is used: the chat list on the left (340px, on a slightly
+  different shade) and the chat across everything else.
+- No icons, no buttons, no logos, no network colours or badges, no shadows, no
+  spinners, no toasts, no tooltips. The only lines are the hairline under the
+  strip above the thread, the outline of the message box, and the outlines and
+  connector of a quoted reply. Rows in the list have no dividers.
+- One typeface (the system UI font). Sizes: 16/20 in bubbles and the message
+  box, 15 for names, 13 for previews and reply counts, 12 for times and labels,
+  11 in quotes. Two weights.
+- Colours: ink, muted, the bubble grey, one blue (own bubbles, unread dot,
+  reply counts, focus ring) and one red used ONLY for errors. All of them, and
+  the bubble measures, are variables at the top of `styles.css`.
+- Light and dark from `prefers-color-scheme`.
+- One transition: the time column opening (180ms). Nothing else moves.
 - Empty states are empty.
-- The mouse works (click a row to select it, click the message box to focus it,
-  wheel scrolls) but nothing is designed for it. No hover-only affordances.
+- The mouse works (click a row or a message to focus it, click a reply count or
+  a quote to open its thread, wheel scrolls) but nothing is designed for it. No
+  hover-only affordances.
 - Everything must be operable by keyboard alone.
-- Text from the network is rendered as text nodes. Never innerHTML.
+- Text from the network is rendered as text nodes. Never innerHTML. Images are
+  only ever loaded from core's own origin (or inline `data:image`); links only
+  ever go to http(s).
 
 ## Regions
 
-**List.** Each chat is a name with its time on the right, and under it up to
-two muted lines of what was said last (`You: ` for your own, the sender's first
-name in a group, the media kind when there is no text, `Draft: ` when a draft is
-held). Name is heavier if `chat.unread`, with a small dot on the right, or the
-count when more than one is unread. Times read like a phone's message list:
-`10:29 AM` today, `Yesterday`, the weekday within a week, then `11/17/26`. The
-focused chat has a flat, barely-there tint; it keeps the tint while focus is in
-the message box. Ordered by `lastActivity`,
-newest first. No avatars and no network marks.
+**List.** A search field, always there, then one row per chat: a round picture
+(44px; initials on grey when there is none), the name, and under it one line of
+what was said last followed by how long ago: `we're otw · 4d`. The words give
+way with an ellipsis; the time never does. Times are relative because exact
+ones are in the thread: `now`, `5m`, `4h`, `3d`, `2w`, `1y`. The line is
+`You: ` for your own message, the sender's first name in a group, the media
+kind when there is no text, `Draft: ` when a draft is held. An unread chat has
+a heavier name, its line in ink and heavier too, and a blue dot at the far
+right; with more than one unread the line is the count, `2 new messages`. When
+two rows share a name, each also says its network in muted text after the name.
+The focused chat has a rounded tint and keeps it while focus is in the message
+box. Ordered by `lastActivity`, newest first.
 
-**Thread.** The shown chat's transcript, bottom-anchored, with the message box
-under it. Consecutive messages from one sender form a run of bubbles. In a
-group, the sender's name appears once, muted, above each run; your own runs and
-DM runs carry no name. A muted time appears above a run only when more than
-about an hour has passed. Reactions trail inside the bubble (`👍 2`). A reply
-shows the quoted text as one dimmed truncated line at the top of its bubble. An
-attachment is one line (`image · photo.jpg`). Someone else's deleted message is
-a muted `deleted`; your own deleted messages are not shown at all. Notices are
-muted, centred, without a bubble. Delivery: `queued`/`sending` dim the bubble;
-`failed` appends the accent-coloured word `failed`; `sent` renders normally. In
-live mode a `localOnly` message carries a dimmed `local` suffix. The focused
-message has a thin outline.
+**Above the thread.** Picture (36px), name, and a muted second line that fits
+within the picture's height: the network and how the person is reached
+(`WhatsApp · +1 555…`), or for a group the network and how many people. No
+buttons yet.
 
-**Message box.** An auto-growing textarea under the transcript, tinted like a
-bubble, whose muted placeholder is the chat's network (`WhatsApp`): that is the
-only place the network is named. Draft saved to core (debounced) and restored per chat.
+**Thread.** The shown chat's transcript, bottom-anchored.
 
-**Search** (`/` or `Cmd+K`). An input appears at the top of the list region and
-results replace the rows: chats first, then message hits as one line each
-(`name` then a muted snippet). Moving through results shows each thread, exactly
-like the list. Enter focuses the message box for the focused result and closes
-search; Esc closes search and restores the previous focus. Typing `>` turns
-the input into a command line: `>live` (press Enter again to confirm), `>dry`,
-`>reset` (discard dry-run data; confirm the same way).
+- *Series.* Consecutive messages from one sender are a series: 2px apart, 10px
+  from the next series. More than an hour of silence also starts a new one and
+  puts its time above it, centred and muted: `2:48 PM` today, `Tue 2:48 PM`
+  within a week, `Oct 26, 2026, 3:41 PM` before that. In a group, each series
+  from someone else has their name above it, small and muted.
+- *Bubbles.* Theirs on the left in grey, yours on the right in blue with white
+  text, each as wide as its words up to 72% of the pane (640px at most). The
+  corner radius is 18px, which makes a one-line bubble a pill. Inside a series
+  the corners on the sender's side close up to 4px where two bubbles meet,
+  unless something sits between them (a reaction, a line of state, a quote).
+  The blue is one gradient laid over the whole window
+  (`background-attachment: fixed`), so a bubble's shade depends on where it is
+  on screen. No tails.
+- *Reactions* hang off the bubble's bottom left corner as chips, overlapping
+  it by 8px, on both sides of the conversation (`😂 2`).
+- *Under a bubble,* small: `Edited`, `Not Delivered` in red, `local` (live mode,
+  for leftovers of dry-run), and for the first message of a thread its reply
+  count in blue, `2 Replies`.
+- *A reply* is drawn iMessage's way. Above the first of a group of consecutive
+  replies: the message it answers, as a small outlined pill in muted 11px text,
+  on that message's side of the pane. A 2px line runs down from 14px inside the
+  pill's edge, past the reply count (`2 Replies`, 8px to the side of the line)
+  and past any earlier replies in the group, and turns with a 16px corner
+  toward the last reply, level with the middle of its bubble. Replies on the
+  same side as the quote are indented 48px so the line meets them. A reply that
+  comes straight after another message of its thread needs none of this and
+  gets none.
+- *A focused thread* is the same bubbles with no quotes, lines or counts, over
+  the transcript blurred (18px) and faded.
+- *Pictures* are shown in the bubble, at most 320 by 360, sized before they
+  load when the network said how large they are. Other attachments are one
+  line (`video · clip.mp4`), a link when they can be fetched.
+- *A link* the network previewed shows as a card filling the bubble: picture,
+  title, a line of summary, the site. If the message is nothing but that link,
+  the text is left out.
+- *One to three emoji and nothing else* are drawn large with no bubble.
+- Someone else's deleted message is a muted `deleted`; your own are not shown
+  at all. Notices are small, muted, centred, without a bubble. `queued` and
+  `sending` dim the bubble.
+- The focused message has a 2px blue ring, 2px off the bubble.
+- With times on (`t`), a column 84px wide opens on the right and each message's
+  time sits in it, level with its bubble.
+
+**Message box.** An auto-growing textarea in a rounded outline, whose muted
+placeholder is the chat's network. While replying, the message being answered
+sits above it as the same small outlined pill; while editing, the word
+`Editing`. Draft saved to core (debounced) and restored per chat.
+
+**Search** (`/` or `Cmd+K`). The search field takes the caret and results
+replace the rows: chats first, then message hits (picture, name, snippet).
+Moving through results shows each thread, exactly like the list. Enter focuses
+the message box for the focused result and closes search; Esc closes search
+and restores the previous focus. Typing `>` turns the field into a command
+line: `>live` (press Enter again to confirm), `>dry`, `>reset` (discard
+dry-run data; confirm the same way).
 
 ## Status line
 
@@ -140,6 +215,7 @@ Focus is always in exactly one of three places.
 | `K` | into the messages: the top of the newest series |
 | `J` | into the messages: the newest message |
 | `Enter` | focus the message box |
+| `t` | message times: tap to keep them on, hold to peek |
 | `/`, `Cmd+K` | search |
 | `o` | open the focused chat in Beeper Desktop |
 | `?` | toggle the key list (plain muted text in the thread region) |
@@ -153,19 +229,21 @@ Focus is always in exactly one of three places.
 | `Esc` | focus the chat row |
 | `Cmd+Z` / `Ctrl+Z` (box empty, within 15 s of your last send in this chat) | unsend it and put its text back |
 
-**Transcript** (a message is focused, marked by the same faint tint):
+**Transcript** (a message is focused, marked by a blue ring):
 
 | Key | Action |
 |---|---|
 | `k` / `j`, `ArrowUp` / `ArrowDown` | previous / next message; reaching the top loads older messages |
 | `K` | top of this series, then of the one above |
 | `J` | bottom of this series, then of the one below |
-| `r` | reply to the focused message (focus the message box, quoted line above it) |
+| `l` | into the thread this message is part of; again, back out, staying on the message |
+| `t` | message times: tap to keep them on, hold to peek |
+| `r` | reply to the focused message (focus the message box, the quote above it) |
 | `+` | react (status line prompts for one emoji; Enter on empty input = 👍) |
 | `e` | edit your own message in the message box (Enter saves, Esc cancels) |
 | `Backspace` | delete your own message (press twice), or discard a failed one |
-| `Enter` | open the attachment, or retry a failed send |
-| `Esc` | back to the chat row (a jump point: Ctrl+O returns here) |
+| `Enter` | open the attachment or the link, or retry a failed send |
+| `Esc` | back to the chat row (a jump point: Ctrl+O returns here); in a thread, back to the message it was opened from |
 
 There is no key for read/unread, archive, done, snooze, pin, mute or views. Do not add any.
 

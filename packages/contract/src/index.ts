@@ -71,6 +71,10 @@ export interface Chat {
   kind: 'dm' | 'group';
   /** Display name of the network, e.g. 'WhatsApp'. For merged chats: joined with ' + '. */
   network: string;
+  /** Same-origin GET url of the chat's picture (the other person's, in a DM), served by core. null if there is none. */
+  avatar: string | null;
+  /** In a DM, how the other person is reached: their username, else phone number, else email. null for groups or when unknown. */
+  handle: string | null;
   view: View;
   /** Sort key for lists: most recent first. */
   lastActivity: Ms;
@@ -109,6 +113,18 @@ export interface Attachment {
   height: number | null;
   /** Same-origin GET url served by core (it proxies Beeper). null if not fetchable. */
   url: string | null;
+}
+
+/** What a link in the message points to, as the network previewed it. */
+export interface LinkPreview {
+  /** http(s) only. */
+  url: string;
+  title: string;
+  summary: string | null;
+  /** Host of the link without a leading www., for display. */
+  domain: string;
+  /** Same-origin GET url of the preview image, served by core. null if there is none. */
+  image: string | null;
 }
 
 export interface Reaction {
@@ -150,6 +166,8 @@ export interface Message {
   /** 'notice' = system/state line ("X joined"); render muted. */
   kind: 'text' | 'media' | 'notice';
   attachments: Attachment[];
+  /** Link previews, in the order the network gives them. [] when there are none or the message is deleted. */
+  links: LinkPreview[];
   /** id of the message this replies to (may not be loaded), else null. */
   replyToId: string | null;
   /** Short plain-text quote of the replied-to message when core has it, else null. */

@@ -408,7 +408,7 @@ export class MockCore {
     }
     if (!chat.can.delete) return fail(422, 'unsupported', `${chat.network} chat does not allow deleting`);
     this.touchMessage(message);
-    Object.assign(message, { deleted: true, text: '', attachments: [] });
+    Object.assign(message, { deleted: true, text: '', attachments: [], links: [] });
     this.commitMessage(message);
     this.refreshPreview(chat);
     this.commitChat(chat);

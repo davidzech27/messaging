@@ -129,9 +129,22 @@ export function oneLine(s: string): string {
   return s.replace(/\s+/g, ' ').trim();
 }
 
+/** Up to two letters to stand in for a missing picture. */
+export function initials(title: string): string {
+  const words = title
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const picked = words.length > 1 ? [words[0]!, words[words.length - 1]!] : words;
+  return picked.map((w) => [...w][0]!.toUpperCase()).join('') || '#';
+}
+
 /** What a chat row says under the name: the draft if there is one, else who said what last. */
 export function previewLine(chat: Chat): string {
   if (chat.draft) return `Draft: ${oneLine(chat.draft)}`;
+  // Several unread: how many matters more than what the last one said.
+  if (chat.unreadCount > 1) return `${chat.unreadCount} new messages`;
   const p = chat.preview;
   if (!p) return '';
   const said = oneLine(p.text) || (p.media ?? '');
@@ -201,4 +214,67 @@ export interface Sent {
 /** The send Cmd+Z would take back right now, if any. */
 export function unsendable(last: Sent | undefined, now: Ms): Sent | null {
   return last !== undefined && now - last.at <= UNSEND_WINDOW_MS ? last : null;
+}
+
+export interface Threads {
+  /** Message id to the id of its thread's first message, for every message that is part of a thread. */
+  rootOf: Map<string, string>;
+  /** Thread root id to how many replies it has. */
+  replies: Map<string, number>;
+}
+
+/**
+ * Replies form threads: a first message and everything that replies to it, directly
+ * or through another reply. A reply whose target is not loaded is not part of one.
+ */
+export function threadsOf(messages: readonly Message[]): Threads {
+  const byId = new Map(messages.map((m) => [m.id, m]));
+  const rootOf = new Map<string, string>();
+  const replies = new Map<string, number>();
+  for (const m of messages) {
+    if (m.replyToId === null || !byId.has(m.replyToId)) continue;
+    let top = m;
+    const walked = new Set<string>();
+    while (top.replyToId !== null && byId.has(top.replyToId) && !walked.has(top.id)) {
+      walked.add(top.id);
+      top = byId.get(top.replyToId)!;
+    }
+    rootOf.set(m.id, top.id);
+    rootOf.set(top.id, top.id);
+    replies.set(top.id, (replies.get(top.id) ?? 0) + 1);
+  }
+  return { rootOf, replies };
+}
+
+/** The messages of one thread, oldest first; null when there is no such thread among them. */
+export function threadMessages(messages: readonly Message[], root: string | null): Message[] | null {
+  if (root === null) return null;
+  const { rootOf } = threadsOf(messages);
+  const list = messages.filter((m) => rootOf.get(m.id) === root);
+  return list.length > 1 ? list : null;
+}
+
+const EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[\u200d\ufe0f\u{e0020}-\u{e007f}]|\s)+$/u;
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** One to three emoji and nothing else: drawn large, with no bubble. */
+export function emojiOnly(text: string): boolean {
+  const t = text.trim();
+  if (t === '' || t.length > 40 || !EMOJI.test(t) || !/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(t)) return false;
+  let n = 0;
+  for (const g of graphemes.segment(t)) if (g.segment.trim() !== '' && ++n > 3) return false;
+  return true;
+}
+
+/** A url an <img> may load: served by core (same origin), or an inline image. Anything else is dropped. */
+export function safeImage(url: string | null, base?: string): string | null {
+  if (url === null) return null;
+  if (/^data:image\/(png|jpeg|gif|webp|svg\+xml)[;,]/i.test(url)) return url;
+  if (base === undefined) return null;
+  try {
+    const u = new URL(url, base);
+    return u.origin === new URL(base).origin ? u.href : null;
+  } catch {
+    return null;
+  }
 }

@@ -96,6 +96,8 @@ const chat = obj({
   title: str,
   kind: literal('dm', 'group'),
   network: str,
+  avatar: nullable(nonEmptyStr),
+  handle: nullable(nonEmptyStr),
   view: literal('inbox', 'archive', 'low'),
   lastActivity: ms,
   preview: nullable(chatPreview),
@@ -122,6 +124,7 @@ const attachment = obj({
   url: nullable(nonEmptyStr),
 });
 const reaction = obj({ key: nonEmptyStr, count, mine: bool });
+const linkPreview = obj({ url: nonEmptyStr, title: nonEmptyStr, summary: nullable(nonEmptyStr), domain: nonEmptyStr, image: nullable(nonEmptyStr) });
 
 const message = obj({
   id: nonEmptyStr,
@@ -133,6 +136,7 @@ const message = obj({
   text: str,
   kind: literal('text', 'media', 'notice'),
   attachments: arr(attachment),
+  links: arr(linkPreview),
   replyToId: nullable(nonEmptyStr),
   replyToText: nullable(str),
   reactions: arr(reaction),
@@ -193,6 +197,8 @@ function messageInvariants(m: Message, p: string, out: string[], ctx: CheckConte
   if (m.kind !== 'notice' && m.delivery !== null && !m.sender.isMe) out.push(`${p}.delivery: ${show(m.delivery)} on a message that is not the user's (inbound must be null)`);
   if (m.kind !== 'notice' && m.delivery === null && m.sender.isMe) out.push(`${p}.delivery: null on the user's own message`);
   if (m.replyToText !== null && m.replyToId === null) out.push(`${p}.replyToText: set without replyToId`);
+  if (m.deleted && m.links.length > 0) out.push(`${p}.links: a deleted message carries link previews`);
+  for (const [i, l] of m.links.entries()) if (!/^https?:\/\//.test(l.url)) out.push(`${p}.links[${i}].url: not an http(s) url`);
   if (m.seen && !m.sender.isMe) out.push(`${p}.seen: true on a message that is not the user's own`);
   const keys = m.reactions.map((r) => r.key);
   if (new Set(keys).size !== keys.length) out.push(`${p}.reactions: duplicate keys ${show(keys)}`);

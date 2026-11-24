@@ -11,6 +11,15 @@ export interface BUser {
   phoneNumber?: string;
   email?: string;
   isSelf?: boolean;
+  imgURL?: string | null;
+}
+
+export interface BLink {
+  title?: string;
+  url?: string;
+  originalURL?: string;
+  summary?: string;
+  img?: string;
 }
 
 export interface BAttachment {
@@ -50,6 +59,7 @@ export interface BMessage {
   isHidden?: boolean;
   isSender?: boolean;
   linkedMessageID?: string;
+  links?: BLink[];
   reactions?: BReaction[];
   seen?: boolean | string | Record<string, boolean | string>;
   senderName?: string;
@@ -69,6 +79,7 @@ export interface BCapabilities {
 
 export interface BChat {
   id: string;
+  imgURL?: string | null;
   network?: string;
   title?: string;
   type?: string;

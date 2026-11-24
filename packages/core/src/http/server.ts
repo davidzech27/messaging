@@ -4,7 +4,7 @@ import type { Core } from '../core.ts';
 import { readChat } from '../project/index.ts';
 import type { ChatRow } from '../store.ts';
 import { bad, errorText, notFound, parseJson, sleep } from '../util.ts';
-import { serveAttachment } from './assets.ts';
+import { serveAttachment, serveAvatar, serveLinkImage } from './assets.ts';
 import { error, fromError, json } from './respond.ts';
 import { rejectReason } from './security.ts';
 import { EventStreams } from './sse.ts';
@@ -107,6 +107,7 @@ export class Http {
         return json(readChat(this.chat(chatId)));
       }
     }
+    if (at(3, 'chats', '*', 'avatar') && method === 'GET') return serveAvatar(core, this.chat(chatId));
     if (at(3, 'chats', '*', 'open-in-beeper') && method === 'POST') {
       const row = this.chat(chatId);
       // Never gated. {ok:true} means Beeper was asked, so this one does wait for Beeper, briefly.
@@ -144,6 +145,9 @@ export class Http {
     }
     if (seg.length === 6 && e === 'attachments' && f !== undefined && method === 'GET' && /^\d{1,3}$/.test(f)) {
       return serveAttachment(core, this.chat(chatId), messageId, Number(f), request);
+    }
+    if (seg.length === 6 && e === 'links' && f !== undefined && method === 'GET' && /^\d{1,3}$/.test(f)) {
+      return serveLinkImage(core, this.chat(chatId), messageId, Number(f));
     }
     throw notFound('route');
   }

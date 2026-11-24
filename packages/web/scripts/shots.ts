@@ -80,7 +80,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   const lastMessage = (): Promise<string> =>
     page.evaluate(() => [...document.querySelectorAll('.msg')].pop()?.textContent ?? '');
   const lastIsInk = (): Promise<boolean> =>
-    page.evaluate(() => ![...document.querySelectorAll('.msg')].pop()!.classList.contains('muted'));
+    page.evaluate(() => ![...document.querySelectorAll('.msg')].pop()!.classList.contains('pending'));
   const focusedIsUnread = (): Promise<boolean> =>
     page.evaluate(() => document.querySelector('.row.focused .strong') !== null);
   const pinned = (): Promise<boolean> =>
@@ -107,11 +107,81 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('first chat is focused and its thread is on screen', async () =>
     (await row()).startsWith('Mara Lindqvist') && (await thread()).includes('bring the good coffee'),
   );
-  await expect('each chat shows what was said last', async () => (await text('.list')).includes('charger you borrowed'));
+  await expect('each chat shows what was said last', async () => (await text('.list')).includes('You: did the payment go through'));
+  await expect('with several unread, how many', async () => (await row()).includes('2 new messages'));
+  await expect('and how long ago, after the words', async () => / · (now|\d+[mhdwy])$/.test(await row()));
+  await expect('unread: an accent dot at the far right, and the words in ink', () =>
+    page.evaluate(() => {
+      const r = document.querySelector('.row.focused')!;
+      const dot = r.querySelector('.dot');
+      const ink = getComputedStyle(document.body).color;
+      return dot !== null && dot === r.lastElementChild && getComputedStyle(r.querySelector('.preview')!).color === ink;
+    }),
+  );
+  await expect('chats show their picture, or initials when they have none', () =>
+    page.evaluate(
+      () =>
+        document.querySelectorAll('.list img.avatar').length > 5 &&
+        document.querySelector('.list span.avatar')?.getAttribute('data-initials') === 'TR' &&
+        getComputedStyle(document.querySelector('.list span.avatar')!, '::before').content === '"TR"',
+    ),
+  );
+  await expect('the search field is always there, and empty', async () =>
+    (await page.locator('.find').getAttribute('placeholder')) === 'Search' && (await focused()) === 'BODY',
+  );
+  await expect('above the thread: who it is, and how they are reached', async () =>
+    (await text('.head')) === 'Mara LindqvistWhatsApp · mara.lindqvist' && (await count('.head .avatar')) === 1,
+  );
+  await expect('a series is separated from the last by its time, centred', () =>
+    page.evaluate(() => {
+      const seps = [...document.querySelectorAll('.sep')];
+      const pane = document.querySelector('.transcript')!.getBoundingClientRect();
+      const last = seps[seps.length - 1]!.getBoundingClientRect();
+      return (
+        seps.length === 2 &&
+        seps.every((s) => /^\d{1,2}:\d\d [AP]M$/.test(s.textContent ?? '')) &&
+        Math.abs(last.left + last.width / 2 - (pane.left + pane.width / 2)) < 1
+      );
+    }),
+  );
+  await expect('your bubbles are blue, from one gradient laid over the window', () =>
+    page.evaluate(() => {
+      const s = getComputedStyle(document.querySelector('.msg.me .body')!);
+      return s.backgroundImage.includes('gradient') && s.backgroundAttachment === 'fixed' && s.color === 'rgb(255, 255, 255)';
+    }),
+  );
+  await expect('theirs sit on the left, yours on the right', () =>
+    page.evaluate(() => {
+      const pane = document.querySelector('.runs')!.getBoundingClientRect();
+      const mine = document.querySelector('.msg.me')!.getBoundingClientRect();
+      const theirs = document.querySelector('.msg:not(.me)')!.getBoundingClientRect();
+      return Math.abs(mine.right - pane.right) < 1 && Math.abs(theirs.left - pane.left) < 1;
+    }),
+  );
+  await expect('within a series, the corners on the sender\'s side close up', () =>
+    page.evaluate(() => {
+      const [first, second] = [...document.querySelectorAll('.msg')].slice(-2).map((m) => getComputedStyle(m));
+      return (
+        first!.borderBottomLeftRadius === '4px' &&
+        first!.borderTopLeftRadius === '18px' &&
+        second!.borderTopLeftRadius === '4px' &&
+        second!.borderBottomLeftRadius === '18px' &&
+        second!.borderTopRightRadius === '18px'
+      );
+    }),
+  );
+  await expect('a reaction is a chip hanging off the bubble\'s bottom left', () =>
+    page.evaluate(() => {
+      const chip = document.querySelector('.chip')!;
+      const c = chip.getBoundingClientRect();
+      const b = chip.closest('.msg')!.querySelector('.body')!.getBoundingClientRect();
+      return chip.textContent === '👍' && c.top < b.bottom && c.bottom > b.bottom && c.left > b.left && c.left < b.left + 12;
+    }),
+  );
   await expect('unread name is heavier', () =>
     page.evaluate(() => getComputedStyle(document.querySelector('.row .strong')!).fontWeight === '600'),
   );
-  await expect('the network is named once, as the message box placeholder', async () =>
+  await expect('the network is the message box placeholder, and never in the list', async () =>
     (await page.locator('textarea').getAttribute('placeholder')) === 'WhatsApp' && !(await text('.list')).includes('WhatsApp'),
   );
   await expect('thread is anchored to the bottom', pinned);
@@ -220,21 +290,28 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('empty react is a thumbs up', async () => (await text('.msg.focused')).includes('👍'));
   await press('r');
   await expect('r quotes the message above the message box', async () =>
-    (await focused()) === 'TEXTAREA' && (await text('.box')).startsWith('> not me'),
+    (await focused()) === 'TEXTAREA' && (await text('.box .quote')) === 'not me',
   );
   await type('not me either');
   await shot('reply');
   await press('Enter');
-  await expect('reply carries its quote', async () => (await lastMessage()).startsWith('> not me'));
+  await expect('the reply is sent, with what it answers quoted above it', async () =>
+    (await lastMessage()).startsWith('not me either') &&
+    (await page.evaluate(() => [...document.querySelectorAll('.line')].pop()!.querySelector('.quote')?.textContent === 'not me')),
+  );
 
   await press('Escape', 'J', 'e');
   await expect('e moves your message into the box for editing', async () =>
-    (await box()) === 'not me either' && (await text('.box')).startsWith('edit') && (await focused()) === 'TEXTAREA',
+    (await box()) === 'not me either' && (await text('.box')) === 'Editing' && (await focused()) === 'TEXTAREA',
   );
   await type('!');
   await shot('edit');
   await press('Enter');
-  await expect('Enter saves the edit', async () => (await lastMessage()).includes('not me either!') && (await box()) === '');
+  await expect('Enter saves the edit, and the message says it was edited', async () =>
+    (await lastMessage()).includes('not me either!') &&
+    (await box()) === '' &&
+    (await page.evaluate(() => [...document.querySelectorAll('.line')].pop()!.querySelector('.meta')?.textContent === 'Edited')),
+  );
 
   await press('Escape', 'J', 'Backspace');
   await expect('first Backspace asks', async () => (await status()) === 'backspace again to delete');
@@ -297,13 +374,13 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   // ── A failed message: retry ──
   await jump('tobias', 'Tobias Renner');
   await expect('failed message is marked in the accent', async () =>
-    (await text('.msg .error')) === 'failed' &&
-    (await page.evaluate(() => getComputedStyle(document.querySelector('.msg .error')!).color !== getComputedStyle(document.body).color)),
+    (await text('.meta .error')) === 'Not Delivered' &&
+    (await page.evaluate(() => getComputedStyle(document.querySelector('.meta .error')!).color !== getComputedStyle(document.body).color)),
   );
   await press('Escape', 'J');
   await shot('failed');
   await press('Enter');
-  await expect('Enter retries a failed message', async () => (await count('.msg .error')) === 0);
+  await expect('Enter retries a failed message', async () => (await count('.meta .error')) === 0);
   await press('Escape', 'Escape');
 
   // ── Search: results replace the rows, and the thread follows the focused result ──
@@ -332,7 +409,12 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('no element was injected', () =>
     page.evaluate(
       () =>
-        document.querySelectorAll('img, svg, iframe, b, i, script:not([type=module])').length === 0 &&
+        document.querySelectorAll('svg, iframe, b, i, script:not([type=module])').length === 0 &&
+        // The only images are pictures the app itself placed: avatars, attachments and link cards.
+        [...document.querySelectorAll('img')].every(
+          (img) => img.matches('.avatar, .pic, .card img') && img.src.startsWith('data:image/') && img.getAttributeNames().every((a) => !a.startsWith('on')),
+        ) &&
+        document.querySelectorAll('.thread img').length === 0 &&
         !('__pwned' in window),
     ),
   );
@@ -431,7 +513,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('/');
   await type('>live');
   await press('Enter');
-  await expect('>live asks for a second Enter', async () => (await text('.list')).includes('enter again to confirm'));
+  await expect('>live asks for a second Enter', async () => (await text('.side')).includes('enter again to confirm'));
   await shot('command');
   await press('Enter');
   await expect('live and healthy: the status line is empty', async () => (await count('.search')) === 0 && (await count('.status')) === 0);
@@ -473,7 +555,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('/');
   await type('>nope');
   await press('Enter');
-  await expect('an unknown command says so', async () => (await text('.list .error')) === 'unknown command');
+  await expect('an unknown command says so', async () => (await text('.side .error')) === 'unknown command');
   await press('ControlOrMeta+a');
   await type('>dry');
   await press('Enter');
@@ -614,6 +696,186 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('and Ctrl+I goes back out to the chat row', async () =>
     (await row()).startsWith('Mara Lindqvist') && (await focused()) === 'BODY' && (await count('.msg.focused')) === 0,
   );
+
+  // ── Times: `t` tapped keeps them on, held shows them only while it is down ──
+  const times = (): Promise<number> => count('.at');
+  const mineRight = (): Promise<number> =>
+    page.evaluate(() => Math.round(document.querySelector('.msg.me')!.getBoundingClientRect().right));
+  const edge = await mineRight();
+  await page.keyboard.down('t');
+  await expect('t down: every message shows its time, to the right of the bubbles', async () =>
+    (await times()) === (await count('.msg')) && /^\d{1,2}:\d\d [AP]M$/.test(await text('.at')),
+  );
+  await expect('and your bubbles make room for the column', async () => (await mineRight()) === edge - 84);
+  await page.waitForTimeout(260);
+  await page.keyboard.up('t');
+  await expect('held: the times go when the key is let go', async () => (await times()) === 0 && (await mineRight()) === edge);
+  await press('t');
+  await page.waitForTimeout(260);
+  await expect('tapped: they stay', async () => (await times()) > 0);
+  await shot('times');
+  await press('t');
+  await expect('and t again puts them away', async () => (await times()) === 0);
+  await press('Enter');
+  await type('tt');
+  await expect('t typed in the message box is text', async () => (await box()) === 'tt' && (await times()) === 0);
+  await press('ControlOrMeta+a', 'Backspace', 'Escape');
+
+  // ── Replies and threads ──
+  await jump('flat', 'Flat 4B');
+  await press('Escape');
+  const focusOn = async (words: string): Promise<void> => {
+    for (let i = 0; i < 30 && !(await focusedText()).startsWith(words); i++) await press(i === 0 ? 'J' : 'k');
+    await expect(`"${words}" is focused`, async () => (await focusedText()).startsWith(words));
+  };
+  const inThread = (): Promise<string[]> =>
+    page.evaluate(() => [...document.querySelectorAll('.over .msg .text')].map((m) => m.textContent ?? ''));
+  const overFocused = (): Promise<string> => text('.over .msg.focused .text');
+  await focusOn('I can call the landlord');
+  await expect('a reply shows what it answers, small and outlined, with the reply count beside the line down from it', () =>
+    page.evaluate(() => {
+      const line = document.querySelector('.msg.focused')!.closest('.line')!;
+      const quote = line.querySelector('.quote');
+      const rails = document.querySelectorAll('.rail').length;
+      return (
+        quote?.textContent === 'the boiler is making the noise again' &&
+        getComputedStyle(quote).borderTopWidth === '1px' &&
+        getComputedStyle(quote).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        line.querySelector('.count .replies')?.textContent === '2 Replies' &&
+        line.querySelector('.rail.mid') !== null &&
+        line.nextElementSibling?.querySelector('.rail.end') !== null &&
+        line.nextElementSibling?.querySelector('.quote') === null &&
+        rails >= 2
+      );
+    }),
+  );
+  await expect('the line from the quote ends at the middle of the last reply', () =>
+    page.evaluate(() => {
+      const end = document.querySelector('.msg.focused')!.closest('.line')!.nextElementSibling!;
+      const hook = parseFloat(getComputedStyle(end.querySelector('.rail')!, '::before').bottom);
+      const rail = end.querySelector('.rail')!.getBoundingClientRect();
+      const body = end.querySelector('.body')!.getBoundingClientRect();
+      return Math.abs(rail.bottom - hook - (body.top + body.height / 2)) <= 1.5;
+    }),
+  );
+  await expect('the message that started it says how many replies it has', () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.line')].some(
+        (l) => l.querySelector('.text')?.textContent === 'the boiler is making the noise again' && l.querySelector('.meta .replies')?.textContent === '2 Replies',
+      ),
+    ),
+  );
+  await shot('reply');
+  await press('l');
+  await expect('l opens the thread: its three messages alone, the rest blurred behind', async () =>
+    (await inThread()).join('|') === 'the boiler is making the noise again|I can call the landlord tomorrow|they said before ten' &&
+    (await page.evaluate(() => getComputedStyle(document.querySelector('.transcript')!).filter.includes('blur'))) &&
+    (await count('.over .quote, .over .rail, .over .replies')) === 0,
+  );
+  await expect('focus stays on the message it was opened from', async () => (await overFocused()) === 'I can call the landlord tomorrow');
+  await shot('thread');
+  await press('k', 'k', 'k');
+  await expect('k stops at the first message of the thread', async () => (await overFocused()) === 'the boiler is making the noise again');
+  await press('Escape');
+  await expect('Esc closes the thread and goes back to the message it was opened from', async () =>
+    (await count('.over')) === 0 && (await focusedText()) === 'I can call the landlord tomorrow' && (await focused()) === 'BODY',
+  );
+  await press('l', 'j', 'j', 'j');
+  await expect('j stops at its last', async () => (await overFocused()) === 'they said before ten');
+  await press('K');
+  await expect('K moves by series inside the thread', async () => (await overFocused()) === 'I can call the landlord tomorrow');
+  await press('k', 'l');
+  await expect('l again leaves the thread, staying on the message', async () =>
+    (await count('.over')) === 0 && (await focusedText()) === 'the boiler is making the noise again',
+  );
+  await press('Control+o');
+  await expect('leaving with l is a jump: Ctrl+O goes back into the thread, on that message', async () =>
+    (await overFocused()) === 'the boiler is making the noise again',
+  );
+  await press('Control+o');
+  await expect('before that, still in the thread, where the K began', async () => (await overFocused()) === 'they said before ten');
+  await press('Control+o');
+  await expect('and before that, the message the thread was opened from, out in the chat', async () =>
+    (await count('.over')) === 0 && (await focusedText()) === 'I can call the landlord tomorrow',
+  );
+  await press('Control+i', 'Control+i');
+  await expect('Ctrl+I twice: into the thread again', async () => (await overFocused()) === 'the boiler is making the noise again');
+  const posts = (await sent('POST')).length;
+  await press('j', 'j', 'r');
+  await type('first in thread');
+  await press('Enter');
+  await type('second in thread');
+  await press('Enter');
+  await expect('what is sent while a thread is focused is a reply in it', async () => {
+    const bodies = (await sent('POST')).slice(posts) as Array<{ replyToId?: string | null }>;
+    return (
+      bodies.length === 2 &&
+      bodies.every((b) => typeof b.replyToId === 'string') &&
+      (await inThread()).slice(-2).join('|') === 'first in thread|second in thread' &&
+      (await focused()) === 'TEXTAREA'
+    );
+  });
+  await shot('thread-sent');
+  await press('Escape');
+  await expect('Esc from the message box: the chat row, and the thread is closed', async () =>
+    (await count('.over')) === 0 && (await focused()) === 'BODY' && (await count('.msg.focused')) === 0,
+  );
+  await expect('in the transcript, replies from the other side get the quote on its side and the line across', () =>
+    page.evaluate(() => {
+      const line = [...document.querySelectorAll('.line.me')].find((l) => l.querySelector('.text')?.textContent === 'first in thread');
+      const quote = line?.querySelector('.quote');
+      if (!line || !quote) return false;
+      const pane = line.getBoundingClientRect();
+      return (
+        quote.textContent === 'they said before ten' &&
+        Math.abs(quote.getBoundingClientRect().left - pane.left) < 1 &&
+        line.querySelector('.count .replies')?.textContent === '4 Replies' &&
+        !line.classList.contains('indent')
+      );
+    }),
+  );
+  await press('Control+o');
+  await expect('a send in a thread is a jump point: Ctrl+O returns to the thread, caret in the message box', async () =>
+    (await count('.over')) === 1 && (await focused()) === 'TEXTAREA',
+  );
+  await press('Escape');
+
+  // ── Pictures, link cards, edits ──
+  await jump('fournier', 'Amélie Fournier');
+  await press('Escape');
+  await expect('a link shows as a card: picture, title, summary, site', async () =>
+    (await text('.card .caption')) === 'Lakeside cabin, sleeps fourA fictional cabin by a fictional lake, with a stove and a rowing boat.example.com' &&
+    (await count('.card img')) === 1 &&
+    (await page.locator('.card').getAttribute('href')) === 'https://www.example.com/cabins/lakeside',
+  );
+  await shot('card');
+  await jump('climbing', 'Climbing crew');
+  await press('Escape');
+  await expect('pictures are shown in the thread, in one bubble', async () =>
+    (await count('.msg .pic')) === 2 && (await page.evaluate(() => document.querySelector('.pic')!.getBoundingClientRect().width === 320)),
+  );
+  await expect('a message of nothing but emoji is large and has no bubble', () =>
+    page.evaluate(() => {
+      const m = [...document.querySelectorAll('.msg.jumbo')].pop();
+      return m?.textContent === '🔥🔥🔥' && getComputedStyle(m.querySelector('.body')!).backgroundColor === 'rgba(0, 0, 0, 0)';
+    }),
+  );
+  await expect('in a group, each series from someone else carries their name', async () => (await text('.label')) !== '');
+  await shot('pictures');
+  await jump('hanna', 'Hanna Sato');
+  await press('Escape');
+  await expect('an edited message says so under the bubble', async () => (await text('.meta')) === 'Edited');
+
+  // ── Two chats with one name say which network each is ──
+  await page.evaluate(() => (document.querySelector('.list')!.scrollTop = 1e6));
+  await expect('rows that share a name carry their network; others do not', () =>
+    page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.list .row')];
+      const twins = rows.filter((r) => r.textContent!.startsWith('Marcus Bell')).map((r) => r.querySelector('.name')!.textContent);
+      return twins.sort().join('|') === 'Marcus Bell Instagram|Marcus Bell Signal' && rows[0]!.querySelector('.name .muted') === null;
+    }),
+  );
+  await page.evaluate(() => (document.querySelector('.list')!.scrollTop = 0));
 
   // ── An empty inbox is empty, and search still reaches the rest ──
   await page.goto(url.replace('?mock', '?mock=empty'));

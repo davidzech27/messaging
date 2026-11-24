@@ -3,6 +3,10 @@
 > Amended 2026-11-24 before first release: snooze removed (no `snoozedUntil`, no
 > `snoozed` view); reading made explicitly receipt-free; `undoSendMs` default is 0
 > (the owner wants zero added send latency; undo is a network delete). See sections 4 and 5.
+>
+> Amended again the same day: `Chat.avatar`, `Chat.handle` and `Message.links` added
+> (pictures, the DM counterpart's handle, link previews). Image urls are same-origin
+> and proxied by core like attachments; only image types are ever served from them.
 
 Types and URLs live in `packages/contract/src/index.ts`. This document says what
 they mean. If the two disagree, stop and flag it; do not guess.
@@ -217,6 +221,7 @@ full-text index and may be topped up from Beeper's search. Empty q returns empty
 | DELETE | reaction | | 200 Message | 404, 422 |
 | GET | search | | 200 SearchResponse | 400 |
 | GET | Attachment.url | | bytes | 404 |
+| GET | Chat.avatar, LinkPreview.image | | image bytes | 404 |
 
 DELETE requests carry no body and need no Content-Type.
 

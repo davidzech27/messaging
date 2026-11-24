@@ -32,13 +32,25 @@ const CAN: Record<string, Partial<ChatCan>> = {
 };
 const READ_ONLY: ChatCan = { send: false, reply: false, react: false, edit: false, delete: false };
 
-const file = (kind: Attachment['kind'], name: string | null, url: string | null = `/api/assets/${name}`): Attachment => ({
+/** A flat coloured picture as a data url: the mock has no server to fetch images from. */
+function swatch(seed: string, w = 4, h = 3): string {
+  let n = 0;
+  for (const c of seed) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="hsl(${n % 360} 45% 62%)"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+const file = (
+  kind: Attachment['kind'],
+  name: string | null,
+  url: string | null = kind === 'image' ? swatch(name ?? 'image') : `/api/assets/${name}`,
+): Attachment => ({
   kind,
   name,
   mime: null,
   bytes: null,
-  width: null,
-  height: null,
+  width: kind === 'image' ? 800 : null,
+  height: kind === 'image' ? 600 : null,
   url,
 });
 
@@ -89,6 +101,7 @@ const SPECS: Spec[] = [
       [2, 5 * H, 'the boiler is making the noise again'],
       [2, 5 * H - 1, '', { kind: 'media', attachments: [file('video', 'boiler.mp4')] }],
       [1, 4 * H, 'I can call the landlord tomorrow', { replyToId: '$1.2', replyToText: 'the boiler is making the noise again' }],
+      [1, 4 * H - 1, 'they said before ten', { replyToId: '$1.2', replyToText: 'the boiler is making the noise again' }],
       [0, 3 * H + 30, 'thank you. I am home after 6 if someone needs to let them in'],
       [3, 40, 'who took my oat milk', { reactions: [{ key: '😂', count: 2, mine: false }, { key: '👀', count: 1, mine: false }] }],
       [2, 38, 'not me'],
@@ -193,7 +206,30 @@ const SPECS: Spec[] = [
       [1, 8 * H, '🙏'],
     ],
   },
-  { title: 'Amélie Fournier', network: 'Instagram', lines: [[1, 11 * H, 'that photo from the lake!! send it to me'], [0, 10 * H, 'tonight, promise']] },
+  {
+    title: 'Amélie Fournier',
+    network: 'Instagram',
+    lines: [
+      [
+        1,
+        11 * H + 5,
+        'the cabin from last year is free again https://www.example.com/cabins/lakeside',
+        {
+          links: [
+            {
+              url: 'https://www.example.com/cabins/lakeside',
+              title: 'Lakeside cabin, sleeps four',
+              summary: 'A fictional cabin by a fictional lake, with a stove and a rowing boat.',
+              domain: 'example.com',
+              image: swatch('lakeside', 16, 9),
+            },
+          ],
+        },
+      ],
+      [1, 11 * H, 'that photo from the lake!! send it to me'],
+      [0, 10 * H, 'tonight, promise'],
+    ],
+  },
   { title: 'Kenji Mori', network: 'Signal', lines: [[0, 14 * H, 'rope is in my car'], [1, 13 * H, 'ok. I have the quickdraws']] },
   {
     title: 'Book club',
@@ -226,6 +262,7 @@ const SPECS: Spec[] = [
   { title: 'Elif Demir', network: 'WhatsApp', lines: [[1, 12 * D, 'happy birthday!! 🎂'], [0, 12 * D - H, 'thank you ❤️']] },
   { title: 'Marcus Bell', network: 'Signal', lines: [[0, 40 * D, 'still have that drill?'], [1, 39 * D, 'yes, come by whenever']] },
   { title: 'Old flatmates', network: 'WhatsApp', members: ['Elif Demir', 'Marcus Bell'], lines: [[1, 400 * D, 'reunion next year?'], [2, 399 * D, 'always']] },
+  { title: 'Marcus Bell', network: 'Instagram', lines: [[1, 500 * D, 'is this still your account?']] },
 
   { title: 'Greta Holm', network: 'WhatsApp', chat: { archived: true }, lines: [[1, 2 * D, 'can you look over my cover letter this week?']] },
   { title: 'Dentist', network: 'SMS', chat: { archived: true }, lines: [[1, 3 * D, 'Reminder: please confirm your appointment on the 21st.']] },
@@ -272,6 +309,9 @@ export function seed(now: number): SeededChat[] {
       title: spec.title,
       kind: spec.members ? 'group' : 'dm',
       network: spec.network,
+      // Every third chat has no picture, so the initials are seen too.
+      avatar: n % 3 === 2 ? null : swatch(spec.title, 1, 1),
+      handle: spec.members ? null : spec.title.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '') || null,
       view: 'inbox',
       lastActivity: messages[messages.length - 1]!.ts,
       preview: last
@@ -314,6 +354,7 @@ export function blank(chatId: string, ts: number, sortKey: string): Message {
     text: '',
     kind: 'text',
     attachments: [],
+    links: [],
     replyToId: null,
     replyToText: null,
     reactions: [],

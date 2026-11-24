@@ -1,8 +1,8 @@
-import type { Attachment, AttachmentKind, Delivery, Message, Reaction } from '@bxs/contract';
+import type { Attachment, AttachmentKind, Delivery, LinkPreview, Message, Reaction } from '@bxs/contract';
 import type { BAttachment, BChat, BMessage } from '../beeper/port.ts';
 import { type OpRow, type Ops, payloadOf } from '../outbox/ops.ts';
 import type { MessageRow, Store, Unit } from '../store.ts';
-import { parseJson, singleLine } from '../util.ts';
+import { parseJson, singleLine, webDomain } from '../util.ts';
 import { sendTarget } from './chat.ts';
 
 const MEDIA_TYPES = new Set(['IMAGE', 'VIDEO', 'VOICE', 'AUDIO', 'FILE', 'STICKER']);
@@ -20,6 +20,29 @@ export function attachmentKind(a: BAttachment): AttachmentKind {
 
 export function attachmentUrl(listId: string, messageId: string, index: number): string {
   return `/api/chats/${encodeURIComponent(listId)}/messages/${encodeURIComponent(messageId)}/attachments/${index}`;
+}
+
+export function linkImageUrl(listId: string, messageId: string, index: number): string {
+  return `/api/chats/${encodeURIComponent(listId)}/messages/${encodeURIComponent(messageId)}/links/${index}`;
+}
+
+const MAX_LINKS = 4;
+
+/** Only web links, and the index in the url is the index in Beeper's own list, so the image can be found again. */
+function linksOf(raw: BMessage | null, listId: string, messageId: string): LinkPreview[] {
+  const out: LinkPreview[] = [];
+  for (const [i, link] of (raw?.links ?? []).entries()) {
+    const domain = webDomain(link?.url);
+    if (!domain || out.length >= MAX_LINKS) continue;
+    out.push({
+      url: link.url as string,
+      title: singleLine(link.title || domain, 200),
+      summary: link.summary ? singleLine(link.summary, 300) : null,
+      domain: webDomain(link.originalURL) ?? domain,
+      image: link.img ? linkImageUrl(listId, messageId, i) : null,
+    });
+  }
+  return out;
 }
 
 function isSeen(seen: BMessage['seen']): boolean {
@@ -143,6 +166,7 @@ export function projectMessage(ctx: MessageContext, unit: Unit, row: MessageRow)
     text: deleted ? '' : text,
     kind: raw?.type === 'NOTICE' ? 'notice' : attachments.length > 0 || MEDIA_TYPES.has(raw?.type ?? '') ? 'media' : 'text',
     attachments,
+    links: deleted ? [] : linksOf(raw, listId, row.id),
     replyToId: reply.id,
     replyToText: reply.text,
     reactions: deleted ? [] : reactionsOf(raw, ctx.isSelf, overlays),
