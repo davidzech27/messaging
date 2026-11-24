@@ -6,12 +6,12 @@ import { loadThread } from '../sync.ts';
 import { clockTime } from '../time.ts';
 import { atBottom, reveal } from './dom.ts';
 import { MessageBox } from './MessageBox.tsx';
-import { now, pinned, selectedMessage } from './state.ts';
+import { now, pinned, focusedMessage } from './state.ts';
 
 const NONE: readonly Message[] = [];
 const NEAR_TOP_PX = 400;
 
-/** The selected chat: its transcript, bottom-anchored, and the message box under it. */
+/** The focused chat: its transcript, bottom-anchored, and the message box under it. */
 export function Thread(props: { chatId: string }) {
   const chatId = props.chatId;
   let transcript!: HTMLDivElement;
@@ -43,9 +43,9 @@ export function Thread(props: { chatId: string }) {
         <div class="runs">
           <For each={runs()} keyed={(run) => run.messages[0]!.id}>
             {(run) => (
-              <section>
+              <section class={{ me: run().me }}>
                 <Show when={run().name !== null || run().time !== null}>
-                  <div class="muted">
+                  <div class="muted label">
                     <bdi>{run().name}</bdi>
                     {run().name !== null && run().time !== null && ' · '}
                     {run().time !== null && clockTime(run().time!, now.get())}
@@ -56,7 +56,7 @@ export function Thread(props: { chatId: string }) {
                     <MessageRow
                       message={m()}
                       quote={quoteOf(m())}
-                      selected={m().id === selectedMessage.get()}
+                      focused={m().id === focusedMessage.get()}
                       live={live()}
                     />
                   )}
@@ -76,7 +76,7 @@ export function Thread(props: { chatId: string }) {
 interface RowProps {
   message: Message;
   quote: string | null;
-  selected: boolean;
+  focused: boolean;
   /** In live mode, local-only leftovers are marked. */
   live: boolean;
 }
@@ -85,9 +85,9 @@ type Line = { text: string } | { attachment: Attachment } | { deleted: true };
 
 function MessageRow(props: RowProps) {
   let el!: HTMLDivElement;
-  const selected = createMemo(() => props.selected);
-  createEffect(selected, (isSelected) => {
-    if (isSelected) reveal(el);
+  const focused = createMemo(() => props.focused);
+  createEffect(focused, (isFocused) => {
+    if (isFocused) reveal(el);
   });
 
   const lines = createMemo((): Line[] => {
@@ -101,8 +101,16 @@ function MessageRow(props: RowProps) {
   return (
     <div
       ref={el}
-      class={['msg', { muted: waiting() || props.message.kind === 'notice', sel: selected() }]}
-      onClick={() => selectedMessage.set(props.message.id)}
+      class={[
+        'msg',
+        {
+          me: props.message.sender.isMe && props.message.kind !== 'notice',
+          notice: props.message.kind === 'notice',
+          muted: waiting() || props.message.kind === 'notice',
+          focused: focused(),
+        },
+      ]}
+      onClick={() => focusedMessage.set(props.message.id)}
     >
       <Show when={props.quote}>
         {(quote) => (

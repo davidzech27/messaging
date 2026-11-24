@@ -5,7 +5,7 @@ import { help, shownChatId } from './state.ts';
 import { StatusLine } from './StatusLine.tsx';
 import { Thread } from './Thread.tsx';
 
-/** The list, and beside it the selected chat's thread. */
+/** The list, and beside it the focused chat's thread. */
 export function App() {
   const shown = createMemo(shownChatId);
   return (

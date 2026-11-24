@@ -1,32 +1,45 @@
 import { createEffect, createMemo, Show } from 'solid-js';
-import { reveal } from './dom.ts';
+import { pointerMoved, reveal } from './dom.ts';
 
 interface Props {
   name: string;
   strong?: boolean;
-  /** A chat row ends in its time, and when selected its network before that. */
+  /** A chat row: its time, what was said last, and how many are unread. */
   time?: string;
-  network?: string;
+  preview?: string;
+  unread?: number;
   /** A message hit carries a snippet instead. */
   snippet?: string;
-  selected: boolean;
-  onSelect(): void;
+  focused: boolean;
+  onFocusChat(): void;
+  /** The pointer came to rest here (it moved; the page did not move under it). */
+  onHover?(): void;
 }
 
-/** One line of the list: a chat, or a search result. */
+/** One entry of the list: a chat, or a search result. */
 export function Row(props: Props) {
   let el!: HTMLDivElement;
-  const selected = createMemo(() => props.selected);
-  createEffect(selected, (isSelected) => {
-    if (isSelected) reveal(el);
+  const focused = createMemo(() => props.focused);
+  createEffect(focused, (isFocused) => {
+    if (isFocused) reveal(el);
   });
   return (
-    <div ref={el} class={['row', { sel: selected(), hit: props.snippet !== undefined }]} onClick={() => props.onSelect()}>
-      <bdi class={{ strong: props.strong }}>{props.name}</bdi>
-      <Show when={selected() && props.network}>
-        <span class="muted">{props.network}</span>
+    <div ref={el} class={['row', { focused: focused(), hit: props.snippet !== undefined }]} onClick={() => props.onFocusChat()} onMouseMove={(e) => pointerMoved(e) && props.onHover?.()}>
+      <div class="top">
+        <bdi class={{ strong: props.strong }}>{props.name}</bdi>
+        <bdi class="muted small">{props.snippet ?? props.time}</bdi>
+      </div>
+      <Show when={props.snippet === undefined && (props.preview || props.strong)}>
+        <div class="under">
+          <bdi class="muted small preview" dir="auto">
+            {props.preview}
+          </bdi>
+          <Show when={props.strong}>
+            {/* Unread: a dot, or the count when there is more than one. */}
+            <span class={['small', (props.unread ?? 0) > 1 ? 'count' : 'dot']}>{(props.unread ?? 0) > 1 ? props.unread : ''}</span>
+          </Show>
+        </div>
       </Show>
-      <bdi class="muted">{props.snippet ?? props.time}</bdi>
     </div>
   );
 }

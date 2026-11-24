@@ -5,11 +5,11 @@
 import type { Chat, Message } from '@bxs/contract';
 import { openInBeeper, remove, retry, toggleReaction } from './actions.ts';
 import { safeHref, shown } from './model.ts';
-import { closeSearch, focusBox, focusRow, focusTranscript, moveSelection, openSearch, toggleHelp } from './nav.ts';
+import { closeSearch, endPreview, focusBox, focusRow, focusTranscript, hasBox, keepPreview, moveFocus, openSearch, toggleHelp } from './nav.ts';
 import { chats, getMessage, threads } from './store.ts';
 import { loadThread } from './sync.ts';
 import { isComposing } from './ui/dom.ts';
-import { editing, help, hush, prompt, replyTo, say, search, selectedMessage, shownChatId } from './ui/state.ts';
+import { editing, focusedMessage, help, hush, preview, prompt, replyTo, say, search, shownChatId } from './ui/state.ts';
 
 const CONFIRM_MS = 3000;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -29,6 +29,15 @@ function onKeyDown(e: KeyboardEvent): void {
     return;
   }
   if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (preview.get()) {
+    // A previewed chat with no message box: Esc lets it go, any other key works on it.
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      endPreview();
+      return;
+    }
+    if (e.key.length === 1 || e.key.startsWith('Arrow') || e.key === 'Enter') keepPreview();
+  }
   if (dispatch(e.key)) e.preventDefault();
 }
 
@@ -46,18 +55,18 @@ function dispatch(key: string): boolean {
   }
   const chatId = shownChatId();
   const chat = chatId === null ? undefined : chats.get().get(chatId);
-  return chat && selectedMessage.get() !== null ? transcriptKey(key, chat) : rowKey(key, chat);
+  return chat && focusedMessage.get() !== null ? transcriptKey(key, chat) : rowKey(key, chat);
 }
 
 function rowKey(key: string, chat: Chat | undefined): boolean {
   switch (key) {
     case 'j':
     case 'ArrowDown':
-      moveSelection(1);
+      moveFocus(1);
       return true;
     case 'k':
     case 'ArrowUp':
-      moveSelection(-1);
+      moveFocus(-1);
       return true;
     case 'Enter':
       // A chat that cannot be written to has no message box; its transcript is the next place.
@@ -78,9 +87,9 @@ function rowKey(key: string, chat: Chat | undefined): boolean {
 
 function transcriptKey(key: string, chat: Chat): boolean {
   const messages = shown(threads.get().get(chat.id)?.messages ?? []);
-  const at = messages.findIndex((m) => m.id === selectedMessage.get());
+  const at = messages.findIndex((m) => m.id === focusedMessage.get());
   const message = messages[at];
-  // The selected message is gone (cancelled, or reset away): so is the transcript's focus.
+  // The focused message is gone (cancelled, or reset away): so is the transcript's focus.
   if (!message) {
     if (!focusBox()) focusRow();
     return true;
@@ -90,14 +99,15 @@ function transcriptKey(key: string, chat: Chat): boolean {
   switch (key) {
     case 'k':
     case 'ArrowUp':
-      if (at > 0) selectedMessage.set(messages[at - 1]!.id);
-      // Fetch ahead of the selection; at the very top, ask again even if the last try came back empty.
+      if (at > 0) focusedMessage.set(messages[at - 1]!.id);
+      // Fetch ahead of the focus; at the very top, ask again even if the last try came back empty.
       if (at < 6) loadThread(chat.id, true, at > 0);
       return true;
     case 'j':
     case 'ArrowDown':
-      if (at < messages.length - 1) selectedMessage.set(messages[at + 1]!.id);
-      else focusBox();
+      if (at < messages.length - 1) focusedMessage.set(messages[at + 1]!.id);
+      // Past the newest is the message box. A chat without one keeps its focus.
+      else if (hasBox()) focusBox();
       return true;
     case 'Escape':
       if (!focusBox()) focusRow();
@@ -130,7 +140,7 @@ function transcriptKey(key: string, chat: Chat): boolean {
       editing.set(message);
       return true;
     case 'Backspace':
-      // A cancelled message leaves no row behind, so the selection moves to its neighbour.
+      // A cancelled message leaves no row behind, so the focus moves to its neighbour.
       if (actionable && message.sender.isMe) confirmRemove(message, chat, (messages[at - 1] ?? messages[at + 1])?.id ?? null);
       return true;
   }
@@ -155,7 +165,7 @@ function confirmRemove(message: Message, chat: Chat, neighbour: string | null): 
   armed = null;
   hush();
   remove(message);
-  if (cancels) selectedMessage.set(neighbour);
+  if (cancels) focusedMessage.set(neighbour);
 }
 
 export function installKeys(): void {

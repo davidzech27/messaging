@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  previewLine,
   compareChats,
   inWindow,
   keyAfter,
@@ -145,11 +146,13 @@ describe('runs', () => {
   });
   test('in a DM only your own runs are labelled', () => {
     const runs = toRuns([message({ id: 'a', sender: mara }), message({ id: 'b', sender: me })], false);
-    expect(runs.map((r) => r.name)).toEqual([null, 'You']);
+    expect(runs.map((r) => r.name)).toEqual([null, null]);
+    expect(runs.map((r) => r.me)).toEqual([false, true]);
   });
   test('in a group every run carries its sender', () => {
     const runs = toRuns([message({ id: 'a', sender: mara }), message({ id: 'b', sender: luca }), message({ id: 'c', sender: me })], true);
-    expect(runs.map((r) => r.name)).toEqual(['Mara', 'Luca', 'You']);
+    expect(runs.map((r) => r.name)).toEqual(['Mara', 'Luca', null]);
+    expect(runs.map((r) => r.me)).toEqual([false, false, true]);
   });
   test('a time shows on the first run and after more than an hour', () => {
     const runs = toRuns(
@@ -232,5 +235,21 @@ describe('unsend window', () => {
   });
   test('nothing sent, nothing to unsend', () => {
     expect(unsendable(undefined, 1000)).toBeNull();
+  });
+});
+
+describe('previewLine', () => {
+  const preview = { text: 'see  you\nthere', media: null, senderName: 'Mara Lindqvist', isMe: false, ts: 0 };
+  test('a DM shows what was said, on one line', () => {
+    expect(previewLine(chat({ kind: 'dm', preview }))).toBe('see you there');
+  });
+  test('a group names who said it; your own is You', () => {
+    expect(previewLine(chat({ kind: 'group', preview }))).toBe('Mara: see you there');
+    expect(previewLine(chat({ kind: 'dm', preview: { ...preview, isMe: true } }))).toBe('You: see you there');
+  });
+  test('media stands in for missing text, a draft comes first, nothing is nothing', () => {
+    expect(previewLine(chat({ kind: 'dm', preview: { ...preview, text: '', media: 'image' } }))).toBe('image');
+    expect(previewLine(chat({ draft: 'half a thought', preview }))).toBe('Draft: half a thought');
+    expect(previewLine(chat({ preview: null }))).toBe('');
   });
 });

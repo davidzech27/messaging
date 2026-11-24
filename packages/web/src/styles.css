@@ -27,16 +27,15 @@ body {
   font: 15px/24px system-ui, sans-serif;
 }
 
-/* Two regions side by side, the pair centred, whitespace between. The bottom band is the status line's. */
+/* The list on the left edge, the thread across everything else. The bottom band is the status line's. */
 #app {
   display: grid;
-  grid-template-columns: 256px minmax(0, 656px);
-  column-gap: 32px;
-  justify-content: center;
+  grid-template-columns: 300px minmax(0, 1fr);
+  column-gap: 24px;
   height: 100vh;
-  padding: 32px 16px 48px;
+  padding: 16px 16px 48px;
 }
-/* 8px of padding on every region is where the selection tint bleeds past the text. */
+/* 8px of padding on every region is where the focus tint bleeds past the text. */
 .list,
 .transcript,
 .box,
@@ -71,56 +70,122 @@ body {
 .error {
   color: var(--accent);
 }
+.small {
+  font-size: 13px;
+  line-height: 18px;
+}
 .clip,
-.row > * {
+.top > * {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .row,
 .msg {
-  margin: 0 -8px;
-  padding: 0 8px;
   cursor: default;
 }
-.sel {
+.row {
+  margin: 0 -8px;
+  padding: 0 8px;
+}
+.row.focused {
   background: var(--tint);
 }
 
-/* name … [network] time. Only the name gives way. */
+/* A chat: name … time, then up to two lines of what was said last, and an unread mark. */
 .row {
-  display: flex;
-  column-gap: 8px;
-  padding-top: 2px;
-  padding-bottom: 2px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  border-radius: 8px;
   font-variant-numeric: tabular-nums;
 }
-.row > :first-child {
+.top,
+.under {
+  display: flex;
+  column-gap: 8px;
+  align-items: baseline;
+}
+/* Only the name gives way. */
+.top > :first-child {
   flex: 0 1 auto;
   margin-right: auto;
 }
-.row > span {
+.top > :last-child {
   flex: none;
-  max-width: 50%;
 }
-.row > :last-child {
+.preview {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.dot,
+.count {
   flex: none;
+  align-self: flex-start;
+  font-weight: 600;
+}
+.dot {
+  width: 7px;
+  height: 7px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--ink);
 }
 /* A message hit: name, then as much of the snippet as fits. */
-.row.hit > :first-child {
+.row.hit .top > :first-child {
   flex: none;
   max-width: 45%;
   margin-right: 0;
 }
-.row.hit > :last-child {
+.row.hit .top > :last-child {
   flex: 1;
 }
 
+/* Bubbles: theirs on the left, yours on the right, each as wide as its words up to most of the thread. */
+.runs section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  row-gap: 2px;
+}
+.runs section.me {
+  align-items: flex-end;
+}
 .runs section + section {
   margin-top: 12px;
 }
+.label {
+  padding: 0 12px;
+}
 .msg {
+  max-width: min(72%, 760px);
+  padding: 5px 12px;
+  border-radius: 17px;
+  background: var(--tint);
   overflow-wrap: anywhere;
+}
+.msg.me {
+  background: var(--ink);
+  color: var(--bg);
+}
+/* On your own bubble, muted means dimmed, whatever the theme. */
+.msg.me.muted,
+.msg.me .muted {
+  color: inherit;
+  opacity: 0.55;
+}
+.msg.notice {
+  align-self: center;
+  max-width: 100%;
+  background: none;
+}
+.msg.focused {
+  outline: 2px solid var(--muted);
+  outline-offset: 1px;
 }
 .text {
   white-space: pre-wrap;
@@ -130,6 +195,14 @@ body {
 }
 .box {
   padding-top: 12px;
+}
+.box textarea {
+  padding: 5px 12px;
+  border-radius: 17px;
+  background: var(--tint);
+}
+.box > div {
+  padding: 0 12px;
 }
 
 textarea,

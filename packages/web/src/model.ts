@@ -84,6 +84,8 @@ export function keyAfter(messages: readonly Message[]): string {
 }
 
 export interface Run {
+  /** The user's own run: drawn on the right. */
+  me: boolean;
   /** Muted label above the run; null = unlabelled. */
   name: string | null;
   /** Shown when more than an hour has passed since the previous message. */
@@ -99,8 +101,8 @@ export function shown(messages: readonly Message[]): readonly Message[] {
 const RUN_GAP: Ms = 60 * 60_000;
 
 /**
- * Consecutive messages from one sender form a run. Own runs are labelled `You`.
- * In a DM the other person's runs carry no label; in a group they carry the name.
+ * Consecutive messages from one sender form a run. Own runs sit on the right and
+ * need no label. In a DM the other person's runs carry none either; in a group they carry the name.
  */
 export function toRuns(messages: readonly Message[], group: boolean): Run[] {
   const runs: Run[] = [];
@@ -110,8 +112,9 @@ export function toRuns(messages: readonly Message[], group: boolean): Run[] {
     const sender = m.kind === 'notice' ? '\0notice' : m.sender.isMe ? '\0me' : m.sender.id;
     const gap = last === undefined || m.ts - last.ts > RUN_GAP;
     if (gap || sender !== who) {
-      const name = m.kind === 'notice' ? null : m.sender.isMe ? 'You' : group ? m.sender.name : null;
-      runs.push({ name, time: gap ? m.ts : null, messages: [] });
+      const me = m.kind !== 'notice' && m.sender.isMe;
+      const name = m.kind === 'notice' || me || !group ? null : m.sender.name;
+      runs.push({ me, name, time: gap ? m.ts : null, messages: [] });
     }
     runs[runs.length - 1]!.messages.push(m);
     who = sender;
@@ -124,6 +127,17 @@ export function toRuns(messages: readonly Message[], group: boolean): Run[] {
 
 export function oneLine(s: string): string {
   return s.replace(/\s+/g, ' ').trim();
+}
+
+/** What a chat row says under the name: the draft if there is one, else who said what last. */
+export function previewLine(chat: Chat): string {
+  if (chat.draft) return `Draft: ${oneLine(chat.draft)}`;
+  const p = chat.preview;
+  if (!p) return '';
+  const said = oneLine(p.text) || (p.media ?? '');
+  if (p.isMe) return `You: ${said}`;
+  const first = chat.kind === 'group' ? p.senderName.trim().split(/\s+/)[0] : '';
+  return first ? `${first}: ${said}` : said;
 }
 
 export interface Segment {

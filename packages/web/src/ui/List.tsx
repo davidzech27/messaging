@@ -1,16 +1,16 @@
 import { createMemo, createSignal, For, onSettled, Show } from 'solid-js';
 import type { SearchResponse } from '@bxs/contract';
 import type { Command } from '../model.ts';
-import { oneLine, parseCommand } from '../model.ts';
+import { oneLine, parseCommand, previewLine } from '../model.ts';
 import { resetDryRun, setMode } from '../actions.ts';
 import { api } from '../api.ts';
-import { closeSearch, focusBox, focusRow, selectChat } from '../nav.ts';
+import { closeSearch, endPreview, focusBox, focusChat, focusRow, keepPreview, startPreview } from '../nav.ts';
 import { applyChats, chats } from '../store.ts';
 import { loadList } from '../sync.ts';
-import { relTime } from '../time.ts';
+import { listTime } from '../time.ts';
 import { isComposing } from './dom.ts';
 import { Row } from './Row.tsx';
-import { inbox, now, search } from './state.ts';
+import { focusedChatId, inbox, now, preview, search } from './state.ts';
 
 const NEAR_END_PX = 600;
 const TYPE_AHEAD_MS = 60;
@@ -20,12 +20,14 @@ const NOTHING: SearchResponse = { chats: [], messages: [] };
 export function List(props: { shown: string | null }) {
   let el!: HTMLElement;
   const items = createMemo(inbox);
-  // Fetch the next page as the scroll position nears the end (the selection does the same in nav.ts).
+  // The tint marks the focused chat, which a preview does not change.
+  const focusedId = createMemo(() => (search.get() ? props.shown : focusedChatId()));
+  // Fetch the next page as the scroll position nears the end (the focus does the same in nav.ts).
   const onScroll = (): void => {
     if (el.scrollTop + el.clientHeight > el.scrollHeight - NEAR_END_PX) loadList(true);
   };
   return (
-    <nav ref={el} class="list" onScroll={onScroll}>
+    <nav ref={el} class="list" onScroll={onScroll} onMouseLeave={() => endPreview()}>
       <Show
         when={search.get()}
         fallback={
@@ -34,13 +36,18 @@ export function List(props: { shown: string | null }) {
               <Row
                 name={chat().title}
                 strong={chat().unread}
-                time={relTime(chat().lastActivity, now.get())}
-                network={chat().network}
-                selected={chat().id === props.shown}
-                onSelect={() => {
-                  selectChat(chat().id);
+                time={listTime(chat().lastActivity, now.get())}
+                preview={previewLine(chat())}
+                unread={chat().unreadCount}
+                focused={chat().id === focusedId()}
+                onFocusChat={() => {
+                  // Clicking a previewed chat keeps it, caret and all.
+                  if (preview.get()?.chatId === chat().id) return keepPreview();
+                  endPreview();
+                  focusChat(chat().id);
                   focusRow();
                 }}
+                onHover={() => startPreview(chat().id)}
               />
             )}
           </For>
@@ -125,7 +132,7 @@ function Results() {
       case 'Enter':
         if (input.value.startsWith('>')) run();
         else {
-          // The selected result becomes the selected chat, and the caret goes to its message box.
+          // The focused result becomes the focused chat, and the caret goes to its message box.
           closeSearch(true);
           focusBox();
         }
@@ -147,10 +154,11 @@ function Results() {
             <Row
               name={chat().title}
               strong={chat().unread}
-              time={relTime(chat().lastActivity, now.get())}
-              network={chat().network}
-              selected={i() === at()}
-              onSelect={() => show(results(), i())}
+              time={listTime(chat().lastActivity, now.get())}
+                preview={previewLine(chat())}
+                unread={chat().unreadCount}
+              focused={i() === at()}
+              onFocusChat={() => show(results(), i())}
             />
           );
         }}
@@ -160,8 +168,8 @@ function Results() {
           <Row
             name={hit().chat.title}
             snippet={oneLine(hit().message.text) || (hit().message.attachments[0]?.kind ?? '')}
-            selected={results().chats.length + i() === at()}
-            onSelect={() => show(results(), results().chats.length + i())}
+            focused={results().chats.length + i() === at()}
+            onFocusChat={() => show(results(), results().chats.length + i())}
           />
         )}
       </For>

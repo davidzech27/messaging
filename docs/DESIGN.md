@@ -1,4 +1,4 @@
-# UI design brief (revision 3, supersedes everything before it)
+# UI design brief (revision 4, supersedes everything before it)
 
 One user, one desktop browser window, keyboard first. The owner asked for the
 most minimalist frontend possible and to be ruthless about visual noise. He
@@ -10,13 +10,13 @@ Framework: SolidJS 2.0.
 
 ## The model (owner's words, made precise)
 
-- **Selecting a chat shows its messages.** There is no "open". The list and
-  the selected chat's thread are both on screen; moving the selection swaps the
+- **Focusing a chat shows its messages.** There is no "open". The list and
+  the focused chat's thread are both on screen; moving the focus swaps the
   thread instantly.
 - **Enter and Esc only move focus.** Enter: from the chat row to the message
   box. Esc: from the message box back to the chat row. Nothing else happens on
   either key in those two places.
-- **No read receipts unless a message is sent.** Selecting, reading, scrolling
+- **No read receipts unless a message is sent.** Focusing, reading, scrolling
   and searching never mark anything read. The only time the UI issues
   `PATCH {unread:false}` is immediately after it POSTs a send in that chat.
   There is no key to mark read or unread, and no peek.
@@ -24,13 +24,25 @@ Framework: SolidJS 2.0.
   out immediately (`settings.undoSendMs` is 0 and the UI offers no way to change it).
   Undo = `DELETE` the sent message (delete for everyone) and restore its text.
 
+- **Hovering a chat previews it.** Resting the pointer on another chat's row
+  shows that chat with the caret in its message box, without focusing it.
+  Typing (or clicking the row) focuses it for good. Moving the pointer away, or
+  Esc, shows the focused chat again and puts focus back exactly where it was:
+  the same place, the same message, the same caret position. Previews only start
+  when the pointer itself moves, never when the list moves under it.
+- **Vocabulary.** A chat or message is *focused*, never "selected". The three
+  places focus can be are the chat row, the message box and the transcript.
+
 ## Hard rules
 
-- Two regions side by side, separated by whitespace only: the chat list
-  (about 240px) and the thread (max about 640px). The pair is centred. Nothing else.
+- The whole window is used: the chat list on the left edge (about 300px) and
+  the thread across everything else, separated by whitespace only.
+- Messages are bubbles: other people's on the left, yours on the right, each as
+  wide as its words up to about 72% of the thread. Yours are ink with paper
+  text; theirs are the faint tint. No tails, no colours.
 - No header bar, no titles, no divider lines, no avatars, no icons, no buttons,
-  no borders, no cards, no shadows, no bubbles, no badges, no counts, no logos,
-  no network colours, no spinners, no toasts, no tooltips, no previews in the list.
+  no borders, no cards, no shadows, no logos, no network colours, no spinners,
+  no toasts, no tooltips.
 - One typeface (the system UI font), two sizes at most, two weights at most.
 - Two text colours: ink and muted. One accent, used ONLY for errors.
 - Light and dark from `prefers-color-scheme`. Backgrounds are flat.
@@ -43,33 +55,38 @@ Framework: SolidJS 2.0.
 
 ## Regions
 
-**List.** One line per chat: `name` then a muted relative time, right-aligned
-(`now`, `5m`, `3h`, `Tue`, `12 Mar`). Name is heavier if `chat.unread`. The
-selected row has a flat, barely-there tint; it keeps the tint while focus is in
-the message box. The network name appears, muted, only on the selected row.
-Ordered by `lastActivity`, newest first. No previews: the thread is the preview.
+**List.** Each chat is a name with its time on the right, and under it up to
+two muted lines of what was said last (`You: ` for your own, the sender's first
+name in a group, the media kind when there is no text, `Draft: ` when a draft is
+held). Name is heavier if `chat.unread`, with a small dot on the right, or the
+count when more than one is unread. Times read like a phone's message list:
+`10:29 AM` today, `Yesterday`, the weekday within a week, then `11/17/26`. The
+focused chat has a flat, barely-there tint; it keeps the tint while focus is in
+the message box and while another chat is previewed. Ordered by `lastActivity`,
+newest first. No avatars and no network marks.
 
-**Thread.** The selected chat's transcript, bottom-anchored, with the message
-box under it. Plain left-aligned text, no bubbles. Consecutive messages from one
-sender form a run. In a group, the sender's name appears once, muted, above each
-run. In a DM, names are omitted and your own runs are distinguished by the muted
-colour OR a `You` label: pick whichever reads cleaner and say which. A muted
-time appears between runs only when more than about an hour has passed.
-Reactions are a muted suffix on the line (`👍 2`). A reply shows the quoted text
-as one muted truncated line above the message. An attachment is one muted line
-(`image · photo.jpg`). A deleted message is a muted `deleted`. Notices are muted.
-Delivery: `queued`/`sending` render muted; `failed` appends the accent-coloured
-word `failed`; `sent` renders normally. In live mode a `localOnly` message
-carries a muted `local` suffix; in dry mode local-only messages look exactly like sent ones.
+**Thread.** The shown chat's transcript, bottom-anchored, with the message box
+under it. Consecutive messages from one sender form a run of bubbles. In a
+group, the sender's name appears once, muted, above each run; your own runs and
+DM runs carry no name. A muted time appears above a run only when more than
+about an hour has passed. Reactions trail inside the bubble (`👍 2`). A reply
+shows the quoted text as one dimmed truncated line at the top of its bubble. An
+attachment is one line (`image · photo.jpg`). Someone else's deleted message is
+a muted `deleted`; your own deleted messages are not shown at all. Notices are
+muted, centred, without a bubble. Delivery: `queued`/`sending` dim the bubble;
+`failed` appends the accent-coloured word `failed`; `sent` renders normally. In
+live mode a `localOnly` message carries a dimmed `local` suffix. The focused
+message has a thin outline.
 
-**Message box.** A borderless auto-growing textarea under the transcript with
-the muted placeholder `Message`. Draft saved to core (debounced) and restored per chat.
+**Message box.** An auto-growing textarea under the transcript, tinted like a
+bubble, whose muted placeholder is the chat's network (`WhatsApp`): that is the
+only place the network is named. Draft saved to core (debounced) and restored per chat.
 
 **Search** (`/` or `Cmd+K`). An input appears at the top of the list region and
 results replace the rows: chats first, then message hits as one line each
 (`name` then a muted snippet). Moving through results shows each thread, exactly
-like the list. Enter focuses the message box for the selected result and closes
-search; Esc closes search and restores the previous selection. Typing `>` turns
+like the list. Enter focuses the message box for the focused result and closes
+search; Esc closes search and restores the previous focus. Typing `>` turns
 the input into a command line: `>live` (press Enter again to confirm), `>dry`,
 `>reset` (discard dry-run data; confirm the same way).
 
@@ -91,10 +108,10 @@ Focus is always in exactly one of three places.
 
 | Key | Action |
 |---|---|
-| `j` / `k`, `ArrowDown` / `ArrowUp` | move selection; the thread follows |
+| `j` / `k`, `ArrowDown` / `ArrowUp` | move focus; the thread follows |
 | `Enter` | focus the message box |
 | `/`, `Cmd+K` | search |
-| `o` | open the selected chat in Beeper Desktop |
+| `o` | open the focused chat in Beeper Desktop |
 | `?` | toggle the key list (plain muted text in the thread region) |
 
 **Message box:**
@@ -104,15 +121,15 @@ Focus is always in exactly one of three places.
 | `Enter` | send (not during IME composition) |
 | `Shift+Enter` | newline |
 | `Esc` | focus the chat row |
-| `ArrowUp` (box empty) | move focus into the transcript, newest message selected |
+| `ArrowUp` (caret on the first line) | move focus into the transcript, newest message focused; the draft stays |
 | `Cmd+Z` / `Ctrl+Z` (box empty, within 15 s of your last send in this chat) | unsend it and put its text back |
 
-**Transcript** (a message is selected, marked by the same faint tint):
+**Transcript** (a message is focused, marked by the same faint tint):
 
 | Key | Action |
 |---|---|
-| `ArrowUp` / `ArrowDown`, `k` / `j` | move; reaching the top loads older messages; `ArrowDown` past the newest returns to the message box |
-| `r` | reply to the selected message (focus the message box, quoted line above it) |
+| `ArrowUp` / `ArrowDown`, `k` / `j` | move; reaching the top loads older messages; `ArrowDown` past the newest returns to the message box (in a chat with no message box, it stays on the newest) |
+| `r` | reply to the focused message (focus the message box, quoted line above it) |
 | `+` | react (status line prompts for one emoji; Enter on empty input = 👍) |
 | `e` | edit your own message in the message box (Enter saves, Esc cancels) |
 | `Backspace` | delete your own message (press twice), or discard a failed one |
@@ -133,9 +150,9 @@ There is no key for read/unread, archive, done, snooze, pin, mute or views. Do n
 
 ## Feel
 
-Fast is the feature. Moving the selection must paint the new thread in the same
+Fast is the feature. Moving the focus must paint the new thread in the same
 frame when it is cached, so keep every loaded thread in memory, fetch the
-selected thread at once (abort the previous fetch), and prefetch the two chats
+focused thread at once (abort the previous fetch), and prefetch the two chats
 above and below after about 50 ms of rest. Sending paints in the same frame:
 insert the optimistic row, then reconcile with the response by the rev rule.
 Keep the transcript pinned to the bottom when new messages arrive only if it

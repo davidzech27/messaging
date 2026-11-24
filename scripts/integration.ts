@@ -64,7 +64,7 @@ const until = async (what: string, f: () => Promise<boolean>, ms = 6000) => {
   }
   ok(what, false, {
     status: await statusText(),
-    row: await page.locator('.row.sel').textContent().catch(() => null),
+    row: await page.locator('.row.focused').textContent().catch(() => null),
     box: (await page.locator('textarea').count()) ? await page.locator('textarea').inputValue() : null,
     writes: (await writes()).map(sig),
   });
@@ -125,13 +125,13 @@ try {
   ok('reading in live mode sends no read receipt', (await writes()).length === 0, (await writes()).map(sig));
 
   // Live send to an UNREAD chat: exactly one send, exactly one read.
-  const sendable = async () => (await page.locator('.row.sel bdi.strong').count()) === 1 && (await page.locator('textarea').count()) === 1;
+  const sendable = async () => (await page.locator('.row.focused bdi.strong').count()) === 1 && (await page.locator('textarea').count()) === 1;
   for (let i = 0; i < 40 && !(await sendable()); i++) {
     await page.keyboard.press('j');
     await page.waitForTimeout(120);
   }
-  ok('found an unread chat that reading did not mark read', (await page.locator('.row.sel bdi.strong').count()) === 1);
-  const chatName = (await page.locator('.row.sel bdi').first().textContent()) ?? '';
+  ok('found an unread chat that reading did not mark read', (await page.locator('.row.focused bdi.strong').count()) === 1);
+  const chatName = (await page.locator('.row.focused bdi').first().textContent()) ?? '';
   await page.keyboard.press('Enter');
   await page.keyboard.type('live hello');
   const sentAt = Date.now();
@@ -143,7 +143,7 @@ try {
   });
   console.log(`     send reached Beeper within ${Date.now() - sentAt} ms of the key press (includes polling)`);
   await page.waitForTimeout(700);
-  await until('the chat is no longer bold after sending', async () => (await page.locator('.row.sel bdi.strong').count()) === 0);
+  await until('the chat is no longer bold after sending', async () => (await page.locator('.row.focused bdi.strong').count()) === 0);
   ok('the sent message is shown once (no echo duplicate)', ((await threadText()).match(/live hello/g) ?? []).length === 1);
   await page.screenshot({ path: `${out}/real-03-live-send.png` });
 

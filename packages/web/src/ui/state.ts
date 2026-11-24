@@ -1,4 +1,4 @@
-/** What is selected and what the status line says. Plain state; no framework, no network. */
+/** What is focused and what the status line says. Plain state; no framework, no network. */
 import type { Chat, Message, SearchResponse } from '@bxs/contract';
 import { cell } from '../cell.ts';
 import { listFor } from '../model.ts';
@@ -14,16 +14,16 @@ export function inbox(): Chat[] {
   return listFor(chats.get().values(), 'inbox', paging.get().floor);
 }
 
-// ───────────────────────────── Selection ─────────────────────────────
+// ───────────────────────────── Focus ─────────────────────────────
 
 /**
- * The selected chat, and the row to fall back to if it goes away. Selecting is all
- * there is: the selected chat's thread is on screen. The chat need not be in the
+ * The focused chat, and the row to fall back to if it goes away. Focusing is all
+ * there is: the focused chat's thread is on screen. The chat need not be in the
  * list (search reaches every chat).
  */
 export const cursor = cell<{ id: string | null; index: number }>({ id: null, index: 0 });
 
-export function selectedChatId(): string | null {
+export function focusedChatId(): string | null {
   const { id, index } = cursor.get();
   if (id !== null && chats.get().has(id)) return id;
   const items = inbox();
@@ -32,7 +32,7 @@ export function selectedChatId(): string | null {
 
 export interface Search {
   results: SearchResponse;
-  /** Index of the selected result: chats first, then message hits. */
+  /** Index of the focused result: chats first, then message hits. */
   at: number;
 }
 /** Non-null while search is open. Its results stand in for the list. */
@@ -42,10 +42,34 @@ function resultChatId({ results, at }: Search): string | null {
   return results.chats[at]?.id ?? results.messages[at - results.chats.length]?.chat.id ?? null;
 }
 
-/** The chat whose thread is on screen: the selected search result while searching, else the selected chat. */
+// ───────────────────────────── Preview ─────────────────────────────
+
+/** Where focus was when a preview began, so it can be put back exactly. */
+export interface Restore {
+  place: 'row' | 'box' | 'transcript';
+  message: string | null;
+  caret: [number, number] | null;
+  reply: Message | null;
+}
+/**
+ * Non-null while the pointer rests on another chat's row. That chat's thread is
+ * shown and its message box takes the caret, but the focused chat does not change
+ * until the user types (or clicks the row).
+ */
+export const preview = cell<{ chatId: string; restore: Restore } | null>(null);
+
+/** What the next message box to appear should do: take the caret, and where to put it. */
+export const arrival: { box: boolean; caret: [number, number] | null } = { box: false, caret: null };
+
+function previewChatId(): string | null {
+  const id = preview.get()?.chatId;
+  return id !== undefined && chats.get().has(id) ? id : null;
+}
+
+/** The chat whose thread is on screen: the focused search result while searching, else a previewed chat, else the focused chat. */
 export function shownChatId(): string | null {
   const s = search.get();
-  return (s && resultChatId(s)) ?? selectedChatId();
+  return (s && resultChatId(s)) ?? previewChatId() ?? focusedChatId();
 }
 
 /** Ids of the rows on screen, for finding the neighbours of the shown chat. */
@@ -58,7 +82,7 @@ export function rowIds(): string[] {
 // ───────────────────────────── Thread ─────────────────────────────
 
 /** Non-null exactly while focus is in the transcript. */
-export const selectedMessage = cell<string | null>(null);
+export const focusedMessage = cell<string | null>(null);
 export const replyTo = cell<Message | null>(null);
 /** The message being edited in the message box. */
 export const editing = cell<Message | null>(null);
