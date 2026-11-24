@@ -1,0 +1,329 @@
+/** Fictional conversations covering every shape the UI has to render. */
+import type { Attachment, Chat, ChatCan, Message, Participant, View } from '@bxs/contract';
+import { oneLine } from '../model.ts';
+
+export interface SeededChat {
+  chat: Chat;
+  participants: Participant[];
+  messages: Message[];
+}
+
+/** [who, minutes ago, text, extra]. who 0 is the user, 1.. are the others in order. */
+type Line = [who: number, minutesAgo: number, text: string, extra?: Partial<Message>];
+
+interface Spec {
+  title: string;
+  network: string;
+  /** Other members. Present = group chat; absent = DM with `title`. */
+  members?: string[];
+  lines: Line[];
+  chat?: Partial<Chat>;
+}
+
+const H = 60;
+const D = 24 * H;
+
+const ALL: ChatCan = { send: true, reply: true, react: true, edit: true, delete: true };
+const CAN: Record<string, Partial<ChatCan>> = {
+  iMessage: { edit: false, delete: false },
+  Instagram: { edit: false },
+  LinkedIn: { react: false, edit: false, delete: false },
+  SMS: { reply: false, react: false, edit: false, delete: false },
+};
+const READ_ONLY: ChatCan = { send: false, reply: false, react: false, edit: false, delete: false };
+
+const file = (kind: Attachment['kind'], name: string | null, url: string | null = `/api/assets/${name}`): Attachment => ({
+  kind,
+  name,
+  mime: null,
+  bytes: null,
+  width: null,
+  height: null,
+  url,
+});
+
+const LONG =
+  'So I finally read the whole lease. The short version is that the notice period is three months, not one, ' +
+  'the deposit comes back within six weeks of handing over the keys, and anything we painted has to go back to ' +
+  'white unless the next tenant signs off on it in writing. The part about the cellar is vague: it says ' +
+  '"storage by arrangement", which the agent reads as "ask first" and I read as "it is ours". There is also a ' +
+  'clause about the bikes in the hallway that nobody has ever enforced. I marked up the PDF and can bring a ' +
+  'printed copy on Thursday if that is easier than squinting at it on a phone.';
+
+/** A long two-person thread, generated, so paging has something to page through. */
+function longThread(): Line[] {
+  const theirs = ['did you see this', 'ok', 'hm, not sure', 'that works', 'haha', 'send me the link?', 'on my way', 'later then'];
+  const mine = ['yes', 'give me ten minutes', 'which one', 'sounds good', 'no rush', 'will check tonight', 'done', 'thanks'];
+  const lines: Line[] = [];
+  for (let i = 0; i < 260; i++) {
+    // Bursts of three a few minutes apart, a few hours between bursts, the two taking turns.
+    const burst = Math.floor(i / 3);
+    const who = burst % 2;
+    const minutesAgo = (86 - burst) * 4 * H + (2 - (i % 3)) * 2 + 70;
+    lines.push([who, minutesAgo, `${(who ? theirs : mine)[(i * 7) % 8]} (${i + 1})`]);
+  }
+  return lines;
+}
+
+const SPECS: Spec[] = [
+  {
+    title: 'Mara Lindqvist',
+    network: 'WhatsApp',
+    chat: { unreadCount: 2 },
+    lines: [
+      [1, 3 * H, 'are we still on for saturday?'],
+      [0, 2 * H + 50, 'yes! the 10:40 train gets in just before noon', { seen: true }],
+      [1, 2 * H + 48, 'perfect', { reactions: [{ key: '👍', count: 1, mine: true }] }],
+      [1, 4, 'bring the good coffee'],
+      [1, 3, 'and the charger you borrowed 🙃'],
+    ],
+  },
+  {
+    title: 'Flat 4B',
+    network: 'WhatsApp',
+    members: ['Ines Okafor', 'Luca Moretti', 'Hanna Sato'],
+    chat: { unreadCount: 5, muted: true },
+    lines: [
+      [1, D + 2 * H, 'Ines Okafor added Hanna Sato', { kind: 'notice' }],
+      [3, D + H, 'hi all 👋'],
+      [2, 5 * H, 'the boiler is making the noise again'],
+      [2, 5 * H - 1, '', { kind: 'media', attachments: [file('video', 'boiler.mp4')] }],
+      [1, 4 * H, 'I can call the landlord tomorrow', { replyToId: '$1.2', replyToText: 'the boiler is making the noise again' }],
+      [0, 3 * H + 30, 'thank you. I am home after 6 if someone needs to let them in'],
+      [3, 40, 'who took my oat milk', { reactions: [{ key: '😂', count: 2, mine: false }, { key: '👀', count: 1, mine: false }] }],
+      [2, 38, 'not me'],
+      [1, 12, LONG],
+    ],
+  },
+  {
+    title: 'Tobias Renner',
+    network: 'WhatsApp',
+    lines: [
+      [1, 6 * H, 'can you send the invoice again? the first one had the wrong month'],
+      [0, 5 * H + 40, 'sure, one sec'],
+      [0, 5 * H + 39, '', { kind: 'media', attachments: [file('file', 'invoice-october.pdf')], seen: true }],
+      [1, 5 * H, 'got it, thanks'],
+      [0, 25, 'did the payment go through on your side?', { delivery: 'failed', error: 'WhatsApp disconnected' }],
+    ],
+  },
+  {
+    title: 'Ines Okafor',
+    network: 'Signal',
+    chat: { draft: 'Thursday works, but can we' },
+    lines: [
+      [1, D + 3 * H, 'dinner this week?'],
+      [0, D + 2 * H, 'yes please'],
+      [1, 50, 'thursday or friday. you pick'],
+    ],
+  },
+  {
+    title: 'Jonas Weber',
+    network: 'Telegram',
+    lines: longThread(),
+  },
+  {
+    title: 'Climbing crew',
+    network: 'Signal',
+    members: ['Kenji Mori', 'Sofia Alvarez', 'Oskar Nyberg', 'Rhea Banerjee'],
+    chat: { unreadCount: 1 },
+    lines: [
+      [2, 2 * D, 'gym on wednesday?'],
+      [1, 2 * D - 20, 'in'],
+      [4, 2 * D - 15, 'in, but late'],
+      [0, 2 * D - 10, 'in'],
+      [3, 80, '', { kind: 'media', attachments: [file('image', 'topo-sector-b.jpg'), file('image', 'topo-sector-c.jpg')] }],
+      [3, 79, 'new routes are up'],
+      [1, 70, '🔥🔥🔥'],
+    ],
+  },
+  {
+    title: 'Priya Raman',
+    network: 'WhatsApp + iMessage',
+    lines: [
+      [1, 3 * D, 'landed. the flight was fine', { network: 'iMessage' }],
+      [0, 3 * D - 30, 'welcome back!', { network: 'iMessage' }],
+      [1, 2 * H, 'voice note, sorry, hands full', { network: 'WhatsApp' }],
+      [1, 2 * H - 1, '', { kind: 'media', attachments: [file('audio', null)], network: 'WhatsApp' }],
+    ],
+  },
+  {
+    title: 'نور حداد',
+    network: 'WhatsApp',
+    lines: [
+      [1, 5 * H, 'مرحبا! كيف حالك اليوم؟'],
+      [0, 4 * H + 50, 'بخير، شكرا. وأنت؟'],
+      [1, 4 * H + 40, 'تمام. نلتقي at 5pm قرب المحطة؟'],
+      [0, 4 * H + 30, 'ok, see you there'],
+      [1, 2 * H + 20, 'שלום, מה שלומך? (testing the other keyboard)'],
+    ],
+  },
+  {
+    title: '<img src=x onerror=alert(1)>',
+    network: 'Telegram',
+    members: ['<b>Mallory</b>', 'Bob <script>alert(1)</script>'],
+    chat: { unreadCount: 3 },
+    lines: [
+      [1, 3 * H, '<img src=x onerror=alert(1)>'],
+      [1, 3 * H - 1, '<script>window.__pwned = 1</script>'],
+      [2, 3 * H - 2, '"><svg onload=alert(2)>', { replyToId: '$8.0', replyToText: '<img src=x onerror=alert(1)>' }],
+      [2, 3 * H - 3, 'javascript:alert(3) and [click](javascript:alert(4))'],
+      [1, 3 * H - 4, 'https://example.com/?q=<script>alert(5)</script>&x="onmouseover="alert(6)'],
+      [1, 3 * H - 5, '&lt;b&gt;entities&lt;/b&gt; &amp; such', { reactions: [{ key: '<i>x</i>', count: 2, mine: false }] }],
+      [2, 3 * H - 6, '', { kind: 'media', attachments: [file('image', '<b>bold</b>.png', 'javascript:alert(7)')] }],
+      [1, 3 * H - 7, 'a real link: https://example.com/path?x=1, and a bare www.example.com.'],
+    ],
+  },
+  {
+    title: 'Luca Moretti',
+    network: 'iMessage',
+    lines: [
+      [1, 7 * H, 'x'.repeat(40) + 'https://example.com/' + 'a/very/long/path/'.repeat(14) + 'end'],
+      [0, 7 * H - 5, 'that link is a crime'],
+      [1, 7 * H - 6, 'Supercalifragilisticexpialidocious' + 'ness'.repeat(60)],
+      [1, 6 * H, '👩‍👩‍👧‍👦 🏳️‍🌈 👍🏽 🇸🇪 — all one glyph each, in theory'],
+      [1, 6 * H - 1, 'three\nseparate\nlines'],
+    ],
+  },
+  {
+    title: 'Hanna Sato',
+    network: 'Signal',
+    lines: [
+      [0, 9 * H, 'I deleted the wrong one, ignore that', { deleted: true, text: '' }],
+      [0, 9 * H - 1, 'the keys are under the blue pot', { edited: true, seen: true }],
+      [1, 8 * H, '🙏'],
+    ],
+  },
+  { title: 'Amélie Fournier', network: 'Instagram', lines: [[1, 11 * H, 'that photo from the lake!! send it to me'], [0, 10 * H, 'tonight, promise']] },
+  { title: 'Kenji Mori', network: 'Signal', lines: [[0, 14 * H, 'rope is in my car'], [1, 13 * H, 'ok. I have the quickdraws']] },
+  {
+    title: 'Book club',
+    network: 'WhatsApp',
+    members: ['Sofia Alvarez', 'Theo Laurent', 'Rhea Banerjee'],
+    lines: [
+      [1, D + 5 * H, 'next one is "The Dispossessed", chapters 1 to 6'],
+      [2, D + 4 * H, 'I have a spare copy if anyone needs it'],
+      [3, D + 3 * H, 'me please'],
+    ],
+  },
+  { title: 'Mum', network: 'WhatsApp', lines: [[1, D + 7 * H, 'call me when you have a minute, nothing urgent'], [0, D + 6 * H, 'tonight after eight?'], [1, D + 6 * H - 5, 'lovely']] },
+  { title: 'Oskar Nyberg', network: 'Telegram', lines: [[1, 2 * D + 2 * H, 'the van is booked for the 14th'], [0, 2 * D + H, 'you are a hero']] },
+  { title: 'Sofia Alvarez', network: 'WhatsApp', lines: [[0, 2 * D + 6 * H, 'did you find your jacket?'], [1, 2 * D + 5 * H, 'it was in the car the whole time']] },
+  {
+    title: 'Standup',
+    network: 'Slack',
+    members: ['Rhea Banerjee', 'Theo Laurent', 'Dana Whitlock'],
+    lines: [
+      [1, 3 * D + 2 * H, 'moving standup to 9:45 this week'],
+      [3, 3 * D + H, 'fine by me'],
+      [2, 3 * D + 30, 'same'],
+    ],
+  },
+  { title: 'Theo Laurent', network: 'Slack', lines: [[1, 3 * D + 8 * H, 'review when you can: https://example.com/pull/418'], [0, 3 * D + 7 * H, 'looking now']] },
+  { title: 'Rhea Banerjee', network: 'LinkedIn', lines: [[1, 4 * D, 'Congratulations on the new role!'], [0, 4 * D - H, 'thank you, Rhea']] },
+  { title: 'Dana Whitlock', network: 'iMessage', lines: [[1, 5 * D, 'left your book with the neighbour'], [0, 5 * D - 20, 'thanks!']] },
+  { title: 'Mr. Okonkwo', network: 'SMS', lines: [[1, 6 * D, 'Plumber is coming Tuesday between 8 and 12.'], [0, 6 * D - 30, 'Thank you. Someone will be home.']] },
+  { title: 'Parcel updates', network: 'Telegram', chat: { can: READ_ONLY }, lines: [[1, 8 * D, 'Your parcel was handed to the carrier.'], [1, 7 * D, 'Your parcel is out for delivery.']] },
+  { title: 'Elif Demir', network: 'WhatsApp', lines: [[1, 12 * D, 'happy birthday!! 🎂'], [0, 12 * D - H, 'thank you ❤️']] },
+  { title: 'Marcus Bell', network: 'Signal', lines: [[0, 40 * D, 'still have that drill?'], [1, 39 * D, 'yes, come by whenever']] },
+  { title: 'Old flatmates', network: 'WhatsApp', members: ['Elif Demir', 'Marcus Bell'], lines: [[1, 400 * D, 'reunion next year?'], [2, 399 * D, 'always']] },
+
+  { title: 'Greta Holm', network: 'WhatsApp', chat: { archived: true }, lines: [[1, 2 * D, 'can you look over my cover letter this week?']] },
+  { title: 'Dentist', network: 'SMS', chat: { archived: true }, lines: [[1, 3 * D, 'Reminder: please confirm your appointment on the 21st.']] },
+
+  { title: 'Anton Reyes', network: 'WhatsApp', chat: { archived: true }, lines: [[1, 9 * D, 'thanks for the lift'], [0, 9 * D - 10, 'any time']] },
+  { title: 'Wedding planning', network: 'WhatsApp', members: ['Mara Lindqvist', 'Anton Reyes'], chat: { archived: true }, lines: [[1, 20 * D, 'seating chart is final'], [2, 20 * D - H, 'finally']] },
+  { title: 'Nadia Karim', network: 'Instagram', chat: { archived: true }, lines: [[1, 30 * D, '', { kind: 'media', attachments: [file('image', null)] }]] },
+  { title: 'Car share', network: 'Signal', members: ['Oskar Nyberg', 'Kenji Mori'], chat: { archived: true }, lines: [[0, 45 * D, 'fuel is topped up'], [1, 45 * D - 30, '👍']] },
+
+  { title: 'Bank alerts', network: 'SMS', chat: { lowPriority: true, can: READ_ONLY }, lines: [[1, D, 'A payment of 42.10 was made with your card ending 0000.']] },
+  { title: 'City library', network: 'SMS', chat: { lowPriority: true }, lines: [[1, 4 * D, 'Two items are due back on Friday.']] },
+  { title: 'Gym', network: 'WhatsApp', chat: { lowPriority: true, unreadCount: 1 }, lines: [[1, 6 * D, 'New class schedule from next month.']] },
+];
+
+/** Core's derivation of `view` (CONTRACT §5). */
+export function viewOf(chat: Pick<Chat, 'archived' | 'lowPriority'>): View {
+  return chat.archived ? 'archive' : chat.lowPriority ? 'low' : 'inbox';
+}
+
+export function seed(now: number): SeededChat[] {
+  return SPECS.map((spec, n) => {
+    const chatId = `!chat${n}:mock.local`;
+    const others = spec.members ?? [spec.title];
+    const participants: Participant[] = [
+      { id: '@me:mock.local', name: 'Me', isMe: true },
+      ...others.map((name, i) => ({ id: `@p${n}.${i}:mock.local`, name, isMe: false })),
+    ];
+    const messages = spec.lines.map(([who, minutesAgo, text, extra], i): Message => {
+      const ts = now - minutesAgo * 60_000;
+      const { id, name, isMe } = participants[who]!;
+      return {
+        ...blank(chatId, ts, `${String(ts).padStart(15, '0')}.${String(i).padStart(6, '0')}`),
+        id: `$${n}.${i}`,
+        sender: { id, name, isMe },
+        text,
+        delivery: isMe ? 'sent' : null,
+        ...extra,
+      };
+    });
+    const last = [...messages].reverse().find((m) => !m.deleted && m.kind !== 'notice');
+    const chat: Chat = {
+      id: chatId,
+      rev: 0,
+      title: spec.title,
+      kind: spec.members ? 'group' : 'dm',
+      network: spec.network,
+      view: 'inbox',
+      lastActivity: messages[messages.length - 1]!.ts,
+      preview: last
+        ? {
+            text: oneLine(last.text),
+            media: last.text ? null : (last.attachments[0]?.kind ?? null),
+            senderName: last.sender.name,
+            isMe: last.sender.isMe,
+            ts: last.ts,
+          }
+        : null,
+      unreadCount: 0,
+      unread: false,
+      archived: false,
+      pinned: false,
+      muted: false,
+      lowPriority: false,
+      draft: null,
+      can: { ...ALL, ...CAN[spec.network] },
+      participantCount: participants.length,
+      participants: null,
+      localOnly: false,
+      ...spec.chat,
+    };
+    chat.unread = chat.unreadCount > 0;
+    chat.view = viewOf(chat);
+    return { chat, participants, messages };
+  });
+}
+
+/** A message with every field present and nothing in it. */
+export function blank(chatId: string, ts: number, sortKey: string): Message {
+  return {
+    id: '',
+    chatId,
+    rev: 0,
+    sortKey,
+    ts,
+    sender: { id: '', name: '', isMe: false },
+    text: '',
+    kind: 'text',
+    attachments: [],
+    replyToId: null,
+    replyToText: null,
+    reactions: [],
+    edited: false,
+    deleted: false,
+    delivery: null,
+    error: null,
+    sendAt: null,
+    seen: false,
+    localOnly: false,
+    network: null,
+  };
+}

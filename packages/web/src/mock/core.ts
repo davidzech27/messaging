@@ -1,0 +1,484 @@
+/**
+ * An in-browser stand-in for core: the contract's observable behaviour over seeded,
+ * fictional data. Dry by default; in "live" mode writes still go nowhere, they only
+ * lose their localOnly flag and pass through `sending`. Like core, it never marks
+ * anything read on its own: unread state changes only through PATCH and inbound messages.
+ */
+import { CONTRACT_VERSION, localMessageId } from '@bxs/contract';
+import type {
+  Chat,
+  ChatPatch,
+  ChatsPage,
+  ErrorCode,
+  Message,
+  MessagesPage,
+  Mode,
+  Participant,
+  SearchResponse,
+  SendMessageRequest,
+  ServerEvent,
+  Settings,
+  Status,
+  View,
+} from '@bxs/contract';
+import { compareChats, oneLine } from '../model.ts';
+import { blank, viewOf, type SeededChat } from './seed.ts';
+
+export interface Reply {
+  status: number;
+  body?: unknown;
+}
+export type Sink = (ev: ServerEvent) => void;
+
+const VIEWS: readonly View[] = ['inbox', 'archive', 'low'];
+const REPLAY_LIMIT = 2000;
+const MAX_TIMER_MS = 2 ** 31 - 1;
+const MAX_UNDO_SEND_MS = 60_000;
+
+const clone = <T>(value: T): T => structuredClone(value);
+const ok = (body: unknown, status = 200): Reply => ({ status, body: clone(body) });
+const fail = (status: number, code: ErrorCode, message: string): Reply => ({
+  status,
+  body: { error: { code, message } },
+});
+const notFound = fail(404, 'not_found', 'not found');
+
+/** Words AND-ed, case-insensitive, the last one a prefix (CONTRACT §6). */
+function matcher(q: string): (text: string) => boolean {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return (text) => {
+    const have = text.toLowerCase().split(/[^\p{L}\p{N}]+/u);
+    return words.every((w, i) => have.some((h) => (i === words.length - 1 ? h.startsWith(w) : h === w)));
+  };
+}
+
+function intParam(url: URL, name: string, max: number, fallback: number): number | null {
+  const raw = url.searchParams.get(name);
+  if (raw === null) return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= max ? n : null;
+}
+
+export class MockCore {
+  private seq = 0;
+  private readonly epoch = Math.random().toString(36).slice(2, 10);
+  private mode: Mode = 'dry';
+  private settings: Settings = { undoSendMs: 0 };
+  private readonly chats = new Map<string, Chat>();
+  private readonly people = new Map<string, Participant[]>();
+  /** Per chat, sortKey ascending. */
+  private readonly messages = new Map<string, Message[]>();
+  private readonly sinks = new Set<Sink>();
+  private readonly log: Array<Exclude<ServerEvent, { type: 'hello' }>> = [];
+  /** seq just before the oldest event still in `log`. */
+  private logFloor: number;
+  /** State before the first dry-run change, for reset. */
+  private readonly chatShadow = new Map<string, Chat>();
+  private readonly messageShadow = new Map<string, Message>();
+  /** Sends accepted in live mode that are waiting for the gate to open again. */
+  private readonly held = new Set<Message>();
+  private keyCounter = 0;
+
+  constructor(seeded: SeededChat[]) {
+    for (const { chat, participants, messages } of seeded) {
+      this.people.set(chat.id, participants);
+      this.messages.set(chat.id, messages);
+      for (const m of messages) m.rev = ++this.seq;
+      this.chats.set(chat.id, { ...chat, rev: ++this.seq });
+    }
+    this.logFloor = this.seq;
+  }
+
+  // ───────────────────────────── Events ─────────────────────────────
+
+  private emit(ev: Exclude<ServerEvent, { type: 'hello' }>): void {
+    const frozen = clone(ev);
+    this.log.push(frozen);
+    if (this.log.length > REPLAY_LIMIT) this.logFloor = this.log.shift()!.seq;
+    for (const sink of this.sinks) sink(frozen);
+  }
+
+  /** Subscribes an event stream. Returns its unsubscribe. */
+  connect(sink: Sink, since: string | null): () => void {
+    sink({ type: 'hello', status: this.status() });
+    if (since !== null) {
+      const dot = since.lastIndexOf('.');
+      const from = Number(since.slice(dot + 1));
+      const covered = since.slice(0, dot) === this.epoch && from >= this.logFloor && from <= this.seq;
+      if (covered) this.log.filter((ev) => ev.seq > from).forEach(sink);
+      else sink({ type: 'reset', seq: this.seq });
+    }
+    this.sinks.add(sink);
+    return () => this.sinks.delete(sink);
+  }
+
+  private commitChat(chat: Chat): void {
+    chat.view = viewOf(chat);
+    chat.rev = ++this.seq;
+    this.emit({ type: 'chat.upserted', seq: chat.rev, chat });
+  }
+
+  private commitMessage(message: Message): void {
+    message.rev = ++this.seq;
+    this.emit({ type: 'message.upserted', seq: message.rev, message });
+  }
+
+  private commitStatus(): Status {
+    this.seq++;
+    const status = this.status();
+    this.emit({ type: 'status', seq: status.seq, status });
+    return status;
+  }
+
+  notice(text: string, level: 'error' | 'info'): void {
+    this.emit({ type: 'notice', seq: ++this.seq, notice: { level, text, chatId: null, messageId: null } });
+  }
+
+  // ───────────────────────────── State ─────────────────────────────
+
+  private status(): Status {
+    const all = [...this.messages.values()].flat();
+    return {
+      contract: CONTRACT_VERSION,
+      mode: this.mode,
+      modeLocked: false,
+      beeper: { state: 'connected', live: true, version: 'mock', error: null },
+      sync: { state: 'idle', lastReconcileAt: Date.now() },
+      pending: {
+        queued: all.filter((m) => m.delivery === 'queued' || m.delivery === 'sending').length,
+        failed: all.filter((m) => m.delivery === 'failed').length,
+      },
+      dryRun: {
+        messages: all.filter((m) => m.localOnly && !this.messageShadow.has(m.id)).length,
+        changes: this.chatShadow.size + this.messageShadow.size,
+      },
+      settings: { ...this.settings },
+      seq: this.seq,
+      epoch: this.epoch,
+    };
+  }
+
+  private sortKey(ts: number): string {
+    return `${String(ts).padStart(15, '0')}.${String(++this.keyCounter).padStart(6, '0')}`;
+  }
+
+  /** Re-derives preview from the newest message that still shows something. */
+  private refreshPreview(chat: Chat): void {
+    const last = [...(this.messages.get(chat.id) ?? [])].reverse().find((m) => !m.deleted && m.kind !== 'notice');
+    chat.preview = last
+      ? {
+          text: oneLine(last.text),
+          media: last.text ? null : (last.attachments[0]?.kind ?? null),
+          senderName: last.sender.name,
+          isMe: last.sender.isMe,
+          ts: last.ts,
+        }
+      : null;
+  }
+
+  /** In dry mode, remembers how a chat looked before its first local-only change. */
+  private touchChat(chat: Chat): void {
+    if (this.mode !== 'dry') return;
+    if (!this.chatShadow.has(chat.id)) this.chatShadow.set(chat.id, clone(chat));
+    chat.localOnly = true;
+  }
+
+  private touchMessage(message: Message): void {
+    if (this.mode !== 'dry' || message.id.startsWith('local:')) return;
+    if (!this.messageShadow.has(message.id)) this.messageShadow.set(message.id, clone(message));
+    message.localOnly = true;
+  }
+
+  /** Simulates a message arriving from the other side. */
+  inbound(chatId: string, text: string): void {
+    const chat = this.chats.get(chatId);
+    const from = this.people.get(chatId)?.find((p) => !p.isMe);
+    if (!chat || !from) throw new Error(`mock: no such chat ${chatId}`);
+    const ts = Date.now();
+    const message: Message = {
+      ...blank(chatId, ts, this.sortKey(ts)),
+      id: `$in${this.seq}`,
+      sender: { ...from },
+      text,
+    };
+    this.messages.get(chatId)!.push(message);
+    this.commitMessage(message);
+    // An inbound message brings an archived chat back to the inbox (CONTRACT §5).
+    Object.assign(chat, { unreadCount: chat.unreadCount + 1, unread: true, archived: false, lastActivity: ts });
+    this.refreshPreview(chat);
+    this.commitChat(chat);
+  }
+
+  // ───────────────────────────── HTTP ─────────────────────────────
+
+  handle(method: string, url: URL, body: unknown, json: boolean): Reply {
+    const [, , ...path] = url.pathname.split('/').map(decodeURIComponent);
+    const [root, chatId, sub, messageId, leaf, key] = path;
+    const obj = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : null;
+    if (method !== 'GET' && method !== 'DELETE' && (!json || !obj)) {
+      return fail(400, 'bad_request', 'expected Content-Type: application/json and a JSON body');
+    }
+    const route = `${method} ${[root, chatId && ':chat', sub, messageId && ':message', leaf, key && ':key'].filter(Boolean).join('/')}`;
+
+    switch (route) {
+      case 'GET status':
+        return ok(this.status());
+      case 'PUT mode': {
+        const mode = obj!.mode;
+        if (mode !== 'dry' && mode !== 'live') return fail(400, 'bad_request', 'mode must be dry or live');
+        return ok(this.setMode(mode));
+      }
+      case 'PATCH settings': {
+        const ms = obj!.undoSendMs;
+        if (ms !== undefined && !(typeof ms === 'number' && ms >= 0 && ms <= MAX_UNDO_SEND_MS)) {
+          return fail(400, 'bad_request', 'undoSendMs must be 0 to 60000');
+        }
+        if (typeof ms === 'number') this.settings.undoSendMs = ms;
+        return ok(this.commitStatus());
+      }
+      case 'GET search':
+        return ok(this.search(url.searchParams.get('q') ?? '', intParam(url, 'limit', 50, 20) ?? 20));
+    }
+    // 'dry-run/reset' and 'chats' share the two-segment shape; tell them apart by root.
+    if (root === 'dry-run') return method === 'POST' && chatId === 'reset' && !sub ? ok(this.reset()) : notFound;
+    if (root !== 'chats') return notFound;
+    if (route === 'GET chats') return this.listChats(url);
+
+    const chat = this.chats.get(chatId ?? '');
+    if (!chat) return notFound;
+    switch (route) {
+      case 'GET chats/:chat':
+        return ok({ ...chat, participants: this.people.get(chat.id) ?? [] });
+      case 'PATCH chats/:chat':
+        return this.patchChat(chat, obj as ChatPatch);
+      case 'POST chats/:chat/open-in-beeper':
+        return ok({ ok: true });
+      case 'GET chats/:chat/messages':
+        return this.listMessages(chat, url);
+      case 'POST chats/:chat/messages':
+        return this.send(chat, obj as unknown as SendMessageRequest);
+    }
+
+    const thread = this.messages.get(chat.id)!;
+    const message = thread.find((m) => m.id === messageId);
+    if (!message) return notFound;
+    switch (route) {
+      case 'PATCH chats/:chat/messages/:message':
+        return this.edit(chat, message, obj!.text);
+      case 'DELETE chats/:chat/messages/:message':
+        return this.remove(chat, message);
+      case 'POST chats/:chat/messages/:message/retry':
+        if (message.delivery !== 'failed') return fail(409, 'conflict', 'only a failed message can be retried');
+        this.touchMessage(message);
+        Object.assign(message, { delivery: 'queued', error: null, sendAt: Date.now() });
+        this.commitMessage(message);
+        this.schedule(message);
+        return ok(message);
+      case 'PUT chats/:chat/messages/:message/reactions/:key':
+      case 'DELETE chats/:chat/messages/:message/reactions/:key':
+        return this.react(chat, message, key!, method === 'PUT');
+    }
+    return notFound;
+  }
+
+  private setMode(mode: Mode): Status {
+    this.mode = mode;
+    if (mode === 'live') for (const m of this.held) this.schedule(m);
+    return this.commitStatus();
+  }
+
+  private listChats(url: URL): Reply {
+    const view = url.searchParams.get('view') as View;
+    const limit = intParam(url, 'limit', 200, 50);
+    if (!VIEWS.includes(view) || limit === null) return fail(400, 'bad_request', 'bad view or limit');
+    const [activity, id] = (url.searchParams.get('cursor') ?? '').split('|');
+    const after = id === undefined ? null : { lastActivity: Number(activity), id: decodeURIComponent(id) };
+    const all = [...this.chats.values()]
+      .filter((c) => c.view === view && (after === null || compareChats(c, after) > 0))
+      .sort(compareChats);
+    const items = all.slice(0, limit);
+    const last = items[items.length - 1];
+    const page: ChatsPage = {
+      items,
+      nextCursor: all.length > limit && last ? `${last.lastActivity}|${encodeURIComponent(last.id)}` : null,
+      seq: this.seq,
+    };
+    return ok(page);
+  }
+
+  private patchChat(chat: Chat, patch: ChatPatch): Reply {
+    // The draft is local by nature and not gated; everything else is a dry-run change.
+    if (Object.keys(patch).some((k) => k !== 'draft')) this.touchChat(chat);
+    if (patch.archived !== undefined) chat.archived = patch.archived;
+    if (patch.unread === true) chat.unread = true;
+    if (patch.unread === false) Object.assign(chat, { unread: false, unreadCount: 0 });
+    if (patch.pinned !== undefined) chat.pinned = patch.pinned;
+    if (patch.muted !== undefined) chat.muted = patch.muted;
+    if (patch.lowPriority !== undefined) chat.lowPriority = patch.lowPriority;
+    if (patch.draft !== undefined) chat.draft = patch.draft || null;
+    this.commitChat(chat);
+    return ok(chat);
+  }
+
+  private listMessages(chat: Chat, url: URL): Reply {
+    const limit = intParam(url, 'limit', 200, 50);
+    if (limit === null) return fail(400, 'bad_request', 'bad limit');
+    const before = url.searchParams.get('before');
+    const older = this.messages.get(chat.id)!.filter((m) => before === null || m.sortKey < before);
+    const page: MessagesPage = { items: older.slice(-limit), hasMore: older.length > limit, seq: this.seq };
+    return ok(page);
+  }
+
+  private send(chat: Chat, req: SendMessageRequest): Reply {
+    if (typeof req.clientId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(req.clientId)) {
+      return fail(400, 'bad_request', 'malformed clientId');
+    }
+    const thread = this.messages.get(chat.id)!;
+    const existing = thread.find((m) => m.id === localMessageId(req.clientId));
+    if (existing) return ok(existing);
+    if (!chat.can.send) return fail(422, 'unsupported', `${chat.network} chat does not allow sending`);
+    if (typeof req.text !== 'string' || req.text.trim() === '' || req.text.length > 20000) {
+      return fail(400, 'bad_request', 'text must be 1 to 20000 characters');
+    }
+    const now = Date.now();
+    const me = this.people.get(chat.id)!.find((p) => p.isMe)!;
+    const target = thread.find((m) => m.id === req.replyToId);
+    const message: Message = {
+      ...blank(chat.id, now, this.sortKey(now)),
+      id: localMessageId(req.clientId),
+      sender: { ...me },
+      text: req.text,
+      replyToId: req.replyToId ?? null,
+      replyToText: target ? oneLine(target.text).slice(0, 200) : null,
+      delivery: 'queued',
+      sendAt: req.sendAt ?? now + this.settings.undoSendMs,
+      localOnly: this.mode === 'dry',
+    };
+    thread.push(message);
+    this.commitMessage(message);
+    chat.lastActivity = now;
+    this.refreshPreview(chat);
+    this.commitChat(chat);
+    this.schedule(message);
+    return ok(message, 201);
+  }
+
+  /** queued → (sending →) sent, at sendAt, through the gate (CONTRACT §3). */
+  private schedule(message: Message): void {
+    const acceptedDry = message.localOnly;
+    setTimeout(
+      () => {
+        if (message.delivery !== 'queued' || !this.messages.get(message.chatId)!.includes(message)) return;
+        if (!acceptedDry && this.mode === 'dry') return void this.held.add(message);
+        this.held.delete(message);
+        Object.assign(message, { delivery: acceptedDry ? 'sent' : 'sending', sendAt: null });
+        this.commitMessage(message);
+        if (acceptedDry) return;
+        setTimeout(() => {
+          message.delivery = 'sent';
+          this.commitMessage(message);
+        }, 300);
+      },
+      Math.min(Math.max(0, (message.sendAt ?? 0) - Date.now()), MAX_TIMER_MS),
+    );
+  }
+
+  private edit(chat: Chat, message: Message, text: unknown): Reply {
+    if (!chat.can.edit || !message.sender.isMe) return fail(422, 'unsupported', 'this message cannot be edited');
+    if (typeof text !== 'string' || text.trim() === '') return fail(400, 'bad_request', 'text must not be empty');
+    this.touchMessage(message);
+    message.text = text;
+    if (message.delivery !== 'queued') message.edited = true;
+    this.commitMessage(message);
+    this.refreshPreview(chat);
+    this.commitChat(chat);
+    return ok(message);
+  }
+
+  private remove(chat: Chat, message: Message): Reply {
+    if (message.delivery === 'sending') return fail(409, 'conflict', 'already on its way');
+    if (message.delivery === 'queued' || message.delivery === 'failed') {
+      const thread = this.messages.get(chat.id)!;
+      thread.splice(thread.indexOf(message), 1);
+      this.held.delete(message);
+      this.emit({ type: 'message.removed', seq: ++this.seq, chatId: chat.id, messageId: message.id });
+      this.refreshPreview(chat);
+      this.commitChat(chat);
+      return { status: 204 };
+    }
+    if (!chat.can.delete) return fail(422, 'unsupported', `${chat.network} chat does not allow deleting`);
+    this.touchMessage(message);
+    Object.assign(message, { deleted: true, text: '', attachments: [] });
+    this.commitMessage(message);
+    this.refreshPreview(chat);
+    this.commitChat(chat);
+    return ok(message);
+  }
+
+  private react(chat: Chat, message: Message, key: string, add: boolean): Reply {
+    if (!chat.can.react) return fail(422, 'unsupported', `${chat.network} chat does not allow reactions`);
+    const held = message.reactions.find((r) => r.key === key);
+    if (add !== (held?.mine ?? false)) {
+      this.touchMessage(message);
+      if (held) Object.assign(held, { count: held.count + (add ? 1 : -1), mine: add });
+      else message.reactions.push({ key, count: 1, mine: true });
+      message.reactions = message.reactions.filter((r) => r.count > 0);
+      this.commitMessage(message);
+    }
+    return ok(message);
+  }
+
+  private search(q: string, limit: number): SearchResponse {
+    if (q.trim() === '') return { chats: [], messages: [] };
+    const matches = matcher(q.trim());
+    // Best first: a match in the title outranks one among the participants.
+    const names = (c: Chat): string => (this.people.get(c.id) ?? []).map((p) => p.name).join(' ');
+    const all = [...this.chats.values()].sort(compareChats);
+    const byTitle = all.filter((c) => matches(c.title));
+    const chats = [...byTitle, ...all.filter((c) => !byTitle.includes(c) && matches(names(c)))];
+    const messages = [...this.messages.values()]
+      .flat()
+      .filter((m) => !m.deleted && matches(m.text))
+      .sort((a, b) => b.ts - a.ts)
+      .map((message) => {
+        const { id, title, network } = this.chats.get(message.chatId)!;
+        return { message, chat: { id, title, network } };
+      });
+    return { chats: chats.slice(0, limit), messages: messages.slice(0, limit) };
+  }
+
+  /** Dry-run reset: local-only messages vanish, local-only changes revert. */
+  private reset(): Status {
+    const touched = new Set<Chat>();
+    for (const [chatId, thread] of this.messages) {
+      for (const m of thread.filter((x) => x.localOnly && !this.messageShadow.has(x.id))) {
+        thread.splice(thread.indexOf(m), 1);
+        this.emit({ type: 'message.removed', seq: ++this.seq, chatId, messageId: m.id });
+        touched.add(this.chats.get(chatId)!);
+      }
+    }
+    for (const before of this.messageShadow.values()) {
+      const message = this.messages.get(before.chatId)!.find((m) => m.id === before.id);
+      if (!message) continue;
+      Object.assign(message, before);
+      this.commitMessage(message);
+      touched.add(this.chats.get(before.chatId)!);
+    }
+    for (const before of this.chatShadow.values()) {
+      const chat = this.chats.get(before.id)!;
+      const { archived, unread, unreadCount, pinned, muted, lowPriority } = before;
+      Object.assign(chat, { archived, unread, unreadCount, pinned, muted, lowPriority });
+      chat.localOnly = false;
+      touched.add(chat);
+    }
+    this.messageShadow.clear();
+    this.chatShadow.clear();
+    for (const chat of touched) {
+      const thread = this.messages.get(chat.id)!;
+      chat.lastActivity = thread[thread.length - 1]?.ts ?? chat.lastActivity;
+      this.refreshPreview(chat);
+      this.commitChat(chat);
+    }
+    return this.commitStatus();
+  }
+}

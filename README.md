@@ -1,0 +1,85 @@
+# bxs
+
+A keyboard-first, single-user front end for all your chats, built on Beeper
+Desktop's local API. Beeper holds the connections; this owns speed.
+
+```
+chat networks ⇄ Beeper Desktop ⇄ core (Bun + SQLite) ⇄ web (SolidJS 2)
+                 localhost:23373    localhost:4747
+```
+
+## Try it first, with fake data
+
+```sh
+bun install
+bun run demo        # http://localhost:4747, fictional chats, touches nothing real
+```
+
+Needs Bun 1.4 or newer (`bun upgrade`). The UI ships prebuilt in
+`packages/web/dist`; rebuilding it (`bun run build`) also needs Node 22.12+.
+
+## Run it on your real chats
+
+1. Beeper Desktop → Settings → Developers → turn on **Beeper Desktop API** and create a token.
+2. `cp .env.example .env` and paste the token.
+3. `bun start`, then open http://localhost:4747. Beeper Desktop must be running.
+
+It starts in **dry-run**: everything looks sent but nothing leaves your machine
+(the word `dry` sits bottom-left). To go live: `/`, type `>live`, Enter, Enter.
+`>dry` goes back. `>reset` discards dry-run leftovers. Set `BXS_FORCE_DRY=1` in
+`.env` to make live impossible.
+
+## How it behaves
+
+- Selecting a chat shows its messages. `j`/`k` or arrows move.
+- `Enter` puts the caret in the message box. `Esc` returns to the chat row. That is all they do.
+- Nothing is marked read, and no read receipt is sent, unless you send a message in that chat.
+- Sends leave immediately. `Cmd+Z` in an empty message box within 15 s unsends
+  your last message (the network's own delete-for-everyone) and gives you the text back.
+- `ArrowUp` in an empty message box steps into the transcript: `r` reply, `+` react,
+  `e` edit, `Backspace` twice to delete, `Enter` to open an attachment or retry a failed send.
+- `/` or `Cmd+K` searches chats and messages. `o` opens the chat in Beeper. `?` lists the keys.
+
+There is deliberately no done, snooze, read/unread key or views. The backend
+exposes Beeper's archive, pin, mute and low-priority flags (`PATCH /api/chats/:id`)
+with nothing bound to them, ready for whatever model you design.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `packages/contract` | The only interface between UI and backend: types + URLs |
+| `docs/CONTRACT.md` | What those types mean (consistency, the dry-run gate, lifecycle) |
+| `packages/core` | Backend: Beeper connector, SQLite mirror, outbox, gate, HTTP + SSE |
+| `packages/web` | UI. `docs/DESIGN.md` is its brief |
+| `packages/fake-beeper` | Stand-in for Beeper Desktop's API, with a request log |
+| `packages/e2e` | Black-box tests of core against the contract |
+| `docs/BEEPER_NOTES.md` | What is known and unverified about Beeper's API |
+| `docs/contract-issues/` | Ambiguities found while building, and the reading taken |
+
+## Commands
+
+```sh
+bun run dev          # core with reload + Vite dev server (hot reload)
+bun run test         # core + fake-beeper unit tests
+bun run e2e          # 252 contract tests, about 3 minutes
+bun run check        # whole app in a real browser against the fake (needs Chrome)
+bun run typecheck
+```
+
+`http://localhost:4747/?mock` runs the UI alone against an in-browser fake.
+
+## Verify on your machine
+
+Nothing here has touched a real Beeper Desktop. The fake was built from the
+official SDK's types, but these are assumptions until you see them hold:
+
+1. The live event stream connects (status line is not `offline`) and a message
+   sent to you from another device appears without a reload.
+2. Your own sent message appears once, not twice.
+3. Unsend actually deletes on each network you care about.
+4. Older history loads when you scroll or arrow to the top of a long chat.
+5. A person Beeper has merged across networks shows as one conversation.
+6. Search works (on macOS, Bun may use a SQLite without FTS5; it falls back to a slower scan).
+
+If something is off, `BXS_LOG=debug bun start` shows what Beeper returned.

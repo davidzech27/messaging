@@ -1,0 +1,189 @@
+:root {
+  color-scheme: light dark;
+  --bg: #fcfcfb;
+  --ink: #1b1b19;
+  --muted: #74746e;
+  --tint: #f0f0ec;
+  --accent: #c2361b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141413;
+    --ink: #e5e5e0;
+    --muted: #8b8b84;
+    --tint: #1f1f1d;
+    --accent: #ff7158;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  scrollbar-width: none;
+}
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/24px system-ui, sans-serif;
+}
+
+/* Two regions side by side, the pair centred, whitespace between. The bottom band is the status line's. */
+#app {
+  display: grid;
+  grid-template-columns: 256px minmax(0, 656px);
+  column-gap: 32px;
+  justify-content: center;
+  height: 100vh;
+  padding: 32px 16px 48px;
+}
+/* 8px of padding on every region is where the selection tint bleeds past the text. */
+.list,
+.transcript,
+.box,
+.help {
+  padding: 0 8px;
+}
+.list,
+.transcript {
+  overflow-y: auto;
+}
+.thread {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.transcript {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow-anchor: none;
+}
+.runs {
+  margin-top: auto;
+}
+
+.muted {
+  color: var(--muted);
+}
+.strong {
+  font-weight: 600;
+}
+.error {
+  color: var(--accent);
+}
+.clip,
+.row > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.row,
+.msg {
+  margin: 0 -8px;
+  padding: 0 8px;
+  cursor: default;
+}
+.sel {
+  background: var(--tint);
+}
+
+/* name … [network] time. Only the name gives way. */
+.row {
+  display: flex;
+  column-gap: 8px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.row > :first-child {
+  flex: 0 1 auto;
+  margin-right: auto;
+}
+.row > span {
+  flex: none;
+  max-width: 50%;
+}
+.row > :last-child {
+  flex: none;
+}
+/* A message hit: name, then as much of the snippet as fits. */
+.row.hit > :first-child {
+  flex: none;
+  max-width: 45%;
+  margin-right: 0;
+}
+.row.hit > :last-child {
+  flex: 1;
+}
+
+.runs section + section {
+  margin-top: 12px;
+}
+.msg {
+  overflow-wrap: anywhere;
+}
+.text {
+  white-space: pre-wrap;
+}
+.tag {
+  margin-left: 12px;
+}
+.box {
+  padding-top: 12px;
+}
+
+textarea,
+input {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  resize: none;
+}
+textarea {
+  max-height: 40vh;
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.attachment {
+  text-decoration: none;
+}
+
+.search {
+  margin-bottom: 12px;
+}
+.help dl {
+  display: grid;
+  grid-template-columns: 8em 1fr;
+  column-gap: 16px;
+  margin-bottom: 24px;
+}
+.place {
+  grid-column: 1 / -1;
+}
+
+.status {
+  position: fixed;
+  left: 16px;
+  bottom: 12px;
+  color: var(--muted);
+}
+.status.error {
+  color: var(--accent);
+}
+.status input {
+  display: inline;
+  width: 12em;
+  color: var(--ink);
+}

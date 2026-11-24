@@ -1,0 +1,190 @@
+/** Pure rules over contract objects. No DOM, no signals, no I/O. */
+import type { Chat, Message, Ms, Status, View } from '@bxs/contract';
+
+// ───────────────────────────── The rev rule ─────────────────────────────
+
+/** CONTRACT §2. The only implementation; every incoming Chat and Message passes through it. */
+export function supersedes(held: { rev: number } | undefined, incoming: { rev: number }): boolean {
+  return held === undefined || incoming.rev > held.rev;
+}
+
+/** Returns `held` itself when the incoming copy is discarded. */
+export function mergeChat(held: Chat | undefined, incoming: Chat): Chat {
+  if (held === undefined) return incoming;
+  if (!supersedes(held, incoming)) return held;
+  // Lists and events carry participants: null; that must not erase a list we already hold.
+  return incoming.participants === null && held.participants !== null
+    ? { ...incoming, participants: held.participants }
+    : incoming;
+}
+
+// ───────────────────────────── Lists ─────────────────────────────
+
+type ListKey = Pick<Chat, 'lastActivity' | 'id'>;
+
+/** lastActivity descending, ties by id ascending. */
+export function compareChats(a: ListKey, b: ListKey): number {
+  return b.lastActivity - a.lastActivity || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+/**
+ * A view's list: every held chat whose `view` matches, in order. Membership is
+ * core's `chat.view`, never derived here. `floor` is the last row of the last page
+ * fetched while more pages remain; chats sorting below it (held because search
+ * returned them) are left out until paging reaches them, so the list has no gap.
+ */
+export function listFor(chats: Iterable<Chat>, view: View, floor: ListKey | null): Chat[] {
+  const out: Chat[] = [];
+  for (const c of chats) {
+    if (c.view === view && (floor === null || compareChats(c, floor) <= 0)) out.push(c);
+  }
+  return out.sort(compareChats);
+}
+
+// ───────────────────────────── Threads ─────────────────────────────
+
+export function compareMessages(a: Message, b: Message): number {
+  return a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** One row per id, rev rule applied, sorted by sortKey. Returns `held` itself when nothing changed. */
+export function mergeMessages(held: readonly Message[], incoming: readonly Message[]): readonly Message[] {
+  const byId = new Map(held.map((m) => [m.id, m]));
+  let changed = false;
+  for (const m of incoming) {
+    if (supersedes(byId.get(m.id), m)) {
+      byId.set(m.id, m);
+      changed = true;
+    }
+  }
+  return changed ? [...byId.values()].sort(compareMessages) : held;
+}
+
+/** sortKey of the oldest row core has confirmed; the `before` cursor for paging. */
+export function oldestKey(messages: readonly Message[]): string | null {
+  return messages.find((m) => m.rev > 0)?.sortKey ?? null;
+}
+
+/**
+ * An event for a message older than everything loaded, while older pages remain,
+ * would leave a hole that paging then skips. Such events are dropped; paging fetches them.
+ */
+export function inWindow(thread: { messages: readonly Message[]; hasMore: boolean }, m: Message): boolean {
+  if (!thread.hasMore || thread.messages.some((x) => x.id === m.id)) return true;
+  const oldest = oldestKey(thread.messages);
+  return oldest === null || m.sortKey > oldest;
+}
+
+/**
+ * sortKey is opaque and core assigns it, but an optimistic row needs one that sorts
+ * last. This one is never sent to core and is replaced by the POST response.
+ */
+export function keyAfter(messages: readonly Message[]): string {
+  return `${messages[messages.length - 1]?.sortKey ?? ''}￿`;
+}
+
+export interface Run {
+  /** Muted label above the run; null = unlabelled. */
+  name: string | null;
+  /** Shown when more than an hour has passed since the previous message. */
+  time: Ms | null;
+  messages: Message[];
+}
+
+/** What the transcript shows: everything except the user's own deleted messages (an unsend leaves no trace). */
+export function shown(messages: readonly Message[]): readonly Message[] {
+  return messages.some((m) => m.deleted && m.sender.isMe) ? messages.filter((m) => !(m.deleted && m.sender.isMe)) : messages;
+}
+
+const RUN_GAP: Ms = 60 * 60_000;
+
+/**
+ * Consecutive messages from one sender form a run. Own runs are labelled `You`.
+ * In a DM the other person's runs carry no label; in a group they carry the name.
+ */
+export function toRuns(messages: readonly Message[], group: boolean): Run[] {
+  const runs: Run[] = [];
+  let who: string | null = null;
+  let last: Message | undefined;
+  for (const m of messages) {
+    const sender = m.kind === 'notice' ? '\0notice' : m.sender.isMe ? '\0me' : m.sender.id;
+    const gap = last === undefined || m.ts - last.ts > RUN_GAP;
+    if (gap || sender !== who) {
+      const name = m.kind === 'notice' ? null : m.sender.isMe ? 'You' : group ? m.sender.name : null;
+      runs.push({ name, time: gap ? m.ts : null, messages: [] });
+    }
+    runs[runs.length - 1]!.messages.push(m);
+    who = sender;
+    last = m;
+  }
+  return runs;
+}
+
+// ───────────────────────────── Text ─────────────────────────────
+
+export function oneLine(s: string): string {
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+export interface Segment {
+  text: string;
+  href: string | null;
+}
+
+/** Splits text into plain and http(s) link segments. Nothing else is ever a link. */
+export function linkify(text: string): Segment[] {
+  const out: Segment[] = [];
+  let at = 0;
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"']+/g)) {
+    const url = m[0].replace(/[.,;:!?)\]}]+$/, '');
+    if (safeHref(url) === null) continue;
+    if (m.index > at) out.push({ text: text.slice(at, m.index), href: null });
+    out.push({ text: url, href: url });
+    at = m.index + url.length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), href: null });
+  return out;
+}
+
+/** An absolute http(s) URL, or null. Keeps `javascript:` and friends out of href and window.open. */
+export function safeHref(url: string, base?: string): string | null {
+  try {
+    const u = new URL(url, base);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+// ───────────────────────────── Status line, commands, unsend ─────────────────────────────
+
+/** The status line: nothing at all when there is nothing to say. */
+export function statusText(status: Status | null, coreDown: boolean): string {
+  const parts: string[] = [];
+  if (coreDown || (status !== null && status.beeper.state !== 'connected')) parts.push('offline');
+  else if (status?.sync.state === 'initial') parts.push('syncing');
+  if (status?.mode === 'dry') parts.push('dry');
+  return parts.join(' · ');
+}
+
+export type Command = 'live' | 'dry' | 'reset';
+
+/** `>live`, `>dry`, `>reset`. null = not a command we know. */
+export function parseCommand(input: string): Command | null {
+  const name = input.replace(/^>/, '').trim().toLowerCase();
+  return name === 'live' || name === 'dry' || name === 'reset' ? name : null;
+}
+
+/** How long after a send Cmd+Z still unsends it (DESIGN.md "Unsend details"). */
+export const UNSEND_WINDOW_MS: Ms = 15_000;
+
+export interface Sent {
+  messageId: string;
+  text: string;
+  at: Ms;
+}
+
+/** The send Cmd+Z would take back right now, if any. */
+export function unsendable(last: Sent | undefined, now: Ms): Sent | null {
+  return last !== undefined && now - last.at <= UNSEND_WINDOW_MS ? last : null;
+}

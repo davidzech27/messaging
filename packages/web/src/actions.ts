@@ -1,0 +1,263 @@
+/**
+ * Everything the user can change. Each action paints its effect at once, then
+ * reconciles with core's answer through the rev rule, or rolls back and says why.
+ */
+import { localMessageId } from '@bxs/contract';
+import type { Chat, ChatPatch, Message, Mode, Status } from '@bxs/contract';
+import { api, ApiError } from './api.ts';
+import { keyAfter, oneLine, unsendable, type Sent } from './model.ts';
+import {
+  applyChats,
+  applyMessages,
+  applyStatus,
+  chats,
+  dropMessage,
+  getMessage,
+  putChat,
+  putMessage,
+  status,
+  threads,
+} from './store.ts';
+import { box, fill, hush, pinned, say, shownChatId } from './ui/state.ts';
+
+function fail(err: unknown): void {
+  say(err instanceof Error ? err.message : String(err), true);
+}
+
+// ───────────────────────────── Chats ─────────────────────────────
+
+/** What a ChatPatch from this UI will do to the chat (CONTRACT §5). */
+function foresee(chat: Chat, patch: ChatPatch): Chat {
+  const next = { ...chat };
+  if (patch.unread === false) Object.assign(next, { unread: false, unreadCount: 0 });
+  if (patch.draft !== undefined) next.draft = patch.draft || null;
+  return next;
+}
+
+async function patchChat(chat: Chat, patch: ChatPatch): Promise<void> {
+  const optimistic = foresee(chat, patch);
+  putChat(optimistic);
+  try {
+    applyChats([await api.patchChat(chat.id, patch)]);
+  } catch (err) {
+    // Take back only what this patch painted, and only if core has not spoken since.
+    const held = chats.get().get(chat.id);
+    if (held && held.rev === chat.rev) {
+      const reverted: Record<string, unknown> = { ...held };
+      for (const key of Object.keys(chat) as Array<keyof Chat>) {
+        if (optimistic[key] !== chat[key]) reverted[key] = chat[key];
+      }
+      putChat(reverted as unknown as Chat);
+    }
+    fail(err);
+  }
+}
+
+export function saveDraft(chatId: string, text: string): void {
+  const chat = chats.get().get(chatId);
+  const draft = text.trim() ? text : null;
+  if (chat && chat.draft !== draft) void patchChat(chat, { draft });
+}
+
+export function openInBeeper(chat: Chat): void {
+  api.openInBeeper(chat.id).catch(fail);
+}
+
+// ───────────────────────────── Messages ─────────────────────────────
+
+/**
+ * Optimistic change to a held message. `paint` sees the message as it is now, not
+ * as it was when the user picked it, and returns what to show (null = the row disappears).
+ */
+async function change(
+  { chatId, id }: Message,
+  paint: (message: Message) => Partial<Message> | null,
+  call: (message: Message) => Promise<Message | null>,
+): Promise<void> {
+  const message = getMessage(chatId, id);
+  if (!message) return;
+  const painted = paint(message);
+  if (painted) putMessage({ ...message, ...painted });
+  else dropMessage(chatId, id);
+  try {
+    const answer = await call(message);
+    if (answer) applyMessages(chatId, [answer]);
+  } catch (err) {
+    const held = getMessage(chatId, id);
+    if (!held || held.rev === message.rev) putMessage(message);
+    fail(err);
+  }
+}
+
+/** Puts words that did not get sent back in the message box, or in the chat's draft if the box is busy. */
+function giveBack(chatId: string, text: string): void {
+  const el = box.el;
+  if (el && shownChatId() === chatId && el.value === '') fill(el, text);
+  else saveDraft(chatId, text);
+}
+
+/** The last send from this session in each chat, for unsend. */
+const lastSent = new Map<string, Sent>();
+
+export function send(chat: Chat, text: string, reply: Message | null): void {
+  const clientId = crypto.randomUUID();
+  const held = threads.get().get(chat.id)?.messages ?? [];
+  const mine = [...held].reverse().find((m) => m.sender.isMe);
+  const sentAt = Date.now();
+  const row: Message = {
+    id: localMessageId(clientId),
+    chatId: chat.id,
+    rev: 0,
+    sortKey: keyAfter(held),
+    ts: sentAt,
+    sender: mine?.sender ?? { id: '', name: '', isMe: true },
+    text,
+    kind: 'text',
+    attachments: [],
+    replyToId: reply?.id ?? null,
+    replyToText: reply ? oneLine(reply.text) : null,
+    reactions: [],
+    edited: false,
+    deleted: false,
+    delivery: 'queued',
+    error: null,
+    sendAt: sentAt + (status.get()?.settings.undoSendMs ?? 0),
+    seen: false,
+    localOnly: status.get()?.mode !== 'live',
+    network: null,
+  };
+  pinned.current = true;
+  putMessage(row);
+  lastSent.set(chat.id, { messageId: row.id, text, at: sentAt });
+  api.send(chat.id, { clientId, text, replyToId: row.replyToId }).then(
+    (message) => {
+      applyMessages(chat.id, [message]);
+      // The one place this UI marks anything read, and so the only read receipt it ever
+      // causes: core has accepted an answer in this chat. The words are a message now,
+      // so the same PATCH clears any draft of them.
+      const now = chats.get().get(chat.id);
+      if (now) void patchChat(now, now.draft === null ? { unread: false } : { unread: false, draft: null });
+    },
+    (err: unknown) => {
+      if (getMessage(chat.id, row.id)?.rev === 0) dropMessage(chat.id, row.id);
+      lastSent.delete(chat.id);
+      giveBack(chat.id, text);
+      fail(err);
+    },
+  );
+}
+
+/**
+ * Cmd+Z in an empty message box: takes back the last send in this chat, if it is
+ * recent enough, and puts its words back. False when there is nothing to take back.
+ */
+export function unsend(chat: Chat): boolean {
+  const last = unsendable(lastSent.get(chat.id), Date.now());
+  if (!last) return false;
+  lastSent.delete(chat.id);
+  void takeBack(chat, last);
+  return true;
+}
+
+/**
+ * Resolves once core knows the message and is not in the middle of sending it
+ * (undefined: the message is gone). `after`: only a copy newer than this rev counts.
+ */
+function landed(chatId: string, messageId: string, after: number): Promise<Message | undefined> {
+  return new Promise((resolve) => {
+    const look = (): boolean => {
+      const message = getMessage(chatId, messageId);
+      if (message && (message.rev <= after || message.delivery === 'sending')) return false;
+      resolve(message);
+      return true;
+    };
+    if (look()) return;
+    const stop = threads.watch(() => {
+      if (look()) stop();
+    });
+  });
+}
+
+/**
+ * Unsend is the network's own delete, so the message has to have left first: a
+ * message that is `sending` is waited for. Nothing is painted ahead of core's
+ * answer here; taking words back is not something to get wrong for a frame.
+ */
+async function takeBack(chat: Chat, sent: Sent): Promise<void> {
+  let stale = 0;
+  for (;;) {
+    const message = await landed(chat.id, sent.messageId, stale);
+    if (!message) return;
+    if (!cancels(message) && !chat.can.delete) return say(`can't unsend on ${chat.network}`, true);
+    try {
+      const tombstone = await api.remove(chat.id, message.id);
+      if (tombstone) applyMessages(chat.id, [tombstone]);
+      else dropMessage(chat.id, message.id);
+      return giveBack(chat.id, sent.text);
+    } catch (err) {
+      // 409: it was handed to the network after our copy was made. Wait for news of it and try again.
+      if (!(err instanceof ApiError && err.code === 'conflict')) return fail(err);
+      stale = message.rev;
+    }
+  }
+}
+
+export function saveEdit(message: Message, text: string): void {
+  void change(
+    message,
+    (m) => ({ text, edited: m.edited || m.delivery !== 'queued' }),
+    (m) => api.edit(m.chatId, m.id, text),
+  );
+}
+
+/** Adds the user's reaction with this key, or removes it if it is already there. */
+export function toggleReaction(message: Message, key: string): void {
+  const isMine = (m: Message): boolean => m.reactions.some((r) => r.key === key && r.mine);
+  void change(
+    message,
+    (m) => {
+      const others = m.reactions.filter((r) => r.key !== key);
+      const count = (m.reactions.find((r) => r.key === key)?.count ?? 0) + (isMine(m) ? -1 : 1);
+      return { reactions: count > 0 ? [...others, { key, count, mine: !isMine(m) }] : others };
+    },
+    (m) => (isMine(m) ? api.unreact(m.chatId, m.id, key) : api.react(m.chatId, m.id, key)),
+  );
+}
+
+const cancels = (m: Message): boolean => m.delivery === 'queued' || m.delivery === 'failed';
+
+/** Cancels a queued or failed message outright; anything else becomes a tombstone. */
+export function remove(message: Message): void {
+  void change(
+    message,
+    (m) => (cancels(m) ? null : { deleted: true, text: '', attachments: [] }),
+    (m) => api.remove(m.chatId, m.id),
+  );
+}
+
+export function retry(message: Message): void {
+  void change(
+    message,
+    () => ({ delivery: 'queued', error: null }),
+    (m) => api.retry(m.chatId, m.id),
+  );
+}
+
+// ───────────────────────────── Commands ─────────────────────────────
+
+/** `done` replaces the status line for a moment; without it the line shows the new state at once. */
+function command(call: () => Promise<Status>, done: string | null): void {
+  call().then((s) => {
+    applyStatus(s);
+    if (done) say(done);
+    else hush();
+  }, fail);
+}
+
+export function setMode(mode: Mode): void {
+  command(() => api.setMode(mode), null);
+}
+
+export function resetDryRun(): void {
+  command(api.dryRunReset, 'dry-run data discarded');
+}
