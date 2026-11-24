@@ -4,9 +4,9 @@ import { linkify, oneLine, safeHref, shown, toRuns } from '../model.ts';
 import { chats, status, threads } from '../store.ts';
 import { loadThread } from '../sync.ts';
 import { clockTime } from '../time.ts';
-import { atBottom, reveal } from './dom.ts';
+import { atBottom, revealMessage, revealSeries } from './dom.ts';
 import { MessageBox } from './MessageBox.tsx';
-import { now, pinned, focusedMessage } from './state.ts';
+import { focusedMessage, now, pinned, revealBy } from './state.ts';
 
 const NONE: readonly Message[] = [];
 const NEAR_TOP_PX = 400;
@@ -87,7 +87,7 @@ function MessageRow(props: RowProps) {
   let el!: HTMLDivElement;
   const focused = createMemo(() => props.focused);
   createEffect(focused, (isFocused) => {
-    if (isFocused) reveal(el);
+    if (isFocused) (revealBy.current === 'series' ? revealSeries : revealMessage)(el);
   });
 
   const lines = createMemo((): Line[] => {

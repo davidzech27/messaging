@@ -69,6 +69,12 @@ export function rowIds(): string[] {
 
 // ───────────────────────────── Thread ─────────────────────────────
 
+/**
+ * How the next focused message is brought into view: 'series' centres its whole
+ * series (J/K and jumps), 'message' only keeps the message off the edges (j/k).
+ */
+export const revealBy: { current: 'message' | 'series' } = { current: 'message' };
+
 /** Non-null exactly while focus is in the transcript. */
 export const focusedMessage = cell<string | null>(null);
 export const replyTo = cell<Message | null>(null);

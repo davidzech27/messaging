@@ -24,23 +24,40 @@ Framework: SolidJS 2.0.
   out immediately (`settings.undoSendMs` is 0 and the UI offers no way to change it).
   Undo = `DELETE` the sent message (delete for everyone) and restore its text.
 
-- **Ctrl+O / Ctrl+I jump back and forward, as in vim.** There are two kinds
-  of jump point:
-  - **Every action** (send, react, edit, delete, retry, unsend, open in Beeper)
-    is one, at the spot it happened: the message acted on, or the message box.
-    Several in one chat are several stops. Acting twice in the same spot is one stop.
-  - **Leaving a chat** is one, at the place focus last rested in it, but only if
-    something was done there: focus went to its message box or to a message, or
-    an action was taken. A chat keeps at most one such resting place.
+- **Messages are reached from the chat row with `J` and `K`,** which move by
+  series (a run of consecutive messages from one sender, also broken by an hour
+  of silence), the way vim's word motions move by word:
+  - `K` goes to the top of the series, then to the top of the one above.
+  - `J` goes to the bottom of the series, then to the bottom of the one below.
+  - From the chat row, `K` enters at the top of the newest series and `J` at the
+    newest message (so `Esc` `J` `e` edits the message just sent).
+  Lowercase `j`/`k` then step one message at a time. The arrow keys in the
+  message box only move the caret; there is no other way into the messages.
+- **Scrolling follows focus, like vim's `scrolloff`.** With `j`/`k` the focused
+  message stays a quarter of the pane away from the top and bottom edges. With
+  `J`/`K` the whole series is centred, and then the focused message is held to
+  those same margins, so a series taller than the pane shows the end the focus
+  is at. The chat list keeps three rows of context around the focused chat.
+- **Ctrl+O / Ctrl+I jump back and forward, as in vim.** A jump point is
+  somewhere you acted, or somewhere you leapt from:
+  - **Every action** (send, react, edit, delete, retry, unsend, open in Beeper),
+    at the spot it happened. Each is a stop of its own.
+  - **Where a burst of `J`/`K` began.** A burst is consecutive `J`/`K` presses
+    with nothing else in between; it is one leap however long it is. Each is a
+    stop of its own.
+  - **Where focus was resting when you stepped out:** `Esc` to the chat row, or
+    leaving the chat, if anything was done in it. A chat keeps one such place
+    inside it and one for its row, so `Esc` then Ctrl+O returns to the message
+    just left and Ctrl+I goes back out to the row.
 
-  Moving focus from message to message is never a jump, and walking past chats
-  in the list leaves no trail. Going back lands on the very message, or in the
-  message box with the caret where it was. From the newest end, Ctrl+O first
-  remembers where you are so Ctrl+I can return. They work from anywhere,
-  including the message box and search. A message that has since gone falls back
-  to its chat's message box. Every action reports itself through one hook
-  (`acted` in `ui/state.ts`); any action added later must call it too. Threads
-  inside a chat, when they exist, get entries of the same kind.
+  Stepping with `j`/`k` is never a jump, and walking past chats in the list
+  leaves no trail. Going back lands on the very message, or in the message box
+  with the caret where it was. From the newest end, Ctrl+O first remembers where
+  you are so Ctrl+I can return. They work from anywhere, including the message
+  box and search. A message that has since gone falls back to its chat's message
+  box. Every action reports itself through one hook (`acted` in `ui/state.ts`);
+  any action added later must call it too. Threads inside a chat, when they
+  exist, get entries of the same kind.
 - **Vocabulary.** A chat or message is *focused*, never "selected". The three
   places focus can be are the chat row, the message box and the transcript.
 
@@ -120,7 +137,8 @@ Focus is always in exactly one of three places.
 | Key | Action |
 |---|---|
 | `j` / `k`, `ArrowDown` / `ArrowUp` | move focus; the thread follows |
-| `J` / `K` (capitals) | step into the chat's messages, newest first, without going through the message box |
+| `K` | into the messages: the top of the newest series |
+| `J` | into the messages: the newest message |
 | `Enter` | focus the message box |
 | `/`, `Cmd+K` | search |
 | `o` | open the focused chat in Beeper Desktop |
@@ -133,20 +151,21 @@ Focus is always in exactly one of three places.
 | `Enter` | send (not during IME composition) |
 | `Shift+Enter` | newline |
 | `Esc` | focus the chat row |
-| `ArrowUp` (caret on the first line) | move focus into the transcript, newest message focused; the draft stays |
 | `Cmd+Z` / `Ctrl+Z` (box empty, within 15 s of your last send in this chat) | unsend it and put its text back |
 
 **Transcript** (a message is focused, marked by the same faint tint):
 
 | Key | Action |
 |---|---|
-| `ArrowUp` / `ArrowDown`, `k` / `j`, `K` / `J` | move; reaching the top loads older messages; `ArrowDown` past the newest returns to the message box if that is where you came from; otherwise it stays on the newest |
+| `k` / `j`, `ArrowUp` / `ArrowDown` | previous / next message; reaching the top loads older messages |
+| `K` | top of this series, then of the one above |
+| `J` | bottom of this series, then of the one below |
 | `r` | reply to the focused message (focus the message box, quoted line above it) |
 | `+` | react (status line prompts for one emoji; Enter on empty input = 👍) |
 | `e` | edit your own message in the message box (Enter saves, Esc cancels) |
 | `Backspace` | delete your own message (press twice), or discard a failed one |
 | `Enter` | open the attachment, or retry a failed send |
-| `Esc` | back to where the transcript was entered from: the message box, or the chat row |
+| `Esc` | back to the chat row (a jump point: Ctrl+O returns here) |
 
 There is no key for read/unread, archive, done, snooze, pin, mute or views. Do not add any.
 

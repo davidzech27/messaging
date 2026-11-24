@@ -4,19 +4,8 @@
  */
 import type { Chat, Message } from '@bxs/contract';
 import { openInBeeper, remove, retry, toggleReaction } from './actions.ts';
-import { safeHref, shown } from './model.ts';
-import {
-  closeSearch,
-  focusBox,
-  focusRow,
-  focusTranscript,
-  hasBox,
-  jump,
-  moveFocus,
-  openSearch,
-  toggleHelp,
-  transcriptCameFrom,
-} from './nav.ts';
+import { safeHref, shown, toRuns } from './model.ts';
+import { backToRow, closeSearch, focusBox, focusMessage, focusRow, jump, leapFrom, moveFocus, openSearch, toggleHelp } from './nav.ts';
 import { chats, getMessage, threads } from './store.ts';
 import { loadThread } from './sync.ts';
 import { isComposing } from './ui/dom.ts';
@@ -24,6 +13,13 @@ import { editing, focusedMessage, help, hush, prompt, replyTo, say, search, show
 
 const CONFIRM_MS = 3000;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+
+const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
+/**
+ * Where the last J/K landed. Another J/K from that same message continues the
+ * burst; anything else in between ends it, and the next J/K is a new leap.
+ */
+let burst: string | null = null;
 
 /** The message a first Backspace armed for deletion. */
 let armed: { id: string; until: number } | null = null;
@@ -33,7 +29,8 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 function onKeyDown(e: KeyboardEvent): void {
-  if (isComposing(e)) return;
+  if (isComposing(e) || MODIFIERS.has(e.key)) return;
+  if (e.key !== 'J' && e.key !== 'K') burst = null;
   if (e.key.toLowerCase() === 'k' && (isMac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) {
     e.preventDefault();
     openSearch();
@@ -72,12 +69,11 @@ function rowKey(key: string, chat: Chat | undefined): boolean {
       return true;
     case 'J':
     case 'K':
-      // Straight from the chat row into its messages, newest first.
-      focusTranscript('row');
+      if (chat) seriesKey(key, chat, shown(threads.get().get(chat.id)?.messages ?? []), -1);
       return true;
     case 'Enter':
-      // A chat that cannot be written to has no message box; its transcript is the next place.
-      if (!focusBox()) focusTranscript('row');
+      // A chat that cannot be written to has no message box; its newest message is the next place.
+      if (!focusBox() && chat) seriesKey('J', chat, shown(threads.get().get(chat.id)?.messages ?? []), -1);
       return true;
     case '/':
       openSearch();
@@ -92,35 +88,64 @@ function rowKey(key: string, chat: Chat | undefined): boolean {
   return false;
 }
 
+/**
+ * J and K move by series: a run of consecutive messages from one sender.
+ * K goes to the top of the series, then to the top of the one above.
+ * J goes to the bottom of the series, then to the bottom of the one below.
+ * From the chat row (`at` is -1), K enters at the top of the newest series and J at the newest message.
+ */
+function seriesKey(key: 'J' | 'K', chat: Chat, messages: readonly Message[], at: number): void {
+  if (messages.length === 0) return;
+  let start = 0;
+  const bounds = toRuns(messages, chat.kind === 'group').map((run) => {
+    const b = { first: start, last: start + run.messages.length - 1 };
+    start = b.last + 1;
+    return b;
+  });
+  const i = at < 0 ? bounds.length - 1 : bounds.findIndex((b) => at >= b.first && at <= b.last);
+  const here = bounds[i]!;
+  let to: number;
+  if (at < 0) to = key === 'K' ? here.first : here.last;
+  else if (key === 'K') to = at > here.first ? here.first : (bounds[i - 1]?.first ?? at);
+  else to = at < here.last ? here.last : (bounds[i + 1]?.last ?? at);
+
+  const from = messages[at]?.id ?? null;
+  // The first J/K of a burst is the leap; the message it starts from is somewhere to jump back to.
+  if (from !== null && burst !== from) leapFrom();
+  burst = messages[to]!.id;
+  focusMessage(burst, 'series');
+  // Fetch ahead of the focus; at the very top, ask again even if the last try came back empty.
+  if (to < 6) loadThread(chat.id, true, to > 0);
+}
+
 function transcriptKey(key: string, chat: Chat): boolean {
   const messages = shown(threads.get().get(chat.id)?.messages ?? []);
   const at = messages.findIndex((m) => m.id === focusedMessage.get());
   const message = messages[at];
   // The focused message is gone (cancelled, or reset away): so is the transcript's focus.
   if (!message) {
-    if (!focusBox()) focusRow();
+    focusRow();
     return true;
   }
   const actionable = !message.deleted && message.kind !== 'notice';
 
   switch (key) {
-    case 'k':
+    case 'J':
     case 'K':
+      seriesKey(key, chat, messages, at);
+      return true;
+    case 'k':
     case 'ArrowUp':
-      if (at > 0) focusedMessage.set(messages[at - 1]!.id);
+      if (at > 0) focusMessage(messages[at - 1]!.id, 'message');
       // Fetch ahead of the focus; at the very top, ask again even if the last try came back empty.
       if (at < 6) loadThread(chat.id, true, at > 0);
       return true;
     case 'j':
-    case 'J':
     case 'ArrowDown':
-      if (at < messages.length - 1) focusedMessage.set(messages[at + 1]!.id);
-      // Past the newest is the message box, if that is where the user came from. Otherwise focus stays.
-      else if (hasBox() && transcriptCameFrom() === 'box') focusBox();
+      if (at < messages.length - 1) focusMessage(messages[at + 1]!.id, 'message');
       return true;
     case 'Escape':
-      // Back to wherever the transcript was entered from.
-      if (transcriptCameFrom() === 'row' || !focusBox()) focusRow();
+      backToRow();
       return true;
     case 'Enter':
       if (message.delivery === 'failed') retry(message);
@@ -182,6 +207,7 @@ function confirmRemove(message: Message, chat: Chat, neighbour: string | null): 
 function onJumpKey(e: KeyboardEvent): void {
   const key = e.key.toLowerCase();
   if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || (key !== 'o' && key !== 'i') || isComposing(e)) return;
+  burst = null;
   e.preventDefault();
   e.stopPropagation();
   jump(key === 'o' ? -1 : 1);

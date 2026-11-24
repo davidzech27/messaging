@@ -15,6 +15,7 @@ import {
   pinned,
   prompt,
   replyTo,
+  revealBy,
   rowIds,
   search,
   focusedChatId,
@@ -66,7 +67,7 @@ export function startFollowing(): void {
     noteVisit();
     visit ??= ROW;
     const at: Restore = did.messageId !== null ? { place: 'transcript', message: did.messageId, caret: null, reply: null } : whereFocusIs();
-    jumps.push({ chatId: did.chatId, action: true, ...at });
+    jumps.push({ chatId: did.chatId, fixed: true, ...at });
   });
 }
 
@@ -80,27 +81,31 @@ export function focusChat(chatId: string): void {
 }
 
 // ───────────────────────────── Jumps (Ctrl+O / Ctrl+I) ─────────────────────────────
-// Two kinds of jump point:
+// A jump point is somewhere the user acted, or somewhere they leapt from.
 //  - Every action (send, react, edit, delete, retry, unsend, open in Beeper) is one,
-//    at the spot it happened. Several in one chat are several stops.
-//  - Leaving a chat is one, at the place focus last rested in it, but only if the
-//    user did something there: put focus in its message box or on a message, or
-//    acted. A chat has at most one such resting place; merely moving focus from
-//    message to message adds nothing, and walking past chats leaves no trail.
-// Going back lands on the very message, or in the message box with its caret.
-// (Threads inside a chat, when they exist, should get entries of the same kind.)
+//    at the spot it happened.
+//  - A burst of J/K is one leap: the message it started from is one.
+//  Those are fixed: each is a stop of its own, however many a chat has.
+//  - Stepping back out to the chat row (Esc), and leaving a chat, record the place
+//    focus was resting, if the user did anything in the chat. These are not fixed:
+//    a chat keeps one resting place inside it, and one for its row.
+// Moving focus from message to message with j/k is never a jump, and walking past
+// chats leaves no trail. Going back lands on the very message, or in the message
+// box with its caret. (Threads inside a chat, when they exist, should get entries
+// of the same kind.)
 
 interface Location extends Restore {
   chatId: string;
-  /** Something was done here, as opposed to focus merely resting here. */
-  action: boolean;
+  /** A stop of its own (an action, or where a J/K leap began), as opposed to where focus merely rested. */
+  fixed: boolean;
 }
 const jumps = jumpList<Location>((incoming, existing) => {
   if (incoming.chatId !== existing.chatId) return null;
   if (incoming.place === existing.place && incoming.message === existing.message) {
-    return { ...incoming, action: incoming.action || existing.action };
+    return { ...incoming, fixed: incoming.fixed || existing.fixed };
   }
-  return !incoming.action && !existing.action ? incoming : null;
+  const bothResting = !incoming.fixed && !existing.fixed;
+  return bothResting && (incoming.place === 'row') === (existing.place === 'row') ? incoming : null;
 });
 /** Where focus last was inside the focused chat, off its row. Null: nothing done here yet. */
 let visit: Restore | null = null;
@@ -121,15 +126,29 @@ export function noteBox(el: HTMLTextAreaElement, chatId: string): void {
 
 function leave(chatId: string): void {
   noteVisit();
-  if (visit) jumps.push({ chatId, action: false, ...visit });
+  if (visit) jumps.push({ chatId, fixed: false, ...visit });
   visit = null;
 }
 
+/** Where the user is right now. On the chat row, that is the row: a place of its own. */
 function here(): Location | null {
   const chatId = focusedChatId();
-  if (chatId === null) return null;
+  return chatId === null ? null : { chatId, fixed: false, ...whereFocusIs() };
+}
+
+/** Esc out of the message box or the transcript: the place left is remembered, so Ctrl+O returns to it. */
+export function backToRow(): void {
+  const chatId = focusedChatId();
   noteVisit();
-  return { chatId, action: false, ...(visit ?? whereFocusIs()) };
+  if (chatId !== null && visit) jumps.push({ chatId, fixed: false, ...visit });
+  focusRow();
+}
+
+/** A burst of J/K is starting from a focused message: that message is a jump point. */
+export function leapFrom(): void {
+  const chatId = focusedChatId();
+  const from = whereFocusIs();
+  if (chatId !== null && from.place === 'transcript') jumps.push({ chatId, fixed: true, ...from });
 }
 
 const ROW: Restore = { place: 'row', message: null, caret: null, reply: null };
@@ -152,7 +171,7 @@ function go(target: Location): void {
   } else box.el?.blur();
   jumping = false;
   replyTo.set(to.reply);
-  cameFrom = 'row';
+  revealBy.current = 'series';
   focusedMessage.set(to.place === 'transcript' ? to.message : null);
   visit = to.place === 'row' ? null : { place: to.place, message: to.message, caret: to.caret, reply: to.reply };
 }
@@ -207,25 +226,10 @@ export function focusBox(): boolean {
   return box.el !== null;
 }
 
-/** Whether this chat can be written to. */
-export function hasBox(): boolean {
-  return box.el !== null;
-}
-
-/** Which place the transcript was entered from, so Esc can go back there. */
-let cameFrom: 'row' | 'box' = 'box';
-export function transcriptCameFrom(): 'row' | 'box' {
-  return cameFrom;
-}
-
-/** Into the transcript, newest message focused. */
-export function focusTranscript(from: 'row' | 'box'): void {
-  cameFrom = from;
-  const chatId = shownChatId();
-  const messages = shownMessages((chatId !== null && threads.get().get(chatId)?.messages) || []);
-  const newest = messages[messages.length - 1];
-  if (!newest) return;
-  focusedMessage.set(newest.id);
+/** Into the transcript, on this message. `by` says how it is brought into view. */
+export function focusMessage(id: string, by: 'message' | 'series'): void {
+  revealBy.current = by;
+  focusedMessage.set(id);
   box.el?.blur();
 }
 

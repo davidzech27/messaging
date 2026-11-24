@@ -36,11 +36,13 @@ It starts in **dry-run**: everything looks sent but nothing leaves your machine
 - Nothing is marked read, and no read receipt is sent, unless you send a message in that chat.
 - Sends leave immediately. `Cmd+Z` in an empty message box within 15 s unsends
   your last message (the network's own delete-for-everyone) and gives you the text back.
-- `K` from the chat row, or `ArrowUp` from the first line of the message box, steps into the transcript: `r` reply,
-  `+` react, `e` edit, `Backspace` twice to delete, `Enter` to open an attachment or retry a failed send.
+- From the chat row, `K` and `J` step into the messages and move by series (consecutive messages
+  from one sender): `K` to the top of a series then the one above, `J` to the bottom then the one
+  below. `Esc` `J` is the newest message. `j`/`k` move one message. On a message: `r` reply, `+` react,
+  `e` edit, `Backspace` twice to delete, `Enter` to open an attachment or retry a failed send.
 - `Ctrl+O` / `Ctrl+I` jump back and forward through where you worked: every send, reaction,
-  edit and the like is a stop (the exact message, or the message box with its caret), and so is
-  the place you left a chat from. Messages and chats you only passed over are not stops.
+  edit and the like; the message a run of `J`/`K` started from; and the place you stepped out of
+  with `Esc` or left a chat from. Single `j`/`k` steps and chats you only passed are not stops.
 - `/` or `Cmd+K` searches chats and messages. `o` opens the chat in Beeper. `?` lists the keys.
 
 There is deliberately no done, snooze, read/unread key or views. The backend

@@ -4,17 +4,18 @@ import { jumpList } from '../src/jumps.ts';
 interface Place {
   chat: string;
   spot: string;
-  /** Something was done here (a send, a reaction), as opposed to merely resting here. */
-  action: boolean;
+  /** A stop of its own (an action, or where a J/K leap began), as opposed to merely resting here. */
+  fixed: boolean;
 }
-const rest = (chat: string, spot = 'row'): Place => ({ chat, spot, action: false });
-const did = (chat: string, spot: string): Place => ({ chat, spot, action: true });
+const rest = (chat: string, spot = 'row'): Place => ({ chat, spot, fixed: false });
+const did = (chat: string, spot: string): Place => ({ chat, spot, fixed: true });
 
-/** The app's rule: one entry per exact spot, and one resting place per chat. */
+/** The app's rule: one entry per exact spot; per chat, one resting place inside it and one for its row. */
 function absorb(incoming: Place, existing: Place): Place | null {
   if (incoming.chat !== existing.chat) return null;
-  if (incoming.spot === existing.spot) return { ...incoming, action: incoming.action || existing.action };
-  return !incoming.action && !existing.action ? incoming : null;
+  if (incoming.spot === existing.spot) return { ...incoming, fixed: incoming.fixed || existing.fixed };
+  const bothResting = !incoming.fixed && !existing.fixed;
+  return bothResting && (incoming.spot === 'row') === (existing.spot === 'row') ? incoming : null;
 }
 const list = () => jumpList<Place>(absorb);
 
@@ -104,6 +105,25 @@ describe('jumpList', () => {
     j.push(rest('b', 'left again'));
     expect(j.forward(rest('d'))).toBeNull();
     expect(j.back(rest('d'))).toEqual(rest('b', 'left again'));
+  });
+  test('Esc to the chat row, then back: the row is its own place, so the message is one step away', () => {
+    const j = list();
+    j.push(rest('a', 'message 4'));
+    expect(j.back(rest('a', 'row'))).toEqual(rest('a', 'message 4'));
+    expect(j.forward(rest('a', 'message 4'))).toEqual(rest('a', 'row'));
+  });
+  test('a J/K leap: back to where it began, forward to where it ended', () => {
+    const j = list();
+    j.push(did('a', 'message 9'));
+    expect(j.back(rest('a', 'message 2'))).toEqual(did('a', 'message 9'));
+    expect(j.forward(rest('a', 'message 9'))).toEqual(rest('a', 'message 2'));
+  });
+  test('several leaps in one chat are several stops', () => {
+    const j = list();
+    j.push(did('a', 'message 9'));
+    j.push(did('a', 'message 5'));
+    expect(j.back(rest('a', 'message 1'))).toEqual(did('a', 'message 5'));
+    expect(j.back(rest('a', 'message 5'))).toEqual(did('a', 'message 9'));
   });
   test('with nowhere to stand, back still works and nothing is remembered', () => {
     const j = list();

@@ -117,6 +117,21 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('thread is anchored to the bottom', pinned);
   await shot('list');
 
+  // ── The list keeps three rows of context around the focused chat ──
+  for (let i = 0; i < 14; i++) await press('j');
+  await expect('going down, three rows stay visible below the focused chat', () =>
+    page.evaluate(() => {
+      const list = document.querySelector('.list')!;
+      let last: Element = document.querySelector('.row.focused')!;
+      for (let i = 0; i < 3; i++) last = last.nextElementSibling ?? last;
+      return last.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1;
+    }),
+  );
+  for (let i = 0; i < 14; i++) await press('k');
+  await expect('and back at the top, the first chat is focused with the list scrolled to its start', async () =>
+    (await row()).startsWith('Mara Lindqvist') && (await page.evaluate(() => document.querySelector('.list')!.scrollTop === 0)),
+  );
+
   // ── Moving the focus: the thread follows, and nothing is marked read ──
   await press('j', 'ArrowDown', 'ArrowUp', 'k', 'j');
   await expect('j/k/arrows move the focus and the thread follows', async () =>
@@ -192,8 +207,8 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('ControlOrMeta+a', 'Backspace');
 
   // ── Into the transcript: react, reply, edit, delete ──
-  await press('ArrowUp');
-  await expect('ArrowUp in the empty box focuses the newest message', async () =>
+  await press('Escape', 'J');
+  await expect('Esc then J focuses the newest message', async () =>
     (await focused()) === 'BODY' && (await text('.msg.focused')) === (await lastMessage()),
   );
   await press('k', 'ArrowUp', 'j');
@@ -212,7 +227,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('Enter');
   await expect('reply carries its quote', async () => (await lastMessage()).startsWith('> not me'));
 
-  await press('ArrowUp', 'e');
+  await press('Escape', 'J', 'e');
   await expect('e moves your message into the box for editing', async () =>
     (await box()) === 'not me either' && (await text('.box')).startsWith('edit') && (await focused()) === 'TEXTAREA',
   );
@@ -221,30 +236,27 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('Enter');
   await expect('Enter saves the edit', async () => (await lastMessage()).includes('not me either!') && (await box()) === '');
 
-  await press('ArrowUp', 'Backspace');
+  await press('Escape', 'J', 'Backspace');
   await expect('first Backspace asks', async () => (await status()) === 'backspace again to delete');
   await press('Backspace');
   await expect('second Backspace deletes, leaving no trace', async () => (await count('.msg.focused')) === 0 && !(await transcriptHas('not me either')));
-  await press('ArrowDown');
-  await expect('ArrowDown past the newest returns to the message box', async () =>
-    (await focused()) === 'TEXTAREA' && (await count('.msg.focused')) === 0,
+  await press('j');
+  await expect('with its message gone, focus falls back to the chat row', async () =>
+    (await focused()) === 'BODY' && (await count('.msg.focused')) === 0,
   );
 
-  // A multi-line draft does not trap the caret: ArrowUp from its first line still reaches the transcript.
+  // In the message box the arrow keys belong to the caret, whatever is in it.
+  await press('Enter');
   await type('one');
   await press('Shift+Enter');
   await type('two');
-  await press('ArrowUp');
-  await expect('ArrowUp on the second line only moves the caret', async () => (await focused()) === 'TEXTAREA' && (await count('.msg.focused')) === 0);
-  await press('ArrowUp');
-  await expect('ArrowUp on the first line of a multi-line box focuses the newest message and keeps the draft', async () =>
-    (await count('.msg.focused')) === 1 && (await box()) === 'one\ntwo',
+  await press('ArrowUp', 'ArrowUp', 'ArrowUp');
+  await expect('ArrowUp in the message box only moves the caret', async () =>
+    (await focused()) === 'TEXTAREA' && (await count('.msg.focused')) === 0 && (await box()) === 'one\ntwo',
   );
-  await press('ArrowDown');
-  await expect('ArrowDown comes back to the box with the draft intact', async () => (await focused()) === 'TEXTAREA' && (await box()) === 'one\ntwo');
   await press('ControlOrMeta+a', 'Backspace');
 
-  // A chat that cannot be written to has no message box: ArrowDown on its newest message stays put.
+  // A chat that cannot be written to has no message box: Enter goes straight to its newest message.
   await press('ControlOrMeta+k');
   await type('parcel');
   await expect('search finds Parcel updates', async () => (await text('.row')).startsWith('Parcel updates'));
@@ -263,7 +275,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await jump('flat', 'Flat 4B');
 
   // ── A refused write rolls back and says why ──
-  await press('ArrowUp');
+  await press('Escape', 'J');
   await expect('a message from someone else is focused', async () => (await text('.msg.focused')).startsWith('So I finally read'));
   const untouched = await text('.msg.focused');
   await page.evaluate(() => window.__mock.failNext(500, "Couldn't react: WhatsApp disconnected"));
@@ -280,9 +292,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await page.waitForTimeout(4000);
   await expect('the message leaves after about five seconds', async () => (await status()) === 'dry');
   await press('Escape');
-  await expect('Esc from the transcript goes to the message box', async () => (await focused()) === 'TEXTAREA');
-  await press('Escape');
-  await expect('and from there to the chat row', async () => (await focused()) === 'BODY' && (await count('.msg.focused')) === 0);
+  await expect('Esc from the transcript goes to the chat row', async () => (await focused()) === 'BODY' && (await count('.msg.focused')) === 0);
 
   // ── A failed message: retry ──
   await jump('tobias', 'Tobias Renner');
@@ -290,7 +300,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
     (await text('.msg .error')) === 'failed' &&
     (await page.evaluate(() => getComputedStyle(document.querySelector('.msg .error')!).color !== getComputedStyle(document.body).color)),
   );
-  await press('ArrowUp');
+  await press('Escape', 'J');
   await shot('failed');
   await press('Enter');
   await expect('Enter retries a failed message', async () => (await count('.msg .error')) === 0);
@@ -370,7 +380,34 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('at the bottom, a new message is followed', async () =>
     (await thread()).includes('arrived while at the bottom') && (await pinned()),
   );
-  await press('ArrowUp');
+  await press('Escape', 'J');
+  for (let i = 0; i < 20; i++) await press('k');
+  /** The focused message sits in the middle half of the pane, unless the thread cannot scroll any further that way. */
+  const withinMargins = (): Promise<boolean> =>
+    page.evaluate(() => {
+      const region = document.querySelector('.transcript')!;
+      const r = document.querySelector('.msg.focused')!.getBoundingClientRect();
+      const frame = region.getBoundingClientRect();
+      const margin = frame.height * 0.25;
+      const atTop = region.scrollTop <= 1;
+      const atEnd = region.scrollTop + region.clientHeight >= region.scrollHeight - 1;
+      return (atTop || r.top >= frame.top + margin - 1) && (atEnd || r.bottom <= frame.bottom - margin + 1);
+    });
+  await expect('k keeps the focused message a quarter of the pane from the top edge', withinMargins);
+  for (let i = 0; i < 6; i++) await press('j');
+  await expect('j keeps it a quarter of the pane from the bottom edge', withinMargins);
+  await press('K', 'K', 'K');
+  await expect('K centres the series it lands on', () =>
+    page.evaluate(() => {
+      const region = document.querySelector('.transcript')!;
+      const frame = region.getBoundingClientRect();
+      const series = document.querySelector('.msg.focused')!.closest('section')!.getBoundingClientRect();
+      const off = Math.abs(series.top + series.height / 2 - (frame.top + frame.height / 2));
+      const bound = region.scrollTop <= 1 || region.scrollTop + region.clientHeight >= region.scrollHeight - 1;
+      return bound || series.height > frame.height * 0.5 || off <= 2;
+    }),
+  );
+  await expect('and the focused message still keeps its margins', withinMargins);
   for (let i = 0; i < 60; i++) await press('k');
   await expect('reaching the top loads older messages', async () => (await count('.msg')) > 60);
   await expect('the focused message stays in view', () =>
@@ -388,7 +425,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   );
   await expect('an inbound message makes the chat unread, and reading it does not undo that', focusedIsUnread);
   await shot('history');
-  await press('Escape', 'Escape');
+  await press('Escape');
 
   // ── Commands, and the status line in live mode ──
   await press('/');
@@ -481,7 +518,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('Escape', 'K', 'K');
   const jumpedFrom = await text('.msg.focused');
   await press('Escape');
-  await expect('Esc from a transcript entered from the chat row goes back to the row', async () =>
+  await expect('Esc from the transcript goes back to the chat row', async () =>
     (await focused()) === 'BODY' && (await count('.msg.focused')) === 0,
   );
   await press('j', 'j');
@@ -525,10 +562,10 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   // Within one chat every action is its own stop; messages merely passed over are not.
   const focusedText = (): Promise<string> => page.evaluate(() => document.querySelector('.msg.focused .text')?.textContent ?? '');
   await press('K', 'K', 'K', '+', 'Enter');
-  await expect('reacted two up from the newest', async () => (await status()) === 'dry' && (await focusedText()) !== '');
+  await expect('reacted two series up from the newest', async () => (await status()) === 'dry' && (await focusedText()) !== '');
   const stopOne = await focusedText();
   await press('K', 'K', 'K', '+', 'Enter');
-  await expect('passed two messages, reacted to the third', async () => (await status()) === 'dry' && (await focusedText()) !== stopOne);
+  await expect('passed two more series, reacted in the third', async () => (await status()) === 'dry' && (await focusedText()) !== stopOne);
   const stopTwo = await focusedText();
   await press('Escape', 'Enter');
   await type('third stop');
@@ -545,6 +582,38 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
     (await row()).startsWith('Flat 4B') && (await focused()) === 'TEXTAREA' && (await count('.msg.focused')) === 0,
   );
   await press('Escape');
+
+  // ── J and K move by series: K to the top of a series, J to its bottom ──
+  await jump('mara', 'Mara Lindqvist');
+  await press('Escape', 'K');
+  await expect('K from the chat row: the top of the newest series', async () => (await focusedText()) === 'bring the good coffee');
+  await press('J');
+  await expect('J: the bottom of that series', async () => (await focusedText()).includes('charger you borrowed'));
+  await shot('series');
+  await press('K', 'K');
+  await expect('K: the top of this series, then the top of the one above', async () => (await focusedText()) === 'perfect');
+  await press('J');
+  await expect('J from the bottom of a series: the bottom of the one below', async () => (await focusedText()).includes('charger you borrowed'));
+  await press('Escape', 'J');
+  await expect('J from the chat row: the newest message', async () => (await text('.msg.focused')) === (await lastMessage()));
+
+  // A burst of J/K is one leap: Ctrl+O returns to the message it began from, however many presses it was.
+  await press('k');
+  await expect('k steps one message up', async () => (await focusedText()) === 'bring the good coffee');
+  await press('K', 'K');
+  await expect('two K: two series up', async () => (await focusedText()).startsWith('yes!'));
+  await press('Control+o');
+  await expect('Ctrl+O after a burst of K returns to the message it began from', async () => (await focusedText()) === 'bring the good coffee');
+  await press('Control+i');
+  await expect('and Ctrl+I to where the burst ended', async () => (await focusedText()).startsWith('yes!'));
+  await press('Escape');
+  await expect('Esc: back on the chat row', async () => (await focused()) === 'BODY' && (await count('.msg.focused')) === 0);
+  await press('Control+o');
+  await expect('stepping out is a jump too: Ctrl+O returns to the message just left', async () => (await focusedText()).startsWith('yes!'));
+  await press('Control+i');
+  await expect('and Ctrl+I goes back out to the chat row', async () =>
+    (await row()).startsWith('Mara Lindqvist') && (await focused()) === 'BODY' && (await count('.msg.focused')) === 0,
+  );
 
   // ── An empty inbox is empty, and search still reaches the rest ──
   await page.goto(url.replace('?mock', '?mock=empty'));

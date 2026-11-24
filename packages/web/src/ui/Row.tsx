@@ -1,5 +1,5 @@
 import { createEffect, createMemo, Show } from 'solid-js';
-import { reveal } from './dom.ts';
+import { revealRow } from './dom.ts';
 
 interface Props {
   name: string;
@@ -19,7 +19,7 @@ export function Row(props: Props) {
   let el!: HTMLDivElement;
   const focused = createMemo(() => props.focused);
   createEffect(focused, (isFocused) => {
-    if (isFocused) reveal(el);
+    if (isFocused) revealRow(el);
   });
   return (
     <div ref={el} class={['row', { focused: focused(), hit: props.snippet !== undefined }]} onClick={() => props.onFocusChat()}>
