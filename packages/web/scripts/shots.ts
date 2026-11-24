@@ -488,6 +488,14 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await jump('luca', 'Luca Moretti');
   await press('Escape');
   await expect('focus is on the chat row', async () => (await focused()) === 'BODY');
+  await press('K');
+  await expect('K from the chat row focuses the newest message', async () => (await text('.msg.focused')) === (await lastMessage()));
+  await press('K');
+  await expect('K again moves up', async () => (await count('.msg.focused')) === 1 && (await text('.msg.focused')) !== (await lastMessage()));
+  await press('J');
+  await expect('J moves back down', async () => (await text('.msg.focused')) === (await lastMessage()));
+  await press('Escape', 'Escape');
+  await expect('two Esc return to the chat row', async () => (await focused()) === 'BODY' && (await count('.msg.focused')) === 0);
   const readsBefore = await reads();
   await hover('Hanna Sato');
   await expect('resting the pointer on a chat shows it, caret in its message box, without focusing it', async () =>

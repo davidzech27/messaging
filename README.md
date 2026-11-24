@@ -38,7 +38,7 @@ It starts in **dry-run**: everything looks sent but nothing leaves your machine
 - Nothing is marked read, and no read receipt is sent, unless you send a message in that chat.
 - Sends leave immediately. `Cmd+Z` in an empty message box within 15 s unsends
   your last message (the network's own delete-for-everyone) and gives you the text back.
-- `ArrowUp` from the first line of the message box steps into the transcript: `r` reply,
+- `K` from the chat row, or `ArrowUp` from the first line of the message box, steps into the transcript: `r` reply,
   `+` react, `e` edit, `Backspace` twice to delete, `Enter` to open an attachment or retry a failed send.
 - `/` or `Cmd+K` searches chats and messages. `o` opens the chat in Beeper. `?` lists the keys.
 

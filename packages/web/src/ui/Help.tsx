@@ -5,6 +5,7 @@ const KEYS: ReadonlyArray<readonly [place: string, keys: ReadonlyArray<readonly 
     'chat row',
     [
       ['j k ↓ ↑', 'move focus'],
+      ['J K', 'into the messages'],
       ['enter', 'message box'],
       ['/ ⌘K', 'search. >live >dry >reset'],
       ['o', 'open in Beeper'],
@@ -25,7 +26,7 @@ const KEYS: ReadonlyArray<readonly [place: string, keys: ReadonlyArray<readonly 
   [
     'transcript',
     [
-      ['↑ ↓ k j', 'move'],
+      ['↑ ↓ k j K J', 'move'],
       ['r', 'reply'],
       ['+', 'react'],
       ['e', 'edit'],

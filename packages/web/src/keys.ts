@@ -68,6 +68,11 @@ function rowKey(key: string, chat: Chat | undefined): boolean {
     case 'ArrowUp':
       moveFocus(-1);
       return true;
+    case 'J':
+    case 'K':
+      // Straight from the chat row into its messages, newest first.
+      focusTranscript();
+      return true;
     case 'Enter':
       // A chat that cannot be written to has no message box; its transcript is the next place.
       if (!focusBox()) focusTranscript();
@@ -98,12 +103,14 @@ function transcriptKey(key: string, chat: Chat): boolean {
 
   switch (key) {
     case 'k':
+    case 'K':
     case 'ArrowUp':
       if (at > 0) focusedMessage.set(messages[at - 1]!.id);
       // Fetch ahead of the focus; at the very top, ask again even if the last try came back empty.
       if (at < 6) loadThread(chat.id, true, at > 0);
       return true;
     case 'j':
+    case 'J':
     case 'ArrowDown':
       if (at < messages.length - 1) focusedMessage.set(messages[at + 1]!.id);
       // Past the newest is the message box. A chat without one keeps its focus.

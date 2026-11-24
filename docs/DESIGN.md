@@ -109,6 +109,7 @@ Focus is always in exactly one of three places.
 | Key | Action |
 |---|---|
 | `j` / `k`, `ArrowDown` / `ArrowUp` | move focus; the thread follows |
+| `J` / `K` (capitals) | step into the chat's messages, newest first, without going through the message box |
 | `Enter` | focus the message box |
 | `/`, `Cmd+K` | search |
 | `o` | open the focused chat in Beeper Desktop |
@@ -128,7 +129,7 @@ Focus is always in exactly one of three places.
 
 | Key | Action |
 |---|---|
-| `ArrowUp` / `ArrowDown`, `k` / `j` | move; reaching the top loads older messages; `ArrowDown` past the newest returns to the message box (in a chat with no message box, it stays on the newest) |
+| `ArrowUp` / `ArrowDown`, `k` / `j`, `K` / `J` | move; reaching the top loads older messages; `ArrowDown` past the newest returns to the message box (in a chat with no message box, it stays on the newest) |
 | `r` | reply to the focused message (focus the message box, quoted line above it) |
 | `+` | react (status line prompts for one emoji; Enter on empty input = 👍) |
 | `e` | edit your own message in the message box (Enter saves, Esc cancels) |
