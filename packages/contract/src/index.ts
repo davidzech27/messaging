@@ -184,8 +184,8 @@ export function localMessageId(clientId: string): string {
 export interface Settings {
   /**
    * Delay between pressing send and handing the message to Beeper, during which
-   * DELETE on the message cancels it (undo send). 0 = send immediately.
-   * Default 5000. Range 0–60000.
+   * DELETE on the message cancels it. 0 = send immediately.
+   * Default 0 (no added latency). Range 0–60000.
    */
   undoSendMs: number;
 }

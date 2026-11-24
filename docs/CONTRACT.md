@@ -1,8 +1,8 @@
 # bxs contract v1 (normative)
 
 > Amended 2026-11-24 before first release: snooze removed (no `snoozedUntil`, no
-> `snoozed` view), undo-send on by default (`undoSendMs` 5000), and reading made
-> explicitly receipt-free. See sections 4 and 5.
+> `snoozed` view); reading made explicitly receipt-free; `undoSendMs` default is 0
+> (the owner wants zero added send latency; undo is a network delete). See sections 4 and 5.
 
 Types and URLs live in `packages/contract/src/index.ts`. This document says what
 they mean. If the two disagree, stop and flag it; do not guess.
@@ -118,8 +118,8 @@ attach to the local row, not appear as a second message.
 
 **Send.** `POST messages` with a fresh `clientId`.
 - `201` + Message (`delivery: 'queued'`, `sendAt` = requested time or now +
-  `settings.undoSendMs`, default 5000). Until `sendAt` the message has not left
-  the machine and `DELETE` cancels it: that is undo send. Same `clientId` again: `200` + the existing Message,
+  `settings.undoSendMs`, default 0, so by default a send leaves at once). Until
+  `sendAt` the message has not left the machine and `DELETE` cancels it. Same `clientId` again: `200` + the existing Message,
   nothing new is sent.
 - `422 unsupported` if `chat.can.send` is false; `400` if text is empty after
   trim or longer than 20000 chars, or clientId is malformed.
