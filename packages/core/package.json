@@ -1,0 +1,7 @@
+{
+  "name": "@bxs/core",
+  "private": true,
+  "type": "module",
+  "scripts": { "typecheck": "tsc -p tsconfig.json", "test": "bun test" },
+  "dependencies": { "@bxs/contract": "workspace:*", "@beeper/desktop-api": "^6.0.0" }
+}

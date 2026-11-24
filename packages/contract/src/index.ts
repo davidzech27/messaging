@@ -1,0 +1,381 @@
+/**
+ * bxs contract v1: the ONLY interface between the web UI and the local core.
+ *
+ * The UI never talks to Beeper. The core never renders. Everything either side
+ * needs from the other is in this file. Semantics that types cannot express are
+ * in docs/CONTRACT.md, which is normative and must be read with this file.
+ *
+ * Conventions
+ * - Transport: JSON over HTTP on http://127.0.0.1:<port>, plus one SSE stream.
+ * - All times are unix epoch MILLISECONDS (type Ms). No ISO strings anywhere.
+ * - All ids are opaque strings. Never parse them (one exception: localMessageId).
+ * - Every field is always present. "No value" is null, never undefined/missing.
+ * - Every text field is UNTRUSTED PLAIN TEXT. Render with textContent only.
+ */
+
+export const CONTRACT_VERSION = 1;
+export const DEFAULT_PORT = 4747;
+
+/** Unix epoch milliseconds. */
+export type Ms = number;
+
+// ───────────────────────────── Mode ─────────────────────────────
+
+/**
+ * dry  — every write is applied to the local store only. Nothing reaches Beeper.
+ *        The UI behaves identically; messages end up delivery:'sent', localOnly:true.
+ * live — writes go through the outbox to Beeper Desktop.
+ * Default on first run, and whenever the stored mode cannot be read, is 'dry'.
+ */
+export type Mode = 'dry' | 'live';
+
+// ───────────────────────────── Chat ─────────────────────────────
+
+/** Exactly one view per chat at any moment. Derived by core, never by the UI. */
+export type View = 'inbox' | 'snoozed' | 'archive' | 'low';
+
+export interface ChatPreview {
+  /** Single-line plain text; '' for media-only (then `media` says what). */
+  text: string;
+  /** null for text; otherwise what kind of attachment the last message had. */
+  media: AttachmentKind | null;
+  senderName: string;
+  isMe: boolean;
+  ts: Ms;
+}
+
+/** What the current chat/network allows. Core flattens Beeper's capability levels. */
+export interface ChatCan {
+  send: boolean;
+  reply: boolean;
+  react: boolean;
+  edit: boolean;
+  delete: boolean;
+}
+
+export interface Participant {
+  id: string;
+  name: string;
+  isMe: boolean;
+}
+
+export interface Chat {
+  id: string;
+  /** Global sequence number at which this object last changed. See "rev rule". */
+  rev: number;
+  title: string;
+  kind: 'dm' | 'group';
+  /** Display name of the network, e.g. 'WhatsApp'. For merged chats: joined with ' + '. */
+  network: string;
+  view: View;
+  /** Sort key for lists: most recent first. */
+  lastActivity: Ms;
+  preview: ChatPreview | null;
+  unreadCount: number;
+  /** True if unreadCount > 0 OR the chat was explicitly marked unread. Use this for styling. */
+  unread: boolean;
+  archived: boolean;
+  /** Non-null and in the future while snoozed. Core flips the chat back to inbox when it passes. */
+  snoozedUntil: Ms | null;
+  pinned: boolean;
+  muted: boolean;
+  lowPriority: boolean;
+  /** Composer draft, stored by core only (never sent to Beeper). */
+  draft: string | null;
+  can: ChatCan;
+  participantCount: number;
+  /**
+   * Populated only by GET /api/chats/:id. In list responses and events it is null.
+   * The UI must not overwrite a non-null list it holds with null from an event.
+   */
+  participants: Participant[] | null;
+  /** True while this chat carries state that exists only locally (dry-run changes). */
+  localOnly: boolean;
+}
+
+// ───────────────────────────── Message ─────────────────────────────
+
+export type AttachmentKind = 'image' | 'video' | 'audio' | 'file';
+
+export interface Attachment {
+  kind: AttachmentKind;
+  name: string | null;
+  mime: string | null;
+  bytes: number | null;
+  width: number | null;
+  height: number | null;
+  /** Same-origin GET url served by core (it proxies Beeper). null if not fetchable. */
+  url: string | null;
+}
+
+export interface Reaction {
+  /** An emoji, or a network shortcode. Display as text. */
+  key: string;
+  count: number;
+  /** True if the user reacted with this key. */
+  mine: boolean;
+}
+
+/**
+ * null     — not sent from this account by anyone we track (i.e. inbound).
+ * queued   — accepted by core, not yet handed to Beeper (includes undo window / send-later).
+ * sending  — handed to Beeper, network has not confirmed.
+ * sent     — confirmed (or, in dry mode, finished locally).
+ * failed   — will not be retried automatically. `error` says why. Retry or delete.
+ */
+export type Delivery = 'queued' | 'sending' | 'sent' | 'failed';
+
+export interface Message {
+  /**
+   * Stable for the life of the message. For messages composed in this app it is
+   * exactly localMessageId(clientId) forever, even after the network assigns its
+   * own id. The UI can therefore insert an optimistic row under the final id.
+   */
+  id: string;
+  chatId: string;
+  rev: number;
+  /**
+   * Lexicographic order within a chat == display order (ascending = oldest first).
+   * May change ONCE for an app-sent message, when the network timestamp arrives.
+   * Always re-sort on upsert.
+   */
+  sortKey: string;
+  ts: Ms;
+  sender: { id: string; name: string; isMe: boolean };
+  /** '' when there is no text. */
+  text: string;
+  /** 'notice' = system/state line ("X joined"); render muted. */
+  kind: 'text' | 'media' | 'notice';
+  attachments: Attachment[];
+  /** id of the message this replies to (may not be loaded), else null. */
+  replyToId: string | null;
+  /** Short plain-text quote of the replied-to message when core has it, else null. */
+  replyToText: string | null;
+  reactions: Reaction[];
+  edited: boolean;
+  /** Tombstone. Text is '' and attachments are []. Keep its place in the thread or hide it. */
+  deleted: boolean;
+  delivery: Delivery | null;
+  /** Human-readable, only when delivery === 'failed'. */
+  error: string | null;
+  /** Only while delivery === 'queued': when core will hand it to Beeper. */
+  sendAt: Ms | null;
+  /** For own messages: true once someone else has read it, when the network reports it. */
+  seen: boolean;
+  /** True if this message, or a change to it, exists only locally (dry-run). */
+  localOnly: boolean;
+  /**
+   * Network label, only set when the chat is a merged chat and so the thread mixes
+   * networks; otherwise null.
+   */
+  network: string | null;
+}
+
+/** The id core assigns to a message composed in this app. */
+export function localMessageId(clientId: string): string {
+  return `local:${clientId}`;
+}
+
+// ───────────────────────────── Status ─────────────────────────────
+
+export interface Settings {
+  /**
+   * Delay between pressing send and handing the message to Beeper, during which
+   * DELETE on the message cancels it. 0 = send immediately. Default 0.
+   */
+  undoSendMs: number;
+}
+
+export interface Status {
+  contract: number;
+  mode: Mode;
+  /** True when the environment forces dry mode; PUT /api/mode will 409. */
+  modeLocked: boolean;
+  beeper: {
+    /** 'down' = REST unreachable or unauthorized. Writes stay queued. */
+    state: 'connected' | 'connecting' | 'down';
+    /** True while the live event stream from Beeper is up. False = polling only. */
+    live: boolean;
+    version: string | null;
+    error: string | null;
+  };
+  sync: {
+    /** 'initial' until the first full chat sync finishes. */
+    state: 'initial' | 'idle' | 'reconciling';
+    lastReconcileAt: Ms | null;
+  };
+  /** Writes waiting to reach Beeper, and writes that gave up. */
+  pending: { queued: number; failed: number };
+  /** Local-only artifacts currently in the store. */
+  dryRun: { messages: number; changes: number };
+  settings: Settings;
+  /** Highest sequence number emitted so far. */
+  seq: number;
+  /** Changes whenever core restarts. */
+  epoch: string;
+}
+
+// ───────────────────────────── Requests / responses ─────────────────────────────
+
+export interface ChatsPage {
+  /** lastActivity descending. */
+  items: Chat[];
+  /** Pass back as ?cursor= to continue. null = end. */
+  nextCursor: string | null;
+  seq: number;
+}
+
+export interface MessagesPage {
+  /** sortKey ASCENDING (oldest first), contiguous, ending just before `before`. */
+  items: Message[];
+  /** False only when there is no older history anywhere (local or Beeper). */
+  hasMore: boolean;
+  seq: number;
+}
+
+/** PATCH /api/chats/:id — any subset. Omitted keys are untouched. */
+export interface ChatPatch {
+  /** true = done. */
+  archived?: boolean;
+  /** false = mark read through the latest message. true = mark unread. */
+  unread?: boolean;
+  /** Future time = snooze. null = unsnooze (back to inbox). */
+  snoozedUntil?: Ms | null;
+  pinned?: boolean;
+  muted?: boolean;
+  lowPriority?: boolean;
+  /** '' and null both clear. */
+  draft?: string | null;
+}
+
+export interface SendMessageRequest {
+  /**
+   * Client-generated, unique forever (use crypto.randomUUID()). Idempotency key:
+   * re-POSTing the same clientId returns the existing message and sends nothing.
+   * Allowed chars: [A-Za-z0-9_-], length 8–64.
+   */
+  clientId: string;
+  /** Non-empty after trim. */
+  text: string;
+  replyToId?: string | null;
+  /** Send later. Omit/null = now (+ settings.undoSendMs). */
+  sendAt?: Ms | null;
+}
+
+export interface EditMessageRequest {
+  text: string;
+}
+
+export interface ModeRequest {
+  mode: Mode;
+}
+
+export type SettingsPatch = Partial<Settings>;
+
+export interface SearchHit {
+  message: Message;
+  chat: { id: string; title: string; network: string };
+}
+
+export interface SearchResponse {
+  /** Chats whose title or participants match. Best first. Max `limit`. */
+  chats: Chat[];
+  /** Messages whose text matches. Newest first. Max `limit`. */
+  messages: SearchHit[];
+}
+
+// ───────────────────────────── Errors ─────────────────────────────
+
+export type ErrorCode =
+  | 'bad_request' // 400  malformed body / params
+  | 'forbidden' // 403  Origin or Host not allowed
+  | 'not_found' // 404
+  | 'conflict' // 409  e.g. cancelling a message that already left
+  | 'mode_locked' // 409  mode forced by environment
+  | 'unsupported' // 422  chat.can.* is false for this action
+  | 'internal'; // 500
+
+export interface ErrorBody {
+  error: { code: ErrorCode; message: string };
+}
+
+// ───────────────────────────── Events (SSE) ─────────────────────────────
+
+export interface Notice {
+  level: 'error' | 'info';
+  /** Short, user-facing. e.g. "Couldn't archive Dana: WhatsApp disconnected". */
+  text: string;
+  chatId: string | null;
+  messageId: string | null;
+}
+
+/**
+ * GET /api/events. Each SSE frame is:  id: <epoch>.<seq>\n data: <ServerEvent JSON>\n\n
+ * No `event:` field is used; switch on `type`. Comment frames (": hb") are heartbeats.
+ */
+export type ServerEvent =
+  /** First frame on every (re)connect. Not sequenced. */
+  | { type: 'hello'; status: Status }
+  | { type: 'chat.upserted'; seq: number; chat: Chat }
+  /** The chat no longer exists as a list entry (deleted, or merged into another). */
+  | { type: 'chat.removed'; seq: number; chatId: string }
+  | { type: 'message.upserted'; seq: number; message: Message }
+  /** Hard removal: a cancelled queued message, or dry-run reset. Not a network delete. */
+  | { type: 'message.removed'; seq: number; chatId: string; messageId: string }
+  | { type: 'status'; seq: number; status: Status }
+  | { type: 'notice'; seq: number; notice: Notice }
+  /** Core cannot replay what you missed. Drop caches, refetch what is on screen. */
+  | { type: 'reset'; seq: number };
+
+// ───────────────────────────── Routes ─────────────────────────────
+
+const e = encodeURIComponent;
+
+/** Build every URL from here so the two sides cannot drift. */
+export const routes = {
+  /** GET → Status */
+  status: () => '/api/status',
+  /** PUT ModeRequest → Status */
+  mode: () => '/api/mode',
+  /** PATCH SettingsPatch → Status */
+  settings: () => '/api/settings',
+  /** POST {} → Status. Discards every local-only message and change. */
+  dryRunReset: () => '/api/dry-run/reset',
+  /** GET (SSE). ?since=<epoch>.<seq> or the Last-Event-ID header. */
+  events: (since?: string | null) => (since ? `/api/events?since=${e(since)}` : '/api/events'),
+
+  /** GET → ChatsPage. limit 1–200, default 50. */
+  chats: (q: { view: View; limit?: number; cursor?: string | null }) => {
+    const p = new URLSearchParams({ view: q.view });
+    if (q.limit) p.set('limit', String(q.limit));
+    if (q.cursor) p.set('cursor', q.cursor);
+    return `/api/chats?${p}`;
+  },
+  /** GET → Chat (participants populated) · PATCH ChatPatch → Chat */
+  chat: (chatId: string) => `/api/chats/${e(chatId)}`,
+  /** POST {} → {ok:true}. Brings Beeper Desktop to the front on this chat. Never gated. */
+  openInBeeper: (chatId: string) => `/api/chats/${e(chatId)}/open-in-beeper`,
+
+  /** GET → MessagesPage (limit 1–200, default 50; before = a sortKey) · POST SendMessageRequest → Message */
+  messages: (chatId: string, q?: { before?: string | null; limit?: number }) => {
+    const p = new URLSearchParams();
+    if (q?.before) p.set('before', q.before);
+    if (q?.limit) p.set('limit', String(q.limit));
+    const s = p.toString();
+    return `/api/chats/${e(chatId)}/messages${s ? `?${s}` : ''}`;
+  },
+  /** PATCH EditMessageRequest → Message · DELETE → Message (tombstone) or 204 (cancelled while queued/failed) */
+  message: (chatId: string, messageId: string) => `/api/chats/${e(chatId)}/messages/${e(messageId)}`,
+  /** POST {} → Message. Only when delivery === 'failed'. */
+  retry: (chatId: string, messageId: string) => `/api/chats/${e(chatId)}/messages/${e(messageId)}/retry`,
+  /** PUT → Message (add, idempotent) · DELETE → Message (remove, idempotent) */
+  reaction: (chatId: string, messageId: string, key: string) =>
+    `/api/chats/${e(chatId)}/messages/${e(messageId)}/reactions/${e(key)}`,
+
+  /** GET → SearchResponse. limit 1–50, default 20. Empty q → empty result. */
+  search: (q: string, limit?: number) => {
+    const p = new URLSearchParams({ q });
+    if (limit) p.set('limit', String(limit));
+    return `/api/search?${p}`;
+  },
+} as const;

@@ -1,0 +1,245 @@
+# bxs contract v1 (normative)
+
+Types and URLs live in `packages/contract/src/index.ts`. This document says what
+they mean. If the two disagree, stop and flag it; do not guess.
+
+Two parties:
+
+- **core**: local Bun process. Owns the SQLite store, the outbox, the dry-run
+  gate, and the only connection to Beeper Desktop.
+- **web**: browser UI. Talks to core only. Holds no durable state.
+
+## 1. Transport and security
+
+- core listens on `127.0.0.1` only. JSON over HTTP, UTF-8.
+- core rejects with `403 forbidden` any request whose `Host` hostname is not
+  `localhost`, `127.0.0.1` or `[::1]`, and any request carrying an `Origin`
+  whose hostname is not one of those (any port is fine, so the Vite dev server works).
+- Every non-GET request must send `Content-Type: application/json` and a JSON
+  body (`{}` when there is nothing to say). Otherwise `400 bad_request`.
+- core never sends CORS headers and never answers preflights successfully.
+  Together these stop any other website open in the browser from sending
+  messages through core.
+- There is no auth. This is a single-user tool on loopback.
+- Errors: non-2xx with body `ErrorBody`. The UI may show `error.message`.
+
+## 2. Consistency model
+
+One global, persisted, strictly increasing counter: **seq**. Every change core
+commits to a chat or message stamps that object's `rev` with a fresh seq and
+emits one event carrying that seq.
+
+**The rev rule (web).** For any Chat or Message the UI already holds at rev R,
+discard an incoming copy whose rev is <= R. Apply it otherwise, whole-object
+replace (see the `participants` exception on the type). This single rule makes
+HTTP responses, events, replays and duplicates safe in any arrival order.
+Optimistic rows the UI invents carry `rev: 0`.
+
+**Read-your-writes (core).** Every mutation returns the full updated object, and
+any read issued after a 2xx reflects that mutation, whether or not Beeper has
+seen it yet.
+
+**Mutations never wait on the network.** core validates, commits locally,
+answers. Target: mutation and read endpoints answer in under 20 ms from the
+local store. The only read allowed to wait on Beeper is `GET messages` when
+older history is not stored locally (bounded at 3 s).
+
+**Events.** Emitted after commit, in commit order. A commit that touches a
+message and its chat emits the message event first, then the chat event. Events
+always carry full objects, never bare ids.
+
+**Stream lifecycle.**
+1. web opens `GET /api/events` first and waits for `hello`.
+2. Then it fetches snapshots (`status`, the chat list, an open thread).
+3. On reconnect it passes `since=<epoch>.<seq>` of the last event it applied
+   (or relies on `Last-Event-ID`, same format).
+4. core keeps at least the last 2000 events in memory. If `since` has the
+   current epoch and is still covered, core sends `hello` then replays every
+   event with a higher seq. Otherwise it sends `hello` then `reset`.
+5. On `reset` web refetches what is on screen and drops everything else.
+6. core sends a `: hb` comment frame at least every 15 s.
+
+web applies `message.upserted` only for threads it has loaded; others are
+dropped (they are fetched on open). web applies every `chat.upserted`: if
+`chat.view` equals the view on screen the chat is inserted or updated, else it
+is removed from the list.
+
+## 3. Writes, the outbox and the dry-run gate
+
+Every write (send, edit, delete, react, archive, read, unread, snooze, pin,
+mute, low priority) follows the same path:
+
+1. core validates and commits the effect to the local store as an **overlay**
+   on top of the mirrored Beeper state, and records an outbox op.
+2. core answers with the updated object.
+3. The drainer later hands the op to Beeper. When Beeper's own state shows the
+   effect, the overlay is retired.
+
+**The gate.** An op leaves the machine only if the mode was `live` when it was
+accepted AND is `live` at the moment it is drained. Specifically:
+
+- Accepted in **dry**: the op is terminal at once. Its effect stays in the
+  local store, flagged `localOnly`. It is never sent, including after a later
+  switch to live. Sends still honour `sendAt`/undo timing so the UI behaves
+  identically: `queued` then `sent` with `localOnly: true`.
+- Accepted in **live**, mode switched to dry before draining: held, not
+  converted. Resumes if mode returns to live; otherwise expires (below).
+- If the stored mode cannot be read, core behaves as dry.
+- `BXS_FORCE_DRY=1` pins dry; `PUT /api/mode` answers `409 mode_locked`.
+
+From web's point of view the two modes differ only in `Status.mode` and the
+`localOnly` flags. Same requests, same responses, same events.
+
+**Reads are not gated.** Syncing, searching and asset downloads talk to Beeper
+in both modes. Marking a chat read IS a write (it sends read receipts) and is gated.
+
+**Failure.** When Beeper rejects an op permanently, core reverts the overlay
+(emitting the upsert that undoes it) and emits a `notice` of level `error`. A
+failed send is not reverted; the message becomes `delivery: 'failed'`.
+
+**Expiry.** A live send still not handed to Beeper 10 minutes after its
+`sendAt` (Beeper was down, or mode was dry) becomes `failed` with error
+"expired, not sent". It is never sent late on its own. Other ops expire the same
+way and revert.
+
+**Dry-run reset** (`POST /api/dry-run/reset`): removes every local-only message
+(`message.removed`), reverts every local-only change (`*.upserted`), returns Status.
+
+## 4. Messages
+
+**Identity.** A message composed here has `id = localMessageId(clientId)` for
+life. core binds the network's id to that row internally. core guarantees there
+are never two rows for one network message: the echo of our own send must
+attach to the local row, not appear as a second message.
+
+**Send.** `POST messages` with a fresh `clientId`.
+- `201` + Message (`delivery: 'queued'`, `sendAt` = requested time or now +
+  `settings.undoSendMs`). Same `clientId` again: `200` + the existing Message,
+  nothing new is sent.
+- `422 unsupported` if `chat.can.send` is false; `400` if text is empty after
+  trim or longer than 20000 chars, or clientId is malformed.
+- web inserts the optimistic row itself, at `rev: 0`, under the same id, before
+  the response arrives.
+
+**Lifecycle.**
+
+```
+queued ──(sendAt reached, gate open)──> sending ──> sent
+   │                                        └────> failed ──(retry)──> queued
+   └─(dry)──(sendAt reached)──> sent (localOnly)
+```
+
+**Delete** (`DELETE message`):
+- `queued` or `failed`: hard removal. `204`, then `message.removed`. This is undo-send.
+- `sending`: `409 conflict`.
+- `sent` or inbound: network delete (for everyone when it is the user's own
+  message, otherwise for-me), subject to `chat.can.delete`. `200` + tombstone
+  (`deleted: true`, `text: ''`, `attachments: []`).
+
+**Edit** (`PATCH message`): own messages only, `chat.can.edit`, non-empty
+text. Editing a `queued` message just changes what will be sent. Sets `edited: true`
+except while still queued.
+
+**Reactions**: `PUT` adds the user's reaction with that key, `DELETE` removes
+it. Both idempotent, both return the Message. `422` if `chat.can.react` is false.
+
+**Retry**: `POST retry` on a `failed` message puts it back to `queued` with
+`sendAt` = now. `409` otherwise.
+
+**sortKey.** core builds it so that plain string comparison orders a thread. It
+is opaque to web.
+
+**Paging.** `GET messages` without `before` returns the newest `limit`
+messages, ascending. With `before=<sortKey>` it returns the `limit` messages
+just older. `items` may be empty with `hasMore: true` only when older history
+exists but Beeper is unreachable right now; web must not auto-retry in a loop.
+
+## 5. Chats and triage
+
+`view` is derived by core, in this order: `snoozed` if `snoozedUntil` is in the
+future; else `archive` if `archived`; else `low` if `lowPriority`; else `inbox`.
+
+- **Done** = `PATCH {archived: true}`. Maps to Beeper's archive, so it also
+  shows as archived on the user's other Beeper clients (live mode).
+- A done chat returns to the inbox when a new inbound message arrives, in both modes.
+- **Snooze** = `PATCH {snoozedUntil: T}`. core owns the timer. The chat is
+  archived while snoozed. At T, or earlier if a new inbound message arrives,
+  core clears `snoozedUntil`, unarchives, marks it unread and sets
+  `lastActivity` to that moment so it surfaces at the top.
+- `PATCH {archived: false}` on a snoozed chat also clears the snooze. `PATCH {archived: true}`
+  on a snoozed chat clears the snooze and leaves it in `archive`. A `snoozedUntil`
+  that is not in the future is `400`.
+- **Read state**: `PATCH {unread: false}` zeroes `unreadCount`. `PATCH {unread: true}`
+  marks unread without changing `unreadCount`. web decides when to mark read
+  (normally on open).
+- **Draft**: stored by core, local only, never sent to Beeper, not gated.
+- Lists are ordered by `lastActivity` descending, ties by `id` ascending.
+  Pinned chats are NOT floated; `pinned` is just a field.
+
+**Merged chats.** Beeper can group one person's chats across networks into a
+merged chat. core hides the member chats and presents the merged chat as one
+conversation: its thread is the union of the members' messages, every Message's
+`chatId` is the merged chat's id, and `Message.network` says which network each
+came from. Sends go to the merged id. web never needs to know merging exists.
+Rule: `Message.chatId` is always the id of a chat that can appear in a list.
+
+## 6. Search
+
+`GET /api/search?q=`. q is trimmed; words are AND-ed, case-insensitive; the last
+word matches as a prefix. `chats` must come from the local store and be fast
+enough for type-ahead (it powers jump-to-chat). `messages` come from the local
+full-text index and may be topped up from Beeper's search. Empty q returns empty lists.
+
+## 7. Endpoints
+
+| Method | URL (see `routes`) | Body | Success | Errors |
+|---|---|---|---|---|
+| GET | status | | 200 Status | |
+| PUT | mode | ModeRequest | 200 Status | 400, 409 mode_locked |
+| PATCH | settings | SettingsPatch | 200 Status | 400 |
+| POST | dryRunReset | {} | 200 Status | |
+| GET | events | | SSE | |
+| GET | chats | | 200 ChatsPage | 400 |
+| GET | chat | | 200 Chat (participants set) | 404 |
+| PATCH | chat | ChatPatch | 200 Chat | 400, 404 |
+| POST | openInBeeper | {} | 200 {ok:true} | 404 |
+| GET | messages | | 200 MessagesPage | 400, 404 |
+| POST | messages | SendMessageRequest | 201 Message / 200 replay | 400, 404, 422 |
+| PATCH | message | EditMessageRequest | 200 Message | 400, 404, 422 |
+| DELETE | message | | 200 Message / 204 | 404, 409, 422 |
+| POST | retry | {} | 200 Message | 404, 409 |
+| PUT | reaction | {} | 200 Message | 404, 422 |
+| DELETE | reaction | | 200 Message | 404, 422 |
+| GET | search | | 200 SearchResponse | 400 |
+| GET | Attachment.url | | bytes | 404 |
+
+DELETE requests carry no body and need no Content-Type.
+
+Anything not under `/api/` is the built web app (static files, SPA fallback to `index.html`).
+
+## 8. Process interface (how core is started)
+
+`bun packages/core/src/main.ts`
+
+| Env | Default | Meaning |
+|---|---|---|
+| `BXS_PORT` | 4747 | HTTP port on 127.0.0.1 |
+| `BXS_DB` | `~/.bxs/bxs.sqlite` | SQLite path; `:memory:` allowed |
+| `BEEPER_BASE_URL` | `http://localhost:23373` | Beeper Desktop API |
+| `BEEPER_ACCESS_TOKEN` | (none) | Bearer token from Beeper Desktop settings |
+| `BXS_WEB_DIST` | `packages/web/dist` | Built UI to serve at `/` |
+| `BXS_FORCE_DRY` | unset | `1` pins dry mode |
+| `BXS_RECONCILE_MS` | 30000 | REST reconcile interval |
+| `BXS_SEND_EXPIRY_MS` | 600000 | Outbox expiry |
+| `BXS_LOG` | `info` | `debug`, `info` or `silent` |
+
+- Once HTTP is serving, core prints exactly one line to stdout:
+  `bxs listening http://127.0.0.1:<port>`.
+- `GET /api/status` works at once, even with Beeper down or no token
+  (`beeper.state: 'down'`, `beeper.error` explains).
+- core exits cleanly on SIGTERM/SIGINT.
+
+## 9. Not in v1
+
+Starting new chats, sending attachments, typing indicators, labels,
+multi-select, jumping to an old message from a search hit, email. Leave room; do not build.

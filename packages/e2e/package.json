@@ -1,0 +1,6 @@
+{
+  "name": "@bxs/e2e",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@bxs/contract": "workspace:*", "@bxs/fake-beeper": "workspace:*" }
+}

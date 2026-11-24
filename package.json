@@ -1,0 +1,20 @@
+{
+  "name": "bxs",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "dev": "bun scripts/dev.ts",
+    "build": "bun run --cwd packages/web build",
+    "start": "bun packages/core/src/main.ts",
+    "demo": "bun scripts/demo.ts",
+    "test": "bun test packages/core packages/fake-beeper",
+    "e2e": "bun test packages/e2e",
+    "typecheck": "bun run --cwd packages/core typecheck && bun run --cwd packages/web typecheck && bun run --cwd packages/fake-beeper typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "@types/bun": "latest",
+    "playwright-core": "^1.48.0"
+  }
+}
