@@ -12,8 +12,9 @@
   --tint: #e9e9eb;
   --row: #e4e4e8;
   --line: #e2e2e6;
-  /* Outlines of quotes and the line from a quote to its replies: opaque, so overlapping pieces do not show. */
-  --rail: #d4d4d9;
+  /* Outlines (quotes, the message box), and the line that ties a reply to what it answers: opaque, so overlapping pieces do not show. */
+  --edge: #d4d4d9;
+  --rail: #dedee2;
   --blue: #0a7aff;
   --mine: linear-gradient(#3f9dff, #1470f5);
   --accent: #ff3b30;
@@ -36,7 +37,8 @@
     --tint: #2c2c30;
     --row: #2f2f34;
     --line: #2a2a2e;
-    --rail: #46464b;
+    --edge: #46464b;
+    --rail: #3a3a3f;
     --blue: #0a84ff;
     --mine: linear-gradient(#2f8fff, #0a6cf0);
     --accent: #ff453a;
@@ -403,10 +405,6 @@ body {
 .line.chips > .at {
   margin-bottom: 22px;
 }
-.line.chips > .rail.end::before,
-.line.chips.rail-right > .rail.end::before {
-  bottom: calc(50% + 10px);
-}
 .chipset {
   position: absolute;
   left: 6px;
@@ -441,93 +439,164 @@ body {
 }
 
 /*
- * A reply, iMessage's way: the message it answers, small and outlined, on that
- * message's side; a line down from it that turns toward the reply; the reply
- * count beside the line.
+ * A reply, iMessage's way. Above it, the message it answers: small, outlined, on
+ * that message's side, in that side's colour. A line ties the two. It always runs
+ * down the left of the pane: it meets what is on the left from above or below,
+ * and turns toward what is on the right with a short arm, level with its middle.
  */
+.line.lead {
+  margin-top: 22px;
+}
+.line.lead:first-child {
+  margin-top: 14px;
+}
 .quote {
   grid-area: 1 / 1;
   justify-self: start;
   max-width: min(60%, 420px);
-  margin-top: 10px;
-  padding: 3px 8px;
-  border: 1px solid var(--rail);
-  border-radius: 11px;
+  padding: 3px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
   color: var(--muted);
   font-size: 11px;
-  line-height: 13px;
+  line-height: 15px;
+}
+.quote.mine {
+  justify-self: end;
+  border-color: color-mix(in srgb, var(--blue) 40%, var(--bg));
+  color: var(--blue);
 }
 .count {
   grid-area: 2 / 1;
   justify-self: stretch;
-  position: relative;
-  min-height: 12px;
-  padding: 5px 0 6px 24px;
+  min-height: 18px;
+  padding: 0 0 0 24px;
   line-height: 16px;
 }
-.count::before {
-  content: '';
-  position: absolute;
-  left: 14px;
-  top: 6px;
-  bottom: 0;
-  width: 2px;
-  border-radius: 1px 1px 0 0;
-  background: var(--rail);
+.count:has(.replies) {
+  padding-top: 5px;
+  padding-bottom: 6px;
 }
+.count.mine {
+  padding-left: 0;
+  padding-right: 11px;
+  text-align: right;
+}
+
+/* Every piece of the line is a 44px box at the left edge; the line is 14px in. */
 .rail {
-  grid-area: 3 / 1;
+  --arm: 30px;
+  --turn: 14px;
+  /* How far the gap to the message above is. */
+  --up: 2px;
+  grid-column: 1;
   justify-self: start;
   align-self: stretch;
   position: relative;
-  width: 44px;
+  width: calc(14px + var(--arm));
   pointer-events: none;
+}
+.rail::before,
+.rail::after {
+  content: '';
+  position: absolute;
+}
+.rail::before {
+  left: 14px;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid var(--rail);
+}
+/* The free end of an arm is round. */
+.rail.arm::after,
+.rail.start::after,
+.rail.end::after {
+  right: -1px;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: var(--rail);
+}
+/* Beside a quote on the right: from its middle, round the corner, down. */
+.rail.arm {
+  grid-row: 1;
+}
+.rail.arm::before,
+.rail.start::before {
+  top: calc(50% - 1px);
+  border-top: 2px solid var(--rail);
+  border-top-left-radius: var(--turn);
+}
+.rail.arm::after,
+.rail.start::after {
+  top: calc(50% - 1px);
+}
+/* Under the quote. Below a quote on the left it starts a little way down, with a round end. */
+.rail.down {
+  grid-row: 2;
+}
+.rail.down.gap::before {
+  top: 6px;
+  right: auto;
+  width: 2px;
+  border: 0;
+  border-radius: 1px 1px 0 0;
+  background: var(--rail);
+}
+/* Beside the bubble of a message on the right whose reply comes next, and under any such message. */
+.rail.start {
+  grid-row: 3;
+}
+.rail.pass {
+  grid-row: 4;
+}
+/* Arriving at a reply. */
+.rail.mid,
+.rail.end,
+.rail.tick {
+  grid-row: 3;
 }
 .rail.mid {
   grid-row: 3 / 5;
 }
-/* Reaches up over the gap to the row above, where the line is already drawn. */
-.rail::before {
-  content: '';
-  position: absolute;
-  inset: -20px 0 0 14px;
-  border-left: 2px solid var(--rail);
+.rail.bridge::before {
+  top: calc(-1 * var(--up));
 }
 .rail.end::before {
   bottom: calc(50% - 1px);
   border-bottom: 2px solid var(--rail);
-  border-bottom-left-radius: 16px;
+  border-bottom-left-radius: var(--turn);
 }
-.line.indent > .msg {
-  margin-left: 48px;
-  max-width: min(calc(72% - 48px), 640px);
-}
-/* The quoted message was yours: all of it mirrored. */
-.rail-right > .quote,
-.rail-right > .rail {
-  justify-self: end;
-}
-.rail-right > .count {
-  padding: 5px 24px 6px 0;
-  text-align: right;
-}
-.rail-right > .count::before {
-  left: auto;
-  right: 14px;
-}
-.rail-right > .rail::before {
-  inset: -20px 14px 0 0;
-  border-left: 0;
-  border-right: 2px solid var(--rail);
-}
-.rail-right > .rail.end::before {
+.rail.end::after {
   bottom: calc(50% - 1px);
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 16px;
 }
-.line.indent.rail-right > .msg {
-  margin-left: 0;
-  margin-right: 48px;
+.rail.tick::before {
+  bottom: auto;
+  height: var(--up);
+}
+/* A reply joined to the message just above it stands a little apart from it. */
+.line.answer {
+  margin-top: 16px;
+}
+.line.answer:first-child {
+  margin-top: 8px;
+}
+.line.answer > .rail {
+  --up: 18px;
+}
+/* Reactions hang below the bubble inside its row, which moves the bubble's middle up. */
+.line.chips > .rail.end::before,
+.line.chips > .rail.end::after {
+  bottom: calc(50% + 10px);
+}
+.line.chips > .rail.start::before,
+.line.chips > .rail.start::after {
+  top: calc(50% - 12px);
+}
+/* What is said under a bubble on the left steps aside for the line. */
+.line.railed:not(.me) > .meta {
+  padding-left: 24px;
 }
 
 /* ───────────── The message box ───────────── */
@@ -538,7 +607,7 @@ body {
 }
 .box textarea {
   padding: var(--pad-y) 14px;
-  border: 1px solid var(--rail);
+  border: 1px solid var(--edge);
   border-radius: var(--round);
   font-size: var(--text);
   line-height: var(--leading);

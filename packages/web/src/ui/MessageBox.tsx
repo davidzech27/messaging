@@ -1,7 +1,7 @@
 import { createEffect, onSettled, Show } from 'solid-js';
 import { saveDraft, saveEdit, send, unsend } from '../actions.ts';
 import { oneLine, shown, threadMessages } from '../model.ts';
-import { backToRow, noteBox } from '../nav.ts';
+import { backToRow, boxToThread, noteBox } from '../nav.ts';
 import { chats, threads } from '../store.ts';
 import { followBottom, isComposing } from './dom.ts';
 import { arrival, box, editing, fill, focusedMessage, replyTo, threadRoot } from './state.ts';
@@ -94,7 +94,8 @@ export function MessageBox(props: { chatId: string }) {
       e.preventDefault();
       if (edit) endEdit();
       else {
-        backToRow();
+        // One level out: from a thread's message box to the thread, otherwise to the chat row.
+        if (!boxToThread(replyTo.get()?.id ?? null)) backToRow();
         replyTo.set(null);
       }
     } else if (e.key.toLowerCase() === 'z' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !edit && el.value === '') {

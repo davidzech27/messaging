@@ -192,14 +192,15 @@ function transcriptKey(key: string, chat: Chat): boolean {
       if (at < messages.length - 1) focusMessage(messages[at + 1]!.id, 'message');
       return true;
     case 'l': {
-      // Into the thread this message belongs to; again, back out, staying on the message.
-      if (inThread) leaveThread();
-      else {
-        const root = threadsOf(all).rootOf.get(message.id);
-        if (root !== undefined) enterThread(root);
-      }
+      // Into the thread this message belongs to.
+      const root = inThread ? undefined : threadsOf(all).rootOf.get(message.id);
+      if (root !== undefined) enterThread(root);
       return true;
     }
+    case 'h':
+      // Back out of the thread, staying on the message.
+      if (inThread) leaveThread();
+      return true;
     case 'Escape':
       // Out of a thread first: back to the message it was opened from.
       if (inThread) closeThread();

@@ -20,7 +20,7 @@ const KEYS: ReadonlyArray<readonly [place: string, keys: ReadonlyArray<readonly 
     [
       ['enter', 'send'],
       ['shift enter', 'newline'],
-      ['esc', 'chat row'],
+      ['esc', 'chat row; in a thread, the thread'],
       ['⌘Z', 'unsend, when empty, for 15 seconds'],
     ],
   ],
@@ -30,7 +30,8 @@ const KEYS: ReadonlyArray<readonly [place: string, keys: ReadonlyArray<readonly 
       ['k j ↑ ↓', 'previous, next message'],
       ['K', 'top of this series, then of the one above'],
       ['J', 'bottom of this series, then of the one below'],
-      ['l', 'into the thread this message is in; again, back out'],
+      ['l', 'into the thread this message is in'],
+      ['h', 'out of the thread, staying on this message'],
       ['t', 'message times: tap to keep, hold to peek'],
       ['r', 'reply'],
       ['+', 'react'],

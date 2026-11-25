@@ -73,11 +73,12 @@ Framework: SolidJS 2.0.
   the transcript blurs away and the thread's messages stand alone, in order.
   `j`/`k`/`J`/`K` then move inside it only, and whatever is sent is a reply in
   it (to the message `r` was pressed on, else to its newest).
-  - `l` again leaves the thread and stays on the same message.
-  - `Esc` leaves it and goes back to the message it was opened from. From the
-    message box, `Esc` goes to the chat row as always, which also closes it.
+  - `h` leaves the thread and stays on the same message.
+  - `Esc` steps out one level at a time: from the thread's message box to the
+    thread (the message being replied to, else its newest), from the thread to
+    the message it was opened from, and from there to the chat row.
   - Jumps treat a thread as a chat within the chat. Opening one is a leap: the
-    message it was opened from is a stop. Leaving with `l` records where focus
+    message it was opened from is a stop. Leaving with `h` records where focus
     was resting in the thread (one such place per thread), so Ctrl+O goes back
     in. Leaving with `Esc` records nothing. A send inside a thread is a stop
     like any other send, and returns to the thread's message box.
@@ -155,15 +156,29 @@ buttons yet.
 - *Under a bubble,* small: `Edited`, `Not Delivered` in red, `local` (live mode,
   for leftovers of dry-run), and for the first message of a thread its reply
   count in blue, `2 Replies`.
-- *A reply* is drawn iMessage's way. Above the first of a group of consecutive
-  replies: the message it answers, as a small outlined pill in muted 11px text,
-  on that message's side of the pane. A 2px line runs down from 14px inside the
-  pill's edge, past the reply count (`2 Replies`, 8px to the side of the line)
-  and past any earlier replies in the group, and turns with a 16px corner
-  toward the last reply, level with the middle of its bubble. Replies on the
-  same side as the quote are indented 48px so the line meets them. A reply that
-  comes straight after another message of its thread needs none of this and
-  gets none.
+- *A reply* is drawn iMessage's way, measured from the owner's screenshots of
+  Messages on the Mac and on iOS.
+  - *The quote.* Above the first of a group of consecutive replies sits the
+    message it answers: a small outlined pill (11px text, 1px outline) on that
+    message's side of the pane, grey for someone else's message and blue for
+    your own. A quote is 22px from what is above it.
+  - *The line.* A 2px line ties the quote to the reply. It always runs down the
+    left of the pane, 14px in. What is on the left it meets from above or
+    below: it starts 6px under a quote on the left, and stops at the top of a
+    reply on the left. What is on the right it turns toward, with a 14px corner
+    and a 30px arm level with that thing's middle, ending in a round tip. So a
+    grey quote answered by you is a line down and a hook to the right; your own
+    message answered by you is a bracket on the left with an arm to each.
+    With several replies from you in a row the line passes the earlier ones and
+    turns at the last. Replies on the left are never indented.
+  - *The count.* If the thread has more than one reply, `3 Replies` sits under
+    the quote (beside the line for a quote on the left, right-aligned for one on
+    the right). One reply is the one right there, so nothing is said.
+  - *Straight under what it answers,* with nothing between them, a reply needs
+    no quote: the line joins the two bubbles themselves, 18px apart, and the
+    message answered shows no reply count unless it has other replies elsewhere.
+  - A reply that comes straight after another reply of its thread gets none of
+    this.
 - *A focused thread* is the same bubbles with no quotes, lines or counts, over
   the transcript blurred (18px) and faded.
 - *Pictures* are shown in the bubble, at most 320 by 360, sized before they
@@ -226,7 +241,7 @@ Focus is always in exactly one of three places.
 |---|---|
 | `Enter` | send (not during IME composition) |
 | `Shift+Enter` | newline |
-| `Esc` | focus the chat row |
+| `Esc` | focus the chat row; with a thread focused, the thread's messages |
 | `Cmd+Z` / `Ctrl+Z` (box empty, within 15 s of your last send in this chat) | unsend it and put its text back |
 
 **Transcript** (a message is focused, marked by a blue ring):
@@ -236,16 +251,27 @@ Focus is always in exactly one of three places.
 | `k` / `j`, `ArrowUp` / `ArrowDown` | previous / next message; reaching the top loads older messages |
 | `K` | top of this series, then of the one above |
 | `J` | bottom of this series, then of the one below |
-| `l` | into the thread this message is part of; again, back out, staying on the message |
+| `l` | into the thread this message is part of |
+| `h` | out of the thread, staying on the message (a jump point: Ctrl+O goes back in) |
 | `t` | message times: tap to keep them on, hold to peek |
 | `r` | reply to the focused message (focus the message box, the quote above it) |
 | `+` | react (status line prompts for one emoji; Enter on empty input = 👍) |
 | `e` | edit your own message in the message box (Enter saves, Esc cancels) |
 | `Backspace` | delete your own message (press twice), or discard a failed one |
 | `Enter` | open the attachment or the link, or retry a failed send |
-| `Esc` | back to the chat row (a jump point: Ctrl+O returns here); in a thread, back to the message it was opened from |
+| `Esc` | back to the chat row (a jump point: Ctrl+O returns here); in a thread, back to the message it was opened from (not a jump) |
 
 There is no key for read/unread, archive, done, snooze, pin, mute or views. Do not add any.
+
+## To revisit
+
+Things the owner asked to be reminded of. Raise them when the area comes up.
+
+- **Esc and threads.** Esc currently steps out one level at a time (thread's
+  message box, thread, the message it was opened from, chat row). He called
+  this "not ideal" and wants to think about it again.
+- **Left-on-left replies.** How iMessage draws a reply on the left to a quote on
+  the left was not in any reference he sent; the straight line down is a guess.
 
 ## Unsend details
 

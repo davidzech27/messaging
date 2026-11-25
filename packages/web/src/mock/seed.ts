@@ -263,6 +263,17 @@ const SPECS: Spec[] = [
   { title: 'Marcus Bell', network: 'Signal', lines: [[0, 40 * D, 'still have that drill?'], [1, 39 * D, 'yes, come by whenever']] },
   { title: 'Old flatmates', network: 'WhatsApp', members: ['Elif Demir', 'Marcus Bell'], lines: [[1, 400 * D, 'reunion next year?'], [2, 399 * D, 'always']] },
   { title: 'Marcus Bell', network: 'Instagram', lines: [[1, 500 * D, 'is this still your account?']] },
+  {
+    // Your own messages answering your own: a reply straight under what it answers, and one further down.
+    title: 'Saved Messages',
+    network: 'Telegram',
+    lines: [
+      [0, 600 * D + 9, 'first note'],
+      [0, 600 * D + 8, 'second note'],
+      [0, 600 * D + 7, 'more on the second', { replyToId: '$27.1', replyToText: 'second note' }],
+      [0, 600 * D + 6, 'more on the first', { replyToId: '$27.0', replyToText: 'first note' }],
+    ],
+  },
 
   { title: 'Greta Holm', network: 'WhatsApp', chat: { archived: true }, lines: [[1, 2 * D, 'can you look over my cover letter this week?']] },
   { title: 'Dentist', network: 'SMS', chat: { archived: true }, lines: [[1, 3 * D, 'Reminder: please confirm your appointment on the 21st.']] },

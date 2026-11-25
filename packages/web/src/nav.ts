@@ -1,6 +1,6 @@
 /** Which chat is focused, where in it focus is, and jumps. The thread follows the shown chat. */
 import { jumpList } from './jumps.ts';
-import { shown as shownMessages } from './model.ts';
+import { shown as shownMessages, threadMessages } from './model.ts';
 import type { Restore } from './ui/state.ts';
 import { chats, paging, threads } from './store.ts';
 import { loadList, loadShown, loadThread } from './sync.ts';
@@ -95,7 +95,7 @@ export function focusChat(chatId: string): void {
 //    focus was resting, if the user did anything in the chat. These are not fixed:
 //    a chat keeps one resting place inside it, and one for its row.
 //  - A thread is to its chat what a chat is to the list. Opening one (`l`) is a leap:
-//    the message it was opened from is fixed. Stepping out with `l` records the place
+//    the message it was opened from is fixed. Stepping out with `h` records the place
 //    left, as a resting place of that thread. Esc out of a thread goes back to the
 //    message it was opened from and records nothing.
 // Moving focus from message to message with j/k is never a jump, and walking past
@@ -179,7 +179,7 @@ export function enterThread(root: string): void {
   noteVisit();
 }
 
-/** `l` again: out of the thread, still on the same message. The place left is one to jump back to. */
+/** `h`: out of the thread, still on the same message. The place left is one to jump back to. */
 export function leaveThread(): void {
   const chatId = focusedChatId();
   const from = whereFocusIs();
@@ -187,6 +187,20 @@ export function leaveThread(): void {
   revealBy.current = 'series';
   threadRoot.set(null);
   noteVisit();
+}
+
+/**
+ * Esc in the message box while a thread is focused: one level out, onto the
+ * thread's messages (the one being replied to, else its newest). Not a jump.
+ * False when no thread is focused.
+ */
+export function boxToThread(replyingTo: string | null): boolean {
+  const chatId = focusedChatId();
+  const loaded = chatId === null ? undefined : threads.get().get(chatId)?.messages;
+  const list = loaded ? threadMessages(shownMessages(loaded), threadRoot.get()) : null;
+  if (!list) return false;
+  focusMessage((list.find((m) => m.id === replyingTo) ?? list[list.length - 1]!).id, 'message');
+  return true;
 }
 
 /** Esc: out of the thread, back on the message it was opened from. Not a jump. */

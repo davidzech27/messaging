@@ -107,24 +107,46 @@ interface Lead {
   /** Replies in the thread; 0 when the thread is not loaded. */
   count: number;
   root: string | null;
-  /** The quoted message is the user's own, so the quote and the line from it sit on the right. */
-  right: boolean;
+  /** The quoted message is the user's own: the quote sits on the right, in blue. */
+  mine: boolean;
+}
+
+/**
+ * The line that ties a message to its replies always runs down the left of the
+ * pane. Where what it ties is on the left it meets it from above or below; where
+ * it is on the right it turns toward it with a short arm, level with its middle.
+ * These are the pieces of that line drawn in one message's rows.
+ */
+interface Rail {
+  /** Beside a quote on the right: an arm at the quote's middle, turning down. */
+  arm: boolean;
+  /** Under the quote, past the reply count: 'gap' starts a little below a quote on the left. */
+  down: 'none' | 'gap' | 'full';
+  /** Beside this message's bubble: an arm from its middle turning down, when it is on the right and its reply follows directly. */
+  start: boolean;
+  /** Under this message's bubble, on the way down to its reply. */
+  pass: boolean;
+  /** Arriving at this message: passing it ('mid'), turning to its middle ('end'), or stopping at its top ('tick'). */
+  row: 'none' | 'mid' | 'end' | 'tick';
+  /** The arriving piece also reaches up over the gap to the message above. */
+  bridge: boolean;
 }
 
 /** What surrounds a message and so shapes how it is drawn. */
 interface Around {
   lead: Lead | null;
-  /** The line from the quote passes this message ('mid') or ends at it ('end'). */
-  rail: 'none' | 'mid' | 'end';
-  railRight: boolean;
-  /** For the first message of a thread: how many replies it has. */
+  rail: Rail;
+  /** A reply joined straight to the message it answers, just above: no quote is needed. */
+  answer: boolean;
+  /** For the first message of a thread: how many replies it has, unless they all follow it directly. */
   replies: number;
   /** Joined to the bubble above, below: those corners are tight. */
   above: boolean;
   below: boolean;
 }
 
-const ALONE: Around = { lead: null, rail: 'none', railRight: false, replies: 0, above: false, below: false };
+const NO_RAIL: Rail = { arm: false, down: 'none', start: false, pass: false, row: 'none', bridge: false };
+const ALONE: Around = { lead: null, rail: NO_RAIL, answer: false, replies: 0, above: false, below: false };
 
 interface RunsProps {
   messages: readonly Message[];
@@ -144,47 +166,86 @@ function Runs(props: RunsProps) {
     const t = props.threads;
     const byId = new Map(props.messages.map((m) => [m.id, m]));
     const out = new Map<string, Around>();
-    const hasUnder = (m: Message): boolean =>
-      m.reactions.length > 0 || metaOf(m, props.live).length > 0 || (t?.replies.get(m.id) ?? 0) > 0;
+    /** Thread root to how many of its replies follow it directly, joined to it by the line. */
+    const joined = new Map<string, number>();
+    const mine = (m: Message): boolean => m.sender.isMe && m.kind !== 'notice';
 
     let prev: Message | undefined;
     for (const run of runs()) {
       /** The group of replies being walked: consecutive replies in one thread, from one sender. */
-      let open: { root: string | null; right: boolean; last: Around } | null = null;
-      for (const m of run.messages) {
-        const a: Around = { ...ALONE, replies: t?.replies.get(m.id) ?? 0 };
+      let open: { root: string | null; last: Around; counted: string | null } | null = null;
+      run.messages.forEach((m, i) => {
+        const a: Around = { ...ALONE, rail: { ...NO_RAIL }, replies: t?.replies.get(m.id) ?? 0 };
         out.set(m.id, a);
         const root = t?.rootOf.get(m.id);
         const isReply = t !== null && m.replyToId !== null && !m.deleted && root !== m.id;
-        if (!isReply) open = null;
-        else if (open && root !== undefined && open.root === root) {
-          open.last.rail = 'mid';
-          a.rail = 'end';
-          a.railRight = open.right;
-          open.last = a;
-        } else if (root !== undefined && prev !== undefined && t!.rootOf.get(prev.id) === root) {
-          // Straight after another message of the same thread: nothing needs saying.
-          open = null;
-        } else {
-          const target = byId.get(m.replyToId!);
-          const quote = m.replyToText ?? (target ? oneLine(target.text) || target.attachments[0]?.kind : null);
-          if (quote) {
-            const right = target ? target.sender.isMe : !m.sender.isMe;
-            a.lead = { quote, count: root !== undefined ? (t!.replies.get(root) ?? 0) : 0, root: root ?? null, right };
-            a.rail = 'end';
-            a.railRight = right;
-            open = { root: root ?? null, right, last: a };
-          } else open = null;
-        }
+        const before = prev;
         prev = m;
-      }
-      // Corners: a bubble joins its neighbour in the run unless something sits between them.
+        if (!isReply) {
+          open = null;
+          return;
+        }
+        if (open && root !== undefined && open.root === root) {
+          // One more reply in the group. On the right the line carries on down to it; on the left the stack says enough.
+          if (mine(m)) {
+            open.last.rail.row = 'mid';
+            a.rail.row = 'end';
+            a.rail.bridge = true;
+            open.last = a;
+          }
+          if (open.counted) joined.set(open.counted, (joined.get(open.counted) ?? 0) + 1);
+          return;
+        }
+        // Straight under the very message it answers, with nothing in between: the line joins the two bubbles.
+        const direct = before !== undefined && before.id === m.replyToId && (i > 0 || (run.time === null && run.name === null));
+        if (direct) {
+          const origin = out.get(before!.id)!;
+          if (mine(before!)) origin.rail.start = true;
+          origin.rail.pass = true;
+          a.answer = true;
+          a.rail.row = mine(m) ? 'end' : 'tick';
+          a.rail.bridge = true;
+          const counted = before!.id === root ? root : null;
+          if (counted) joined.set(counted, (joined.get(counted) ?? 0) + 1);
+          open = { root: root ?? null, last: a, counted };
+          return;
+        }
+        // Straight after another message of the same thread: nothing needs saying.
+        if (root !== undefined && before !== undefined && t!.rootOf.get(before.id) === root) {
+          open = null;
+          return;
+        }
+        const target = byId.get(m.replyToId!);
+        const quote = m.replyToText ?? (target ? oneLine(target.text) || target.attachments[0]?.kind : null);
+        if (!quote) {
+          open = null;
+          return;
+        }
+        const quoteMine = target ? mine(target) : !mine(m);
+        a.lead = { quote, count: root !== undefined ? (t!.replies.get(root) ?? 0) : 0, root: root ?? null, mine: quoteMine };
+        a.rail.arm = quoteMine;
+        a.rail.down = quoteMine ? 'full' : 'gap';
+        // A reply on the left is met from above by the piece under the quote.
+        if (mine(m)) a.rail.row = 'end';
+        open = { root: root ?? null, last: a, counted: null };
+      });
+    }
+    // A message whose replies all hang directly off it needs no count.
+    for (const [root, n] of joined) {
+      const a = out.get(root);
+      if (a && n >= a.replies) a.replies = 0;
+    }
+    const hasUnder = (m: Message): boolean =>
+      m.reactions.length > 0 || metaOf(m, props.live).length > 0 || (out.get(m.id)?.replies ?? 0) > 0;
+    // Corners: a bubble joins its neighbour in the run unless something sits between them.
+    for (const run of runs()) {
       run.messages.forEach((m, i) => {
         const a = out.get(m.id)!;
         const before = run.messages[i - 1];
         const after = run.messages[i + 1];
-        a.above = before !== undefined && a.lead === null && !hasUnder(before);
-        a.below = after !== undefined && !hasUnder(m) && out.get(after.id)!.lead === null;
+        const next = after ? out.get(after.id)! : null;
+        a.above = before !== undefined && a.lead === null && !a.answer && !hasUnder(before);
+        a.below = next !== null && !hasUnder(m) && next.lead === null && !next.answer;
       });
     }
     return out;
@@ -272,19 +333,21 @@ function MessageRow(props: RowProps) {
           me: me(),
           notice: notice(),
           chips: props.message.reactions.length > 0,
-          'rail-right': props.around.railRight,
-          indent: props.around.rail !== 'none' && props.around.railRight === me(),
+          lead: props.around.lead !== null,
+          answer: props.around.answer,
+          railed: props.around.rail.pass,
         },
       ]}
     >
       <Show when={props.around.lead}>
         {(lead) => (
           <>
-            <div class="quote" onClick={() => open(lead().root)}>
+            <div class={['quote', { mine: lead().mine }]} onClick={() => open(lead().root)}>
               <bdi>{lead().quote}</bdi>
             </div>
-            <div class="count">
-              <Show when={lead().count > 0}>
+            {/* One reply is the one right here; more than one is worth saying. */}
+            <div class={['count', { mine: lead().mine }]}>
+              <Show when={lead().count > 1}>
                 <span class="replies" onClick={() => open(lead().root)}>
                   {countLabel(lead().count)}
                 </span>
@@ -293,8 +356,20 @@ function MessageRow(props: RowProps) {
           </>
         )}
       </Show>
-      <Show when={props.around.rail !== 'none'}>
-        <span class={['rail', props.around.rail]} />
+      <Show when={props.around.rail.arm}>
+        <span class="rail arm" />
+      </Show>
+      <Show when={props.around.rail.down !== 'none'}>
+        <span class={['rail', 'down', { gap: props.around.rail.down === 'gap' }]} />
+      </Show>
+      <Show when={props.around.rail.start}>
+        <span class="rail start" />
+      </Show>
+      <Show when={props.around.rail.pass}>
+        <span class="rail pass" />
+      </Show>
+      <Show when={props.around.rail.row !== 'none'}>
+        <span class={['rail', props.around.rail.row, { bridge: props.around.rail.bridge }]} />
       </Show>
       <div
         ref={el}

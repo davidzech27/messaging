@@ -44,8 +44,8 @@ It starts in **dry-run**: everything looks sent but nothing leaves your machine
   edit and the like; the message a run of `J`/`K` started from; and the place you stepped out of
   with `Esc` or left a chat from. Single `j`/`k` steps and chats you only passed are not stops.
 - Replies form threads. `l` on a message opens the thread it belongs to: the rest blurs away,
-  `j`/`k` stay inside it and what you send is a reply in it. `l` again steps out on the same
-  message; `Esc` goes back to the message you opened it from.
+  `j`/`k` stay inside it and what you send is a reply in it. `h` steps out on the same
+  message; `Esc` steps out one level at a time, ending on the message you opened it from.
 - `t` shows each message's time: tap to keep them on, hold to peek.
 - `/` or `Cmd+K` searches chats and messages. `o` opens the chat in Beeper. `?` lists the keys.
 

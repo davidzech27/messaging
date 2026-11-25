@@ -732,30 +732,49 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
     page.evaluate(() => [...document.querySelectorAll('.over .msg .text')].map((m) => m.textContent ?? ''));
   const overFocused = (): Promise<string> => text('.over .msg.focused .text');
   await focusOn('I can call the landlord');
-  await expect('a reply shows what it answers, small and outlined, with the reply count beside the line down from it', () =>
+  /** Where the arm of a piece of the line is, against the middle of the thing it points at: the difference in px. */
+  const armOff = (piece: string, target: string, words: string): Promise<number> =>
+    page.evaluate(
+      ([piece, target, words]) => {
+        const line = [...document.querySelectorAll('.runs .line')].find((l) => l.querySelector('.msg .text')?.textContent === words);
+        const rail = line?.querySelector(piece!);
+        const to = line?.querySelector(target!);
+        if (!rail || !to) return 99;
+        const box = rail.getBoundingClientRect();
+        const style = getComputedStyle(rail, '::before');
+        const y = piece === '.rail.end' ? box.bottom - parseFloat(style.bottom) - 1 : box.top + parseFloat(style.top) + 1;
+        const t = to.getBoundingClientRect();
+        return Math.abs(y - (t.top + t.height / 2));
+      },
+      [piece, target, words],
+    );
+  await expect('a reply shows what it answers above it: small, outlined, on that message\'s side, with the reply count beside the line down from it', () =>
     page.evaluate(() => {
       const line = document.querySelector('.msg.focused')!.closest('.line')!;
       const quote = line.querySelector('.quote');
-      const rails = document.querySelectorAll('.rail').length;
+      const pane = document.querySelector('.runs')!.getBoundingClientRect();
       return (
         quote?.textContent === 'the boiler is making the noise again' &&
         getComputedStyle(quote).borderTopWidth === '1px' &&
         getComputedStyle(quote).backgroundColor === 'rgba(0, 0, 0, 0)' &&
-        line.querySelector('.count .replies')?.textContent === '2 Replies' &&
-        line.querySelector('.rail.mid') !== null &&
-        line.nextElementSibling?.querySelector('.rail.end') !== null &&
-        line.nextElementSibling?.querySelector('.quote') === null &&
-        rails >= 2
+        Math.abs(quote.getBoundingClientRect().left - pane.left) < 1 &&
+        line.querySelector('.count .replies')?.textContent === '2 Replies'
       );
     }),
   );
-  await expect('the line from the quote ends at the middle of the last reply', () =>
+  await expect('quote and replies both on the left: the line runs straight down from one to the other, and nothing is indented', () =>
     page.evaluate(() => {
-      const end = document.querySelector('.msg.focused')!.closest('.line')!.nextElementSibling!;
-      const hook = parseFloat(getComputedStyle(end.querySelector('.rail')!, '::before').bottom);
-      const rail = end.querySelector('.rail')!.getBoundingClientRect();
-      const body = end.querySelector('.body')!.getBoundingClientRect();
-      return Math.abs(rail.bottom - hook - (body.top + body.height / 2)) <= 1.5;
+      const line = document.querySelector('.msg.focused')!.closest('.line')!;
+      const pane = document.querySelector('.runs')!.getBoundingClientRect();
+      const down = line.querySelector('.rail.down.gap');
+      const next = line.nextElementSibling!;
+      return (
+        down !== null &&
+        Math.abs(down.getBoundingClientRect().bottom - line.querySelector('.msg')!.getBoundingClientRect().top) < 1 &&
+        line.querySelectorAll('.rail').length === 1 &&
+        next.querySelectorAll('.rail, .quote').length === 0 &&
+        [line, next].every((l) => Math.abs(l.querySelector('.msg')!.getBoundingClientRect().left - pane.left) < 1)
+      );
     }),
   );
   await expect('the message that started it says how many replies it has', () =>
@@ -785,11 +804,13 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('K');
   await expect('K moves by series inside the thread', async () => (await overFocused()) === 'I can call the landlord tomorrow');
   await press('k', 'l');
-  await expect('l again leaves the thread, staying on the message', async () =>
+  await expect('l inside a thread does nothing', async () => (await overFocused()) === 'the boiler is making the noise again');
+  await press('h');
+  await expect('h leaves the thread, staying on the message', async () =>
     (await count('.over')) === 0 && (await focusedText()) === 'the boiler is making the noise again',
   );
   await press('Control+o');
-  await expect('leaving with l is a jump: Ctrl+O goes back into the thread, on that message', async () =>
+  await expect('leaving with h is a jump: Ctrl+O goes back into the thread, on that message', async () =>
     (await overFocused()) === 'the boiler is making the noise again',
   );
   await press('Control+o');
@@ -817,28 +838,91 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   });
   await shot('thread-sent');
   await press('Escape');
-  await expect('Esc from the message box: the chat row, and the thread is closed', async () =>
-    (await count('.over')) === 0 && (await focused()) === 'BODY' && (await count('.msg.focused')) === 0,
+  await expect('Esc from a thread\'s message box goes one level out: the thread\'s newest message', async () =>
+    (await count('.over')) === 1 && (await focused()) === 'BODY' && (await overFocused()) === 'second in thread',
   );
-  await expect('in the transcript, replies from the other side get the quote on its side and the line across', () =>
+  await press('Escape');
+  await expect('Esc again: out of the thread, on the message it was opened from', async () =>
+    (await count('.over')) === 0 && (await focusedText()) === 'the boiler is making the noise again',
+  );
+  await press('Escape');
+  await expect('and once more: the chat row', async () => (await focused()) === 'BODY' && (await count('.msg.focused')) === 0);
+  await expect('a reply on the right to a message on the left: the quote on the left, the reply where it belongs', () =>
     page.evaluate(() => {
       const line = [...document.querySelectorAll('.line.me')].find((l) => l.querySelector('.text')?.textContent === 'first in thread');
       const quote = line?.querySelector('.quote');
       if (!line || !quote) return false;
-      const pane = line.getBoundingClientRect();
+      const pane = document.querySelector('.runs')!.getBoundingClientRect();
       return (
         quote.textContent === 'they said before ten' &&
         Math.abs(quote.getBoundingClientRect().left - pane.left) < 1 &&
-        line.querySelector('.count .replies')?.textContent === '4 Replies' &&
-        !line.classList.contains('indent')
+        Math.abs(line.querySelector('.msg')!.getBoundingClientRect().right - pane.right) < 1 &&
+        line.querySelector('.count .replies')?.textContent === '4 Replies'
       );
     }),
   );
-  await press('Control+o');
+  await expect('the line drops from under the quote, passes the first reply and turns toward the last, level with its middle, with a round end', async () =>
+    (await armOff('.rail.end', '.body', 'second in thread')) <= 1 &&
+    (await page.evaluate(() => {
+      const find = (words: string): Element => [...document.querySelectorAll('.line.me')].find((l) => l.querySelector('.text')?.textContent === words)!;
+      const first = find('first in thread');
+      const tip = getComputedStyle(find('second in thread').querySelector('.rail.end')!, '::after');
+      return (
+        first.querySelector('.rail.down.gap') !== null &&
+        first.querySelector('.rail.mid') !== null &&
+        tip.borderTopLeftRadius === '50%' &&
+        tip.width === '2px'
+      );
+    })),
+  );
+  await press('Control+o', 'Control+o');
   await expect('a send in a thread is a jump point: Ctrl+O returns to the thread, caret in the message box', async () =>
     (await count('.over')) === 1 && (await focused()) === 'TEXTAREA',
   );
+  await press('Escape', 'Escape', 'Escape');
+
+  // ── Your own messages answering your own: everything is on the right, the line stays on the left ──
+  await jump('saved', 'Saved Messages');
   await press('Escape');
+  await expect('a reply straight under what it answers needs no quote: the line joins the two bubbles, middle to middle', async () =>
+    (await armOff('.rail.start', '.body', 'second note')) <= 1 &&
+    (await armOff('.rail.end', '.body', 'more on the second')) <= 1 &&
+    (await page.evaluate(() => {
+      const [, second, third] = [...document.querySelectorAll('.runs .line')];
+      const pane = document.querySelector('.runs')!.getBoundingClientRect();
+      const gap = third!.getBoundingClientRect().top - second!.getBoundingClientRect().bottom;
+      return (
+        third!.classList.contains('answer') &&
+        third!.querySelector('.quote') === null &&
+        second!.querySelector('.meta') === null &&
+        Math.abs(gap - parseFloat(getComputedStyle(third!.querySelector('.rail.end')!).getPropertyValue('--up'))) < 0.5 &&
+        [second!.querySelector('.rail.start')!, third!.querySelector('.rail.end')!].every(
+          (r) => Math.abs(r.getBoundingClientRect().left - pane.left) < 1,
+        )
+      );
+    })),
+  );
+  await expect('a reply further from what it answers: the quote on the right in blue, the line from its middle round to the reply\'s', async () =>
+    (await armOff('.rail.arm', '.quote', 'more on the first')) <= 1 &&
+    (await armOff('.rail.end', '.body', 'more on the first')) <= 1 &&
+    (await page.evaluate(() => {
+      const lines = [...document.querySelectorAll('.runs .line')];
+      const line = lines[3]!;
+      const quote = line.querySelector('.quote.mine')!;
+      const pane = document.querySelector('.runs')!.getBoundingClientRect();
+      const blue = getComputedStyle(document.querySelector('.replies')!).color;
+      return (
+        quote.textContent === 'first note' &&
+        getComputedStyle(quote).color === blue &&
+        Math.abs(quote.getBoundingClientRect().right - pane.right) < 1 &&
+        line.querySelector('.count .replies') === null &&
+        line.querySelector('.rail.down:not(.gap)') !== null &&
+        lines[0]!.querySelector('.meta .replies')?.textContent === '1 Reply' &&
+        document.querySelectorAll('.msg.above, .msg.below').length === 0
+      );
+    })),
+  );
+  await shot('self-replies');
 
   // ── Pictures, link cards, edits ──
   await jump('fournier', 'Amélie Fournier');
