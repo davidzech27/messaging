@@ -149,11 +149,21 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
       const side = document.querySelector('.side')!;
       const row = document.querySelector('.row.focused')!;
       const s = getComputedStyle(side);
+      const head = getComputedStyle(document.querySelector('.head')!);
+      const field = getComputedStyle(document.querySelector('textarea')!);
       const r = row.getBoundingClientRect();
       const box = side.getBoundingClientRect();
+      const light = matchMedia('(prefers-color-scheme: light)').matches;
       return (
         s.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        // Half a CSS pixel in the stylesheet: one device pixel on any screen (here, at 1x, a whole pixel).
         s.borderRightWidth === '1px' &&
+        (!light || s.borderRightColor === 'rgb(220, 223, 228)') &&
+        // The line under the header and the outline of the message box are the same line.
+        head.borderBottomWidth === s.borderRightWidth &&
+        head.borderBottomColor === s.borderRightColor &&
+        field.borderTopWidth === s.borderRightWidth &&
+        field.borderTopColor === s.borderRightColor &&
         r.left === box.left &&
         Math.abs(r.right - (box.right - 1)) < 0.5 &&
         getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)' &&

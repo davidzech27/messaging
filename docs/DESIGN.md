@@ -96,7 +96,11 @@ Framework: SolidJS 2.0.
 
 - The whole window is used: the chat list on the left (397px, narrowing with
   the window down to 300) and the chat across everything else, on one
-  background with a hairline between them.
+  background with a hairline between them. Hairlines are Instagram's as it
+  draws them on a Retina screen: `#dcdfe4`, one device pixel (`--hair`, half a
+  CSS pixel, which browsers draw as one device pixel at any zoom). The line
+  under the strip above the thread and the outline of the message box are the
+  same line.
 - No icons, no buttons, no logos, no network colours or badges, no shadows, no
   spinners, no toasts, no tooltips. The only lines are the hairline under the
   strip above the thread, the outline of the message box, and the outlines and

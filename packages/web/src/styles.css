@@ -13,6 +13,12 @@
   --row: #f4f5f7;
   --dim: #6c7179;
   --line: #dcdfe4;
+  /*
+   * Instagram's dividing lines are one device pixel on a Retina screen. Half a
+   * CSS pixel gives that: browsers never draw a border thinner than one device
+   * pixel, so it is one pixel at any zoom and on any screen.
+   */
+  --hair: 0.5px;
   /* Laid over a focused bubble, as Messages darkens the one you are acting on. */
   --veil: rgba(0, 0, 0, 0.16);
   --veil-mine: rgba(20, 20, 120, 0.3);
@@ -107,7 +113,7 @@ body {
   flex-direction: column;
   min-height: 0;
   padding-bottom: 44px;
-  border-right: 1px solid var(--line);
+  border-right: var(--hair) solid var(--line);
 }
 .find,
 .search {
@@ -216,7 +222,7 @@ body {
   align-items: center;
   column-gap: 12px;
   padding: 10px 20px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: var(--hair) solid var(--line);
 }
 .head .avatar {
   width: 36px;
@@ -718,7 +724,7 @@ body {
 }
 .box textarea {
   padding: var(--pad-y) 14px;
-  border: 1px solid var(--edge);
+  border: var(--hair) solid var(--line);
   border-radius: var(--round);
   font-size: var(--text);
   line-height: var(--leading);
