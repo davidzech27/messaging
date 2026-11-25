@@ -38,11 +38,6 @@ export function Thread(props: { chatId: string }) {
     else if (before.first !== list[0]?.id) transcript.scrollTop += height - before.height;
     before = { first: list[0]?.id, height };
   });
-  // The time column narrows the bubbles, which can make them taller.
-  createEffect(
-    () => times.get(),
-    () => followBottom(),
-  );
   const onScroll = (): void => {
     pinned.current = atBottom(transcript);
     // Following the bottom is not asking for history, however short the thread.
@@ -53,8 +48,7 @@ export function Thread(props: { chatId: string }) {
     <main class={['thread', { times: times.get(), threaded: focusedThread() !== null }]}>
       <Show when={chat()}>{(c) => <Head chat={c()} />}</Show>
       <div class="pane">
-        {/* The time column opens with a transition; the bottom is followed until it is done. */}
-        <div ref={transcript} class="transcript" onScroll={onScroll} onTransitionEnd={() => followBottom()}>
+        <div ref={transcript} class="transcript" onScroll={onScroll}>
           <Runs messages={messages()} group={group()} live={live()} threads={replies()} active={focusedThread() === null} />
         </div>
         <Show when={focusedThread()}>{(list) => <Over messages={list()} group={group()} live={live()} />}</Show>
@@ -166,14 +160,22 @@ function Runs(props: RunsProps) {
     const t = props.threads;
     const byId = new Map(props.messages.map((m) => [m.id, m]));
     const out = new Map<string, Around>();
-    /** Thread root to how many of its replies follow it directly, joined to it by the line. */
+    /** Thread root to how many of its replies follow it in one unbroken run of joined bubbles. */
     const joined = new Map<string, number>();
+    /** A message to the root whose unbroken run it is part of. */
+    const chain = new Map<string, string>();
     const mine = (m: Message): boolean => m.sender.isMe && m.kind !== 'notice';
+    const join = (m: Message, before: Message, root: string | undefined): void => {
+      const head = before.id === root ? root : chain.get(before.id);
+      if (head === undefined) return;
+      chain.set(m.id, head);
+      joined.set(head, (joined.get(head) ?? 0) + 1);
+    };
 
     let prev: Message | undefined;
     for (const run of runs()) {
       /** The group of replies being walked: consecutive replies in one thread, from one sender. */
-      let open: { root: string | null; last: Around; counted: string | null } | null = null;
+      let open: { root: string | null; last: Around } | null = null;
       run.messages.forEach((m, i) => {
         const a: Around = { ...ALONE, rail: { ...NO_RAIL }, replies: t?.replies.get(m.id) ?? 0 };
         out.set(m.id, a);
@@ -193,26 +195,20 @@ function Runs(props: RunsProps) {
             a.rail.bridge = true;
             open.last = a;
           }
-          if (open.counted) joined.set(open.counted, (joined.get(open.counted) ?? 0) + 1);
+          join(m, before!, root);
           return;
         }
-        // Straight under the very message it answers, with nothing in between: the line joins the two bubbles.
-        const direct = before !== undefined && before.id === m.replyToId && (i > 0 || (run.time === null && run.name === null));
-        if (direct) {
+        // Straight under another message of its thread, with at most a name between them: the line joins the two bubbles.
+        const sameThread = root !== undefined && before !== undefined && t!.rootOf.get(before.id) === root;
+        if (sameThread && (i > 0 || run.time === null)) {
           const origin = out.get(before!.id)!;
           if (mine(before!)) origin.rail.start = true;
           origin.rail.pass = true;
           a.answer = true;
           a.rail.row = mine(m) ? 'end' : 'tick';
           a.rail.bridge = true;
-          const counted = before!.id === root ? root : null;
-          if (counted) joined.set(counted, (joined.get(counted) ?? 0) + 1);
-          open = { root: root ?? null, last: a, counted };
-          return;
-        }
-        // Straight after another message of the same thread: nothing needs saying.
-        if (root !== undefined && before !== undefined && t!.rootOf.get(before.id) === root) {
-          open = null;
+          join(m, before!, root);
+          open = { root: root ?? null, last: a };
           return;
         }
         const target = byId.get(m.replyToId!);
@@ -227,7 +223,7 @@ function Runs(props: RunsProps) {
         a.rail.down = quoteMine ? 'full' : 'gap';
         // A reply on the left is met from above by the piece under the quote.
         if (mine(m)) a.rail.row = 'end';
-        open = { root: root ?? null, last: a, counted: null };
+        open = { root: root ?? null, last: a };
       });
     }
     // A message whose replies all hang directly off it needs no count.
@@ -257,12 +253,15 @@ function Runs(props: RunsProps) {
         {(run) => (
           <section class={{ me: run().me }}>
             <Show when={run().time}>{(time) => <div class="sep">{separator(time(), now.get())}</div>}</Show>
-            <Show when={run().name}>{(name) => <bdi class="label">{name()}</bdi>}</Show>
+            <Show when={run().name}>
+              {(name) => <bdi class={['label', { railed: around().get(run().messages[0]!.id)?.answer }]}>{name()}</bdi>}
+            </Show>
             <For each={run().messages} keyed={(m) => m.id}>
               {(m) => (
                 <MessageRow
                   message={m()}
                   around={around().get(m().id) ?? ALONE}
+                  named={run().name !== null && run().messages[0]!.id === m().id}
                   focused={props.active && m().id === focusedMessage.get()}
                   live={props.live}
                 />
@@ -289,6 +288,8 @@ const countLabel = (n: number): string => (n === 1 ? '1 Reply' : `${n} Replies`)
 interface RowProps {
   message: Message;
   around: Around;
+  /** The sender's name sits just above this message. */
+  named: boolean;
   focused: boolean;
   live: boolean;
 }
@@ -318,6 +319,7 @@ function MessageRow(props: RowProps) {
     const t = text();
     return t !== null && pictures().length + files().length + cards().length === 0 && emojiOnly(t);
   });
+  const junction = (): boolean => props.around.rail.start && props.around.rail.row === 'end';
   /** Into the thread, by pointer: the message takes focus first, as `l` would find it. */
   const open = (root: string | null): void => {
     if (root === null) return;
@@ -335,6 +337,7 @@ function MessageRow(props: RowProps) {
           chips: props.message.reactions.length > 0,
           lead: props.around.lead !== null,
           answer: props.around.answer,
+          named: props.around.answer && props.named,
           railed: props.around.rail.pass,
         },
       ]}
@@ -362,14 +365,15 @@ function MessageRow(props: RowProps) {
       <Show when={props.around.rail.down !== 'none'}>
         <span class={['rail', 'down', { gap: props.around.rail.down === 'gap' }]} />
       </Show>
+      {/* Where the line both arrives at a bubble on the right and leaves it for the next reply, it runs straight past with one arm. */}
       <Show when={props.around.rail.start}>
-        <span class="rail start" />
+        <span class={['rail', junction() ? 'branch' : 'start']} />
       </Show>
       <Show when={props.around.rail.pass}>
         <span class="rail pass" />
       </Show>
       <Show when={props.around.rail.row !== 'none'}>
-        <span class={['rail', props.around.rail.row, { bridge: props.around.rail.bridge }]} />
+        <span class={['rail', junction() ? 'mid' : props.around.rail.row, { bridge: props.around.rail.bridge }]} />
       </Show>
       <div
         ref={el}
@@ -424,8 +428,11 @@ function MessageRow(props: RowProps) {
           </Show>
         </div>
       </Show>
-      <Show when={times.get() && !notice()}>
-        <time class="at">{clock(props.message.ts)}</time>
+      {/* Always there, out of sight past the right edge, so it can slide in and out with the bubbles (`t`). */}
+      <Show when={!notice()}>
+        <span class="at">
+          <time>{clock(props.message.ts)}</time>
+        </span>
       </Show>
     </div>
   );

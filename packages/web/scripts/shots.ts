@@ -126,6 +126,41 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
         getComputedStyle(document.querySelector('.list span.avatar')!, '::before').content === '"TR"',
     ),
   );
+  await expect('the list is laid out as Instagram\'s: 72px rows, 56px pictures, 24px in from the edges, 14px names over 12px lines', () =>
+    page.evaluate(() => {
+      const row = document.querySelector('.row')!;
+      const r = row.getBoundingClientRect();
+      const avatar = row.querySelector('.avatar')!.getBoundingClientRect();
+      const name = getComputedStyle(row.querySelector('.name')!);
+      const under = getComputedStyle(row.querySelector('.under')!);
+      return (
+        r.height === 72 &&
+        avatar.width === 56 &&
+        avatar.height === 56 &&
+        avatar.left - r.left === 24 &&
+        row.querySelector('.who')!.getBoundingClientRect().left - avatar.right === 12 &&
+        name.fontSize === '14px' &&
+        under.fontSize === '12px'
+      );
+    }),
+  );
+  await expect('one background, a hairline between list and chat, and the focused row tinted from edge to edge', () =>
+    page.evaluate(() => {
+      const side = document.querySelector('.side')!;
+      const row = document.querySelector('.row.focused')!;
+      const s = getComputedStyle(side);
+      const r = row.getBoundingClientRect();
+      const box = side.getBoundingClientRect();
+      return (
+        s.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        s.borderRightWidth === '1px' &&
+        r.left === box.left &&
+        Math.abs(r.right - (box.right - 1)) < 0.5 &&
+        getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+        getComputedStyle(row).borderTopLeftRadius === '0px'
+      );
+    }),
+  );
   await expect('the search field is always there, and empty', async () =>
     (await page.locator('.find').getAttribute('placeholder')) === 'Search' && (await focused()) === 'BODY',
   );
@@ -280,6 +315,21 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('Escape', 'J');
   await expect('Esc then J focuses the newest message', async () =>
     (await focused()) === 'BODY' && (await text('.msg.focused')) === (await lastMessage()),
+  );
+  await expect('the focused message is a darker bubble with its words untouched, not a ring', () =>
+    page.evaluate(() => {
+      const focusedMsg = document.querySelector('.msg.focused')!;
+      const veil = (m: Element): string => getComputedStyle(m.querySelector('.body')!, '::before').backgroundColor;
+      const other = [...document.querySelectorAll('.msg:not(.focused)')].pop()!;
+      const text = (m: Element): string => getComputedStyle(m.querySelector('.text')!).color;
+      return (
+        getComputedStyle(focusedMsg).outlineStyle === 'none' &&
+        veil(focusedMsg) !== 'rgba(0, 0, 0, 0)' &&
+        getComputedStyle(other.querySelector('.body')!, '::before').content === 'none' &&
+        getComputedStyle(focusedMsg.querySelector('.body')!, '::before').zIndex === '-1' &&
+        text(focusedMsg) === text(other)
+      );
+    }),
   );
   await press('k', 'ArrowUp', 'j');
   await expect('arrows and j/k move through messages', async () => (await text('.msg.focused')).startsWith('not me'));
@@ -698,16 +748,55 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   );
 
   // ── Times: `t` tapped keeps them on, held shows them only while it is down ──
-  const times = (): Promise<number> => count('.at');
+  /** How many messages have their time in view: slid in from past the right edge of its window. */
+  const times = (): Promise<number> =>
+    page.evaluate(
+      () =>
+        [...document.querySelectorAll('.at')].filter((at) => {
+          const time = at.firstElementChild!;
+          return getComputedStyle(time).visibility === 'visible' && time.getBoundingClientRect().left < at.getBoundingClientRect().right - 1;
+        }).length,
+    );
+  /** Where a time is, measured from the right edge of its own message's bubble, mid-slide or not. */
+  const timeFromBubble = (): Promise<number> =>
+    page.evaluate(() => {
+      const line = document.querySelector('.line.me')!;
+      return Math.round(line.querySelector('.at time')!.getBoundingClientRect().left - line.querySelector('.msg')!.getBoundingClientRect().right);
+    });
+  const fromBubble = await timeFromBubble();
   const mineRight = (): Promise<number> =>
     page.evaluate(() => Math.round(document.querySelector('.msg.me')!.getBoundingClientRect().right));
   const edge = await mineRight();
+  // Watch one of your bubbles and its time from before the key goes down until the slide is over.
+  await page.evaluate(() => {
+    const line = document.querySelector('.line.me')!;
+    const seen: Array<[number, number]> = [];
+    (window as unknown as { __slide: typeof seen }).__slide = seen;
+    const start = performance.now();
+    const sample = (): void => {
+      seen.push([line.querySelector('.msg')!.getBoundingClientRect().right, line.querySelector('.at time')!.getBoundingClientRect().left]);
+      if (performance.now() - start < 450) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
   await page.keyboard.down('t');
   await expect('t down: every message shows its time, to the right of the bubbles', async () =>
-    (await times()) === (await count('.msg')) && /^\d{1,2}:\d\d [AP]M$/.test(await text('.at')),
+    (await times()) === (await count('.msg:not(.notice)')) && (await times()) > 0 && /^\d{1,2}:\d\d [AP]M$/.test(await text('.at')),
   );
-  await expect('and your bubbles make room for the column', async () => (await mineRight()) === edge - 84);
   await page.waitForTimeout(260);
+  const slide = await page.evaluate(() => (window as unknown as { __slide: Array<[number, number]> }).__slide);
+  await expect('the bubble moves in steps, not in one jump, and its time is beside it at every step', async () => {
+    const between = slide.filter(([right]) => right < edge - 2 && right > edge - 84);
+    return between.length >= 3 && slide.every(([right, time]) => Math.abs(time - right - fromBubble) <= 0.5) && (await timeFromBubble()) === fromBubble;
+  });
+  await expect('and your bubbles end up a column to the left, the same size', async () => (await mineRight()) === edge - 86);
+  await expect('the slide takes 200ms and resizes nothing', () =>
+    page.evaluate(() => {
+      const msg = getComputedStyle(document.querySelector('.line.me .msg')!);
+      const time = getComputedStyle(document.querySelector('.at time')!);
+      return msg.transitionProperty === 'left' && msg.transitionDuration === '0.2s' && time.transitionDuration.startsWith('0.2s') && msg.transitionTimingFunction === time.transitionTimingFunction.split(',')[0];
+    }),
+  );
   await page.keyboard.up('t');
   await expect('held: the times go when the key is let go', async () => (await times()) === 0 && (await mineRight()) === edge);
   await press('t');
@@ -923,6 +1012,52 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
     })),
   );
   await shot('self-replies');
+
+  // ── More shapes of reply: both ways round in a chat of two, and across people in a group ──
+  await jump('sanna', 'Sanna Virtanen');
+  await press('Escape');
+  const rails = (words: string): Promise<string> =>
+    page.evaluate((w) => {
+      const line = [...document.querySelectorAll('.runs .line')].find((l) => l.querySelector('.msg .text')?.textContent === w);
+      return [...(line?.querySelectorAll('.rail') ?? [])].map((r) => r.className.replace('rail ', '')).sort().join(',');
+    }, words);
+  await expect('your message answered straight underneath by theirs: an arm from yours, down the left, onto the top of theirs', async () =>
+    (await rails('which room is it')) === 'pass,start' &&
+    (await rails('the one upstairs, by the kitchen')) === 'tick bridge' &&
+    (await armOff('.rail.start', '.body', 'which room is it')) <= 1 &&
+    (await page.evaluate(() => {
+      const line = [...document.querySelectorAll('.runs .line')].find((l) => l.querySelector('.text')?.textContent === 'the one upstairs, by the kitchen')!;
+      const tick = line.querySelector('.rail.tick')!.getBoundingClientRect();
+      const before = getComputedStyle(line.querySelector('.rail.tick')!, '::before');
+      return Math.abs(tick.top + parseFloat(before.top) + parseFloat(before.height) - line.querySelector('.msg')!.getBoundingClientRect().top) < 1;
+    })),
+  );
+  await expect('where the line arrives at a bubble and leaves it again, it runs straight past with one arm', async () =>
+    (await rails('that plan is upside down, by the way')) === 'branch,down gap,mid,pass' &&
+    (await armOff('.rail.branch', '.body', 'that plan is upside down, by the way')) <= 1 &&
+    (await rails('ha, so it is')) === 'tick bridge',
+  );
+  await expect('a picture is quoted by what it is', async () =>
+    page.evaluate(() => [...document.querySelectorAll('.quote')].some((q) => q.textContent === 'image')),
+  );
+  await shot('replies-both-ways');
+  await jump('supper', 'Supper on the 28th');
+  await press('Escape');
+  await expect('in a group, a reply joined to the message above keeps its sender\'s name, which steps aside for the line', () =>
+    page.evaluate(() => {
+      const line = [...document.querySelectorAll('.runs .line')].find((l) => l.querySelector('.text')?.textContent?.startsWith('I can fetch the bread'))!;
+      const label = line.previousElementSibling!;
+      return (
+        line.classList.contains('answer') &&
+        line.classList.contains('named') &&
+        label.classList.contains('railed') &&
+        label.textContent === 'Milo Brandt' &&
+        getComputedStyle(label).paddingLeft === '24px' &&
+        line.querySelector('.rail.tick') !== null
+      );
+    }),
+  );
+  await shot('replies-group');
 
   // ── Pictures, link cards, edits ──
   await jump('fournier', 'Amélie Fournier');

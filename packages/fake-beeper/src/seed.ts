@@ -356,13 +356,19 @@ class Builder {
       t -= Math.floor((1 + rnd() * maxGapMin) * MIN);
     }
     times.reverse();
-    for (const at of times) {
+    const ids: string[] = [];
+    times.forEach((at, i) => {
       const from = senders[Math.floor(rnd() * senders.length)] ?? null;
       const text = PHRASES[Math.floor(rnd() * PHRASES.length)]!;
       const o: MsgOpts = { from, text, at };
       if (from === null) o.seen = rnd() < 0.5 ? true : new Date(at + 5 * MIN).toISOString();
-      this.msg(rec, o);
-    }
+      // Some are replies, by position alone (the random sequence is left as it was): to the message
+      // just before, to one a few back, and now and then to an earlier reply, which makes a longer thread.
+      const back = i % 7 === 4 ? 1 : i % 11 === 9 ? 4 : i % 13 === 12 ? 2 : 0;
+      const target = back > 0 ? ids[i - back] : undefined;
+      if (target !== undefined) o.replyTo = target;
+      ids.push(this.msg(rec, o));
+    });
   }
 
   image(name: string, color: [number, number, number], w = 640, h = 480): BAttachment {

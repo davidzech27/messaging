@@ -9,7 +9,8 @@ messaging apps he likes best:
 - **Colour: iMessage's.** Blue for his own bubbles, grey for everyone else's.
 - **Replies and threads: iMessage's**, measured from his screenshots, drawn
   with the bubble shape above (so no tails).
-- **The chat list and the strip above the thread: Instagram's.**
+- **The chat list and the strip above the thread: Instagram's** (the web app),
+  measure for measure.
 
 Anything neither app has (focus, the status line, jumps) stays as quiet as it
 can be. He will design the triage model himself: build no "done", no snooze,
@@ -93,8 +94,9 @@ Framework: SolidJS 2.0.
 
 ## Hard rules
 
-- The whole window is used: the chat list on the left (340px, on a slightly
-  different shade) and the chat across everything else.
+- The whole window is used: the chat list on the left (397px, narrowing with
+  the window down to 300) and the chat across everything else, on one
+  background with a hairline between them.
 - No icons, no buttons, no logos, no network colours or badges, no shadows, no
   spinners, no toasts, no tooltips. The only lines are the hairline under the
   strip above the thread, the outline of the message box, and the outlines and
@@ -103,10 +105,10 @@ Framework: SolidJS 2.0.
   box, 15 for names, 13 for previews and reply counts, 12 for times and labels,
   11 in quotes. Two weights.
 - Colours: ink, muted, the bubble grey, one blue (own bubbles, unread dot,
-  reply counts, focus ring) and one red used ONLY for errors. All of them, and
+  reply counts) and one red used ONLY for errors. All of them, and
   the bubble measures, are variables at the top of `styles.css`.
 - Light and dark from `prefers-color-scheme`.
-- One transition: the time column opening (180ms). Nothing else moves.
+- One transition: times sliding in and out (200ms). Nothing else moves.
 - Empty states are empty.
 - The mouse works (click a row or a message to focus it, click a reply count or
   a quote to open its thread, wheel scrolls) but nothing is designed for it. No
@@ -118,18 +120,20 @@ Framework: SolidJS 2.0.
 
 ## Regions
 
-**List.** A search field, always there, then one row per chat: a round picture
-(44px; initials on grey when there is none), the name, and under it one line of
-what was said last followed by how long ago: `we're otw · 4d`. The words give
-way with an ellipsis; the time never does. Times are relative because exact
-ones are in the thread: `now`, `5m`, `4h`, `3d`, `2w`, `1y`. The line is
-`You: ` for your own message, the sender's first name in a group, the media
-kind when there is no text, `Draft: ` when a draft is held. An unread chat has
-a heavier name, its line in ink and heavier too, and a blue dot at the far
-right; with more than one unread the line is the count, `2 new messages`. When
-two rows share a name, each also says its network in muted text after the name.
-The focused chat has a rounded tint and keeps it while focus is in the message
-box. Ordered by `lastActivity`, newest first.
+**List.** Instagram's, measure for measure. A search field, always there (40px
+tall, a pill, 16px in from the edges), then one row per chat. Rows are 72px
+tall with 24px either side: a round picture (56px; initials on grey when there
+is none), 12px, then the name (14/18) over one line (12/16, 4px below) of what
+was said last followed by how long ago: `we're otw · 4d`. The words give way
+with an ellipsis; the time never does. Times are relative because exact ones
+are in the thread: `now`, `5m`, `4h`, `3d`, `2w`, `1y`. The line is `You: ` for
+your own message, the sender's first name in a group, the media kind when there
+is no text, `Draft: ` when a draft is held. An unread chat has a heavier name,
+its line in ink and heavier too, and an 8px blue dot at the far right; with
+more than one unread the line is the count, `2 new messages`. When two rows
+share a name, each also says its network in muted text after the name. The
+focused chat is tinted from edge to edge, square, and keeps the tint while
+focus is in the message box. Ordered by `lastActivity`, newest first.
 
 **Above the thread.** Picture (36px), name, and a muted second line that fits
 within the picture's height: the network and how the person is reached
@@ -174,11 +178,13 @@ buttons yet.
   - *The count.* If the thread has more than one reply, `3 Replies` sits under
     the quote (beside the line for a quote on the left, right-aligned for one on
     the right). One reply is the one right there, so nothing is said.
-  - *Straight under what it answers,* with nothing between them, a reply needs
-    no quote: the line joins the two bubbles themselves, 18px apart, and the
-    message answered shows no reply count unless it has other replies elsewhere.
-  - A reply that comes straight after another reply of its thread gets none of
-    this.
+  - *Straight under another message of its thread* (what it answers, or an
+    earlier reply), with nothing between them but perhaps the sender's name, a
+    reply needs no quote: the line joins the two bubbles themselves, 18px
+    apart. In a group the name stays, stepping aside for the line. A message
+    whose replies all follow it this way shows no reply count.
+  - Where the line arrives at a bubble on the right and leaves it again for
+    the next reply, it runs straight past with a single arm.
 - *A focused thread* is the same bubbles with no quotes, lines or counts, over
   the transcript blurred (18px) and faded.
 - *Pictures* are shown in the bubble, at most 320 by 360, sized before they
@@ -191,9 +197,15 @@ buttons yet.
 - Someone else's deleted message is a muted `deleted`; your own are not shown
   at all. Notices are small, muted, centred, without a bubble. `queued` and
   `sending` dim the bubble.
-- The focused message has a 2px blue ring, 2px off the bubble.
-- With times on (`t`), a column 84px wide opens on the right and each message's
-  time sits in it, level with its bubble.
+- The focused message is a darker bubble, as Messages shows the one being
+  acted on: a darkening laid over the bubble's colour and under its words,
+  which stay as they were (grey goes a step darker, blue goes deep blue).
+  Pictures are dimmed; a notice or a lone emoji, having no bubble, gains one.
+  No ring.
+- With times on (`t`), everything of yours slides 86px to the left and each
+  message's time slides in from the right edge with it, as one piece (same
+  distance, 200ms, same curve), level with its bubble. Nothing changes size on
+  the way, so no text rewraps; other people's bubbles stay where they are.
 
 **Message box.** An auto-growing textarea in a rounded outline, whose muted
 placeholder is the chat's network. While replying, the message being answered
@@ -244,7 +256,7 @@ Focus is always in exactly one of three places.
 | `Esc` | focus the chat row; with a thread focused, the thread's messages |
 | `Cmd+Z` / `Ctrl+Z` (box empty, within 15 s of your last send in this chat) | unsend it and put its text back |
 
-**Transcript** (a message is focused, marked by a blue ring):
+**Transcript** (a message is focused: its bubble is darker):
 
 | Key | Action |
 |---|---|

@@ -5,13 +5,17 @@
 :root {
   color-scheme: light dark;
   --bg: #ffffff;
-  --side: #f5f5f7;
   --ink: #111113;
   --muted: #8a8a8e;
-  /* Their bubbles, reaction chips, the search field. */
+  /* Their bubbles and reaction chips. */
   --tint: #e9e9eb;
-  --row: #e4e4e8;
-  --line: #e2e2e6;
+  /* The list, after Instagram: the focused row and the search field, the second line of a row, the dividing lines. */
+  --row: #f4f5f7;
+  --dim: #6c7179;
+  --line: #dcdfe4;
+  /* Laid over a focused bubble, as Messages darkens the one you are acting on. */
+  --veil: rgba(0, 0, 0, 0.16);
+  --veil-mine: rgba(20, 20, 120, 0.3);
   /* Outlines (quotes, the message box), and the line that ties a reply to what it answers: opaque, so overlapping pieces do not show. */
   --edge: #d4d4d9;
   --rail: #dedee2;
@@ -26,17 +30,18 @@
   --pad-x: 12px;
   --round: 18px;
   --tight: 4px;
-  --gutter: 0px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #161618;
-    --side: #1e1e21;
     --ink: #f2f2f4;
     --muted: #8e8e93;
     --tint: #2c2c30;
-    --row: #2f2f34;
+    --row: #26262a;
+    --dim: #a8a8ad;
     --line: #2a2a2e;
+    --veil: rgba(255, 255, 255, 0.16);
+    --veil-mine: rgba(10, 10, 90, 0.34);
     --edge: #46464b;
     --rail: #3a3a3f;
     --blue: #0a84ff;
@@ -58,7 +63,7 @@ body {
 }
 #app {
   display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
+  grid-template-columns: clamp(300px, 28vw, 397px) minmax(0, 1fr);
   height: 100vh;
 }
 
@@ -95,27 +100,32 @@ body {
 }
 
 /* ───────────── The list ───────────── */
+/* Instagram's, measure for measure: 72px rows, 56px pictures, 24px in from the edges, 14px names over 12px lines. */
 
 .side {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 12px 8px 44px;
-  background: var(--side);
+  padding-bottom: 44px;
+  border-right: 1px solid var(--line);
 }
 .find,
 .search {
   flex: none;
-  margin: 0 8px 8px;
-  padding: 7px 12px;
-  border-radius: 10px;
+  height: 40px;
+  margin: 8px 16px 9px;
+  padding: 0 16px;
+  border-radius: 20px;
   background: var(--row);
 }
 .side input {
   width: auto;
 }
+.side ::placeholder {
+  color: var(--dim);
+}
 .note {
-  padding: 0 20px 8px;
+  padding: 0 32px 8px;
 }
 .list {
   flex: 1;
@@ -131,8 +141,8 @@ body {
   display: flex;
   align-items: center;
   column-gap: 12px;
-  padding: 8px 12px;
-  border-radius: 12px;
+  height: 72px;
+  padding: 0 24px;
 }
 .row.focused {
   background: var(--row);
@@ -141,13 +151,13 @@ body {
   flex: none;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   background: #9c9ca3;
   object-fit: cover;
   color: #fff;
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 600;
   user-select: none;
 }
@@ -163,13 +173,18 @@ body {
   display: flex;
   white-space: pre;
 }
+.name {
+  font-size: 14px;
+  line-height: 18px;
+}
 .name > .muted {
   flex: none;
 }
 .under {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 18px;
+  margin-top: 4px;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 16px;
 }
 /* Only the words give way; the time is always whole. */
 .ago {
@@ -207,6 +222,10 @@ body {
   width: 36px;
   height: 36px;
   font-size: 13px;
+}
+.head .who > .strong {
+  font-size: 15px;
+  line-height: 20px;
 }
 .pane {
   position: relative;
@@ -261,30 +280,70 @@ body {
 
 /*
  * One message. Rows: the quote it answers, the reply count beside the line down
- * from the quote, the bubble, and what is said under it. The second column is
- * the time, when times are shown.
+ * from the quote, the bubble, and what is said under it.
  */
 .line {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--gutter);
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
-  transition: grid-template-columns 0.18s ease;
 }
 .line.me {
   justify-items: end;
 }
-.thread.times {
-  --gutter: 84px;
+
+/*
+ * Times (`t`). Everything of yours slides left by the width of the time column
+ * and each message's time slides in from the right edge with it, as one piece:
+ * same distance, same duration, same curve. Nothing changes size, so no text
+ * rewraps on the way. (`left`, not a transform: a transform would cut your
+ * bubbles loose from the gradient laid over the window.)
+ */
+.thread {
+  --times: 86px;
+  --slide: 200ms ease;
 }
+.line.me > .msg,
+.line.me > .meta,
+.quote.mine,
+.count.mine,
+.at > time {
+  position: relative;
+  /* Stated, because a transition cannot start from `auto`. */
+  left: 0;
+  transition: left var(--slide);
+}
+.times .line.me > .msg,
+.times .line.me > .meta,
+.times .quote.mine,
+.times .count.mine {
+  left: calc(-1 * var(--times));
+}
+/* A window onto the column, at the right end of the bubble's row; the time waits just outside it. */
 .at {
-  grid-area: 3 / 2;
-  align-self: center;
+  grid-area: 3 / 1;
   justify-self: end;
-  width: 66px;
+  align-self: center;
+  width: var(--times);
+  overflow: hidden;
+  pointer-events: none;
   color: var(--muted);
   font-size: 12px;
   line-height: 16px;
   white-space: nowrap;
+}
+.at > time {
+  display: block;
+  left: var(--times);
+  padding-left: 20px;
+  visibility: hidden;
+  transition:
+    left var(--slide),
+    visibility 0s 200ms;
+}
+.times .at > time {
+  left: 0;
+  visibility: visible;
+  transition: left var(--slide);
 }
 
 .msg {
@@ -311,6 +370,7 @@ body {
   border-bottom-right-radius: var(--tight);
 }
 .body {
+  position: relative;
   overflow: hidden;
   border-radius: inherit;
   background: var(--tint);
@@ -328,9 +388,27 @@ body {
 .msg.pending {
   opacity: 0.55;
 }
-.msg.focused {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
+/*
+ * The focused message is darker, as Messages shows the one being acted on. The
+ * darkening lies over the bubble's colour and under its words, which stay as they
+ * were; pictures are dimmed themselves. Where there is no bubble (a notice, a
+ * lone emoji) it shows as one.
+ */
+.body {
+  isolation: isolate;
+}
+.msg.focused > .body::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--veil);
+}
+.msg.me.focused > .body::before {
+  background: var(--veil-mine);
+}
+.msg.focused img {
+  filter: brightness(0.82);
 }
 .text,
 .file {
@@ -532,6 +610,29 @@ body {
 .rail.start::after {
   top: calc(50% - 1px);
 }
+/* One arm off a line that carries straight on. */
+.rail.branch {
+  grid-row: 3;
+}
+.rail.branch::before {
+  top: calc(50% - 1px);
+  bottom: auto;
+  height: 2px;
+  border: 0;
+  background: var(--rail);
+}
+.rail.branch::after {
+  top: calc(50% - 1px);
+  right: -1px;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: var(--rail);
+}
+.line.chips > .rail.branch::before,
+.line.chips > .rail.branch::after {
+  top: calc(50% - 12px);
+}
 /* Under the quote. Below a quote on the left it starts a little way down, with a round end. */
 .rail.down {
   grid-row: 2;
@@ -584,6 +685,16 @@ body {
 }
 .line.answer > .rail {
   --up: 18px;
+}
+/* With the sender's name in between, the name is the gap, and it steps aside for the line. */
+.line.answer.named {
+  margin-top: 0;
+}
+.line.answer.named > .rail {
+  --up: 30px;
+}
+.label.railed {
+  padding-left: 24px;
 }
 /* Reactions hang below the bubble inside its row, which moves the bubble's middle up. */
 .line.chips > .rail.end::before,
