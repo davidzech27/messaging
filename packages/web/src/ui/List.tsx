@@ -1,7 +1,7 @@
-import { createMemo, createSignal, For, onSettled, Show } from 'solid-js';
+import { createMemo, createSignal, For, onSettled, Show, untrack } from 'solid-js';
 import type { Chat, SearchResponse } from '@bxs/contract';
 import type { Command } from '../model.ts';
-import { oneLine, parseCommand, previewLine } from '../model.ts';
+import { oneLine, parseCommand, previewLine, reachLine } from '../model.ts';
 import { resetDryRun, setMode } from '../actions.ts';
 import { api } from '../api.ts';
 import { closeSearch, focusBox, focusChat, focusRow, openSearch } from '../nav.ts';
@@ -10,16 +10,23 @@ import { loadList } from '../sync.ts';
 import { ago } from '../time.ts';
 import { isComposing } from './dom.ts';
 import { Row } from './Row.tsx';
-import { inbox, now, search } from './state.ts';
+import { inbox, now, search, searchRows } from './state.ts';
 
 const NEAR_END_PX = 600;
 const TYPE_AHEAD_MS = 60;
+const NEAR_END_ROWS = 10;
 const NOTHING: SearchResponse = { chats: [], messages: [] };
 
-/** The search field, and under it the inbox, one row per chat; or, while searching, the results. */
+/**
+ * The search field, and under it the inbox, one row per chat. While searching the
+ * rows are results; with the bar still empty they are the same chats in the same
+ * order, said the way results are, so nothing moves until something is typed.
+ */
 export function List(props: { shown: string | null }) {
   let el!: HTMLElement;
   const items = createMemo(inbox);
+  const searching = createMemo(() => search.get() !== null);
+  const found = createMemo(() => search.get()?.results ?? null);
   /** Names that more than one row has: those rows also say their network. */
   const shared = createMemo(() => {
     const seen = new Set<string>();
@@ -34,22 +41,28 @@ export function List(props: { shown: string | null }) {
   return (
     <aside class="side">
       <Show
-        when={search.get()}
-        fallback={<input class="find" placeholder="Search" readonly tabindex={-1} onFocus={() => openSearch()} />}
+        when={searching()}
+        fallback={
+          <div class="finder">
+            <input class="find" placeholder="Search" readonly tabindex={-1} onFocus={() => openSearch()} />
+          </div>
+        }
       >
         <SearchField />
       </Show>
       <nav ref={el} class="list" onScroll={onScroll}>
         <Show
-          when={search.get()}
+          when={found()}
           fallback={
             <For each={items()} keyed={(chat) => chat.id}>
-              {(chat) => (
+              {(chat, i) => (
                 <ChatRow
                   chat={chat()}
+                  result={searching()}
                   network={shared().has(chat().title)}
                   focused={chat().id === props.shown}
                   onFocusChat={() => {
+                    if (search.get()) return void search.set({ results: null, at: i() });
                     focusChat(chat().id);
                     focusRow();
                   }}
@@ -65,18 +78,26 @@ export function List(props: { shown: string | null }) {
   );
 }
 
-function ChatRow(props: { chat: Chat; network?: boolean; focused: boolean; onFocusChat(): void }) {
+/** `result`: as a search result, which says who and how they are reached, not what was said last. */
+function ChatRow(props: { chat: Chat; result?: boolean; network?: boolean; focused: boolean; onFocusChat(): void }) {
   return (
-    <Row
-      name={props.chat.title}
-      avatar={props.chat.avatar}
-      network={props.network ? props.chat.network : null}
-      unread={props.chat.unread}
-      preview={previewLine(props.chat)}
-      ago={ago(props.chat.lastActivity, now.get())}
-      focused={props.focused}
-      onFocusChat={props.onFocusChat}
-    />
+    <Show
+      when={props.result}
+      fallback={
+        <Row
+          name={props.chat.title}
+          avatar={props.chat.avatar}
+          network={props.network ? props.chat.network : null}
+          unread={props.chat.unread}
+          preview={previewLine(props.chat)}
+          ago={ago(props.chat.lastActivity, now.get())}
+          focused={props.focused}
+          onFocusChat={props.onFocusChat}
+        />
+      }
+    >
+      <Row name={props.chat.title} avatar={props.chat.avatar} detail={reachLine(props.chat)} focused={props.focused} onFocusChat={props.onFocusChat} />
+    </Show>
   );
 }
 
@@ -86,17 +107,21 @@ function SearchField() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** Counts lookups, so a slow answer to an old query is not shown over a newer one. */
   let asked = 0;
+  /** The lookup whose answer is on screen. Behind `asked` while one is on its way. */
+  let answered = 0;
   /** The line under a command: a confirmation being asked for, or a complaint. */
   const [note, setNote] = createSignal<{ text: string; error: boolean } | null>(null);
   /** The command a first Enter armed. A plain variable: a signal would not read back until the next flush. */
   let armed: Command | null = null;
+  /** The row that was focused when search opened: where focus rests again whenever the bar is emptied. */
+  const home = untrack(() => search.get()?.at ?? -1);
 
   onSettled(() => {
     input.focus();
     return () => clearTimeout(timer);
   });
 
-  const show = (found: SearchResponse, index: number): void => {
+  const show = (found: SearchResponse | null, index: number): void => {
     if (search.get()) search.set({ results: found, at: index });
   };
 
@@ -106,17 +131,29 @@ function SearchField() {
     armed = null;
     setNote(null);
     clearTimeout(timer);
-    if (q.startsWith('>') || q.trim() === '') return show(NOTHING, 0);
-    timer = setTimeout(() => {
-      api.search(q.trim()).then(
-        (found) => {
-          if (mine !== asked) return;
-          applyChats(found.chats);
-          show(found, 0);
-        },
-        () => {},
-      );
-    }, TYPE_AHEAD_MS);
+    // An empty bar is the list as it was; a command line has no rows.
+    if (q.trim() === '' || q.startsWith('>')) {
+      answered = mine;
+      return show(q.trim() === '' ? null : NOTHING, q.trim() === '' ? home : 0);
+    }
+    timer = setTimeout(() => void lookup(q, mine), TYPE_AHEAD_MS);
+  };
+
+  const lookup = (q: string, mine: number): Promise<void> =>
+    api.search(q.trim()).then(
+      (found) => {
+        if (mine !== asked) return;
+        applyChats(found.chats);
+        answered = mine;
+        show(found, 0);
+      },
+      () => {},
+    );
+
+  /** The focused result becomes the focused chat, and the caret goes to its message box. */
+  const choose = (): void => {
+    closeSearch(true);
+    focusBox();
   };
 
   const run = (): void => {
@@ -135,9 +172,14 @@ function SearchField() {
     if (isComposing(e)) return;
     const current = search.get();
     if (!current) return;
-    const total = current.results.chats.length + current.results.messages.length;
-    const move = (delta: number): void =>
-      show(current.results, Math.max(0, Math.min(current.at + delta, total - 1)));
+    const rows = searchRows(current);
+    const total = rows.chats.length + rows.messages.length;
+    const move = (delta: number): void => {
+      const to = Math.max(0, Math.min(current.at + delta, total - 1));
+      show(current.results, to);
+      // Walking down the list itself: fetch the next page before its end is reached.
+      if (current.results === null && to > total - NEAR_END_ROWS) loadList(true);
+    };
     switch (e.key) {
       case 'Escape':
         closeSearch(false);
@@ -150,10 +192,14 @@ function SearchField() {
         break;
       case 'Enter':
         if (input.value.startsWith('>')) run();
+        else if (answered === asked) choose();
         else {
-          // The focused result becomes the focused chat, and the caret goes to its message box.
-          closeSearch(true);
-          focusBox();
+          // Typed and entered faster than the answer came: Enter means the answer, not the rows it will replace.
+          clearTimeout(timer);
+          const mine = asked;
+          void lookup(input.value, mine).then(() => {
+            if (search.get() && answered === mine) choose();
+          });
         }
         break;
       default:
@@ -164,7 +210,10 @@ function SearchField() {
 
   return (
     <>
-      <input ref={input} class="search" placeholder="Search" dir="auto" spellcheck={false} onInput={onInput} onKeyDown={onKeyDown} />
+      <div class="finder active">
+        <span class="back" onClick={() => closeSearch(false)} />
+        <input ref={input} class="search" placeholder="Search" dir="auto" spellcheck={false} onInput={onInput} onKeyDown={onKeyDown} />
+      </div>
       <Show when={note()}>{(n) => <div class={['note', n().error ? 'error' : 'muted']}>{n().text}</div>}</Show>
     </>
   );
@@ -179,7 +228,7 @@ function Results() {
   return (
     <>
       <For each={results().chats} keyed={(hit) => hit.id}>
-        {(hit, i) => <ChatRow chat={chats.get().get(hit().id) ?? hit()} focused={i() === at()} onFocusChat={() => show(i())} />}
+        {(hit, i) => <ChatRow chat={chats.get().get(hit().id) ?? hit()} result focused={i() === at()} onFocusChat={() => show(i())} />}
       </For>
       <For each={results().messages} keyed={(hit) => hit.message.id}>
         {(hit, i) => (

@@ -3,10 +3,11 @@ import { jumpList } from './jumps.ts';
 import { shown as shownMessages, threadMessages } from './model.ts';
 import type { Restore } from './ui/state.ts';
 import { chats, paging, threads } from './store.ts';
-import { loadList, loadShown, loadThread } from './sync.ts';
+import { loadList, loadShown, loadThread, loadThreadUntil } from './sync.ts';
 import {
   arrival,
   box,
+  chatSearch,
   cursor,
   editing,
   help,
@@ -17,6 +18,7 @@ import {
   replyTo,
   revealBy,
   rowIds,
+  say,
   search,
   focusedChatId,
   focusedMessage,
@@ -44,6 +46,7 @@ function follow(): void {
   shown = next;
   focusedMessage.set(null);
   threadRoot.set(null);
+  chatSearch.set(null);
   replyTo.set(null);
   editing.set(null);
   pinned.current = true;
@@ -301,11 +304,13 @@ export function focusMessage(id: string, by: 'message' | 'series'): void {
 
 // ───────────────────────────── Search, help ─────────────────────────────
 
+/** Opens on the list as it is: same rows, same order, the focused chat still the focused one. Typing replaces them. */
 export function openSearch(): void {
   help.set(false);
   prompt.set(null);
+  chatSearch.set(null);
   focusedMessage.set(null);
-  if (!search.get()) search.set({ results: { chats: [], messages: [] }, at: 0 });
+  if (!search.get()) search.set({ results: null, at: inbox().findIndex((c) => c.id === focusedChatId()) });
 }
 
 /** `keep`: the focused result becomes the focused chat. Otherwise the focus is as it was. */
@@ -313,6 +318,43 @@ export function closeSearch(keep: boolean): void {
   const chatId = shownChatId();
   if (keep && chatId !== null) focusChat(chatId);
   search.set(null);
+}
+
+// ───────────────────────────── Search within the chat ─────────────────────────────
+
+export function openChatSearch(): void {
+  const chatId = shownChatId();
+  if (chatId === null || search.get() || help.get() || chatSearch.get()) return;
+  prompt.set(null);
+  chatSearch.set({ chatId, query: '', hits: [], at: -1, from: whereFocusIs() });
+}
+
+/** Esc: closed, and focus is where it was. */
+export function closeChatSearch(): void {
+  const s = chatSearch.get();
+  if (!s) return;
+  chatSearch.set(null);
+  if (s.from.place === 'box') {
+    arrival.caret = s.from.caret;
+    focusBox();
+  }
+}
+
+/**
+ * Enter: to the focused hit, where it stands in the transcript (paging back to it
+ * if it is from long ago). A leap, so where the search was opened from is a jump point.
+ */
+export async function chooseChatHit(): Promise<void> {
+  const s = chatSearch.get();
+  const hit = s?.hits[s.at];
+  if (!s || !hit) return;
+  chatSearch.set(null);
+  jumps.push({ chatId: s.chatId, fixed: true, ...s.from });
+  threadRoot.set(null);
+  const reached = await loadThreadUntil(s.chatId, hit.id);
+  if (shownChatId() !== s.chatId) return;
+  if (reached) focusMessage(hit.id, 'series');
+  else say("can't reach that message", true);
 }
 
 export function toggleHelp(): void {

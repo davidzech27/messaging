@@ -183,6 +183,6 @@ export class Api {
 
   // ───────────── search ─────────────
 
-  search = async (q: string, limit?: number): Promise<SearchResponse> =>
-    (await this.ok<SearchResponse>('GET', routes.search(q, limit), undefined, [200], (j, w) => this.check.search(j, w))).body;
+  search = async (q: string, limit?: number, chatId?: string): Promise<SearchResponse> =>
+    (await this.ok<SearchResponse>('GET', routes.search(q, limit, chatId), undefined, [200], (j, w) => this.check.search(j, w))).body;
 }

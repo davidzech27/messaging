@@ -68,7 +68,10 @@ describe('without FTS5 (system SQLite on some macOS builds)', () => {
     (rig.core.store as { fts: boolean }).fts = false;
     const search = async (q: string) => (await rig.call('GET', `/api/search?q=${encodeURIComponent(q)}`)).body.messages.map((h: { message: { text: string } }) => h.message.text);
     expect(await search('dinner har')).toEqual(['Dinner at the harbor on Friday?']);
-    expect(await search('harb dinner')).toEqual([]);
+    // Near misses are found too: a word begun, a typo. A word that is nowhere is still a miss.
+    expect(await search('harb dinner')).toEqual(['Dinner at the harbor on Friday?']);
+    expect(await search('dinnr harbor')).toEqual(['Dinner at the harbor on Friday?']);
+    expect(await search('zzzz dinner')).toEqual([]);
     expect(await search('👍')).toEqual(['thumbs 👍 up']);
   });
 });

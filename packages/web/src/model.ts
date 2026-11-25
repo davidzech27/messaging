@@ -129,6 +129,12 @@ export function oneLine(s: string): string {
   return s.replace(/\s+/g, ' ').trim();
 }
 
+/** How a chat is reached: its network, and the person's handle or, for a group, how many are in it. */
+export function reachLine(chat: Chat): string {
+  const more = chat.kind === 'group' ? `${chat.participantCount} people` : chat.handle;
+  return more ? `${chat.network} · ${more}` : chat.network;
+}
+
 /** Up to two letters to stand in for a missing picture. */
 export function initials(title: string): string {
   const words = title

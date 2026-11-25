@@ -71,5 +71,6 @@ export const api = {
   unreact: (chatId: string, messageId: string, key: string) =>
     request<Message>('DELETE', routes.reaction(chatId, messageId, key)),
 
-  search: (q: string) => request<SearchResponse>('GET', routes.search(q)),
+  /** Over every chat, or with `chatId` within that one (then up to 50 messages and no chats). */
+  search: (q: string, chatId?: string) => request<SearchResponse>('GET', routes.search(q, chatId ? 50 : undefined, chatId)),
 };

@@ -302,9 +302,12 @@ export interface SearchHit {
 }
 
 export interface SearchResponse {
-  /** Chats whose title or participants match. Best first. Max `limit`. */
+  /** Chats whose title or participants match. Best first. Max `limit`. Empty when the search is within one chat. */
   chats: Chat[];
-  /** Messages whose text matches. Newest first. Max `limit`. */
+  /**
+   * Messages whose text matches. Those that match word for word come first, newest
+   * first; then the near misses (see `fuzzyMatch`), best first. Max `limit`.
+   */
   messages: SearchHit[];
 }
 
@@ -396,10 +399,16 @@ export const routes = {
   reaction: (chatId: string, messageId: string, key: string) =>
     `/api/chats/${e(chatId)}/messages/${e(messageId)}/reactions/${e(key)}`,
 
-  /** GET → SearchResponse. limit 1–50, default 20. Empty q → empty result. */
-  search: (q: string, limit?: number) => {
+  /**
+   * GET → SearchResponse. limit 1–50, default 20. Empty q → empty result.
+   * With `chatId`, only that chat's messages are searched and no chats are returned.
+   */
+  search: (q: string, limit?: number, chatId?: string) => {
     const p = new URLSearchParams({ q });
     if (limit) p.set('limit', String(limit));
+    if (chatId) p.set('chat', chatId);
     return `/api/search?${p}`;
   },
 } as const;
+
+export { fuzzyMatch, fuzzyQuery, type FuzzyMatch, type FuzzyQuery } from './fuzzy.ts';

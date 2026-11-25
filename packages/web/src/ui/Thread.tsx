@@ -1,16 +1,31 @@
-import { createEffect, createMemo, For, Show } from 'solid-js';
-import type { Attachment, Chat, LinkPreview, Message } from '@bxs/contract';
-import { emojiOnly, linkify, oneLine, safeHref, safeImage, shown, threadMessages, threadsOf, toRuns, type Threads } from '../model.ts';
-import { enterThread, focusMessage } from '../nav.ts';
+import { createEffect, createMemo, For, onSettled, Show } from 'solid-js';
+import { fuzzyMatch, fuzzyQuery, type Attachment, type Chat, type LinkPreview, type Message } from '@bxs/contract';
+import { api } from '../api.ts';
+import {
+  compareMessages,
+  emojiOnly,
+  linkify,
+  oneLine,
+  reachLine,
+  safeHref,
+  safeImage,
+  shown,
+  threadMessages,
+  threadsOf,
+  toRuns,
+  type Threads,
+} from '../model.ts';
+import { chooseChatHit, closeChatSearch, enterThread, focusMessage } from '../nav.ts';
 import { chats, status, threads } from '../store.ts';
 import { loadThread } from '../sync.ts';
 import { clock, separator } from '../time.ts';
 import { Avatar } from './Avatar.tsx';
-import { atBottom, followBottom, revealMessage, revealSeries } from './dom.ts';
+import { atBottom, followBottom, isComposing, revealMessage, revealSeries } from './dom.ts';
 import { MessageBox } from './MessageBox.tsx';
-import { focusedMessage, now, pinned, revealBy, threadRoot, times } from './state.ts';
+import { chatSearch, focusedMessage, now, pinned, revealBy, threadRoot, times, type ChatSearch } from './state.ts';
 
 const NONE: readonly Message[] = [];
+const TYPE_AHEAD_MS = 60;
 const NEAR_TOP_PX = 400;
 /** The largest an inline picture is drawn. */
 const PICTURE_MAX = { width: 320, height: 360 };
@@ -18,7 +33,7 @@ const PICTURE_MAX = { width: 320, height: 360 };
 /**
  * The focused chat: who it is, its transcript, bottom-anchored, and the message box.
  * While a thread is focused, the transcript is blurred and the thread's own messages
- * are laid over it.
+ * are laid over it. Search within the chat does the same with the messages it finds.
  */
 export function Thread(props: { chatId: string }) {
   const chatId = props.chatId;
@@ -29,6 +44,12 @@ export function Thread(props: { chatId: string }) {
   const live = createMemo(() => status.get()?.mode === 'live');
   const replies = createMemo(() => threadsOf(messages()));
   const focusedThread = createMemo(() => threadMessages(messages(), threadRoot.get()));
+  const find = createMemo(() => {
+    const s = chatSearch.get();
+    return s && s.chatId === chatId ? s : null;
+  });
+  /** Something has been typed into the chat's search: what it finds takes the pane. An empty bar changes nothing. */
+  const finding = createMemo(() => (find()?.query.trim() ?? '') !== '');
 
   // Follow the bottom if the user is there; otherwise hold still when older messages arrive above.
   let before = { first: undefined as string | undefined, height: 0 };
@@ -45,13 +66,26 @@ export function Thread(props: { chatId: string }) {
   };
 
   return (
-    <main class={['thread', { times: times.get(), threaded: focusedThread() !== null }]}>
-      <Show when={chat()}>{(c) => <Head chat={c()} />}</Show>
+    <main class={['thread', { times: times.get(), threaded: focusedThread() !== null || finding() }]}>
+      <Show when={find()} fallback={<Show when={chat()}>{(c) => <Head chat={c()} />}</Show>}>
+        <FindBar chatId={chatId} />
+      </Show>
       <div class="pane">
         <div ref={transcript} class="transcript" onScroll={onScroll}>
-          <Runs messages={messages()} group={group()} live={live()} threads={replies()} active={focusedThread() === null} />
+          <Runs
+            messages={messages()}
+            group={group()}
+            live={live()}
+            threads={replies()}
+            focus={focusedThread() === null && !finding() ? focusedMessage.get() : null}
+          />
         </div>
-        <Show when={focusedThread()}>{(list) => <Over messages={list()} group={group()} live={live()} />}</Show>
+        <Show
+          when={finding() && find()}
+          fallback={<Show when={focusedThread()}>{(list) => <Over messages={list()} group={group()} live={live()} />}</Show>}
+        >
+          {(s) => <Found search={s()} group={group()} live={live()} />}
+        </Show>
       </div>
       <Show when={chat()?.can.send}>
         <MessageBox chatId={chatId} />
@@ -62,17 +96,12 @@ export function Thread(props: { chatId: string }) {
 
 /** Who this is: picture, name, and how they are reached. Later, the way into their profile. */
 function Head(props: { chat: Chat }) {
-  const reach = (): string => {
-    const c = props.chat;
-    const more = c.kind === 'group' ? `${c.participantCount} people` : c.handle;
-    return more ? `${c.network} · ${more}` : c.network;
-  };
   return (
     <header class="head">
       <Avatar src={props.chat.avatar} name={props.chat.title} />
       <div class="who">
         <bdi class="strong">{props.chat.title}</bdi>
-        <bdi class="muted small">{reach()}</bdi>
+        <bdi class="muted small">{reachLine(props.chat)}</bdi>
       </div>
     </header>
   );
@@ -90,7 +119,118 @@ function Over(props: { messages: readonly Message[]; group: boolean; live: boole
   );
   return (
     <div ref={el} class="transcript over">
-      <Runs messages={props.messages} group={props.group} live={props.live} threads={null} active />
+      <Runs messages={props.messages} group={props.group} live={props.live} threads={null} focus={focusedMessage.get()} />
+    </div>
+  );
+}
+
+/**
+ * Search within the chat, in place of the strip above the thread: a way back, and
+ * the field. What it finds is shown by `Found`; the arrows move through it, Enter
+ * goes to the focused message where it stands in the transcript, Esc closes.
+ */
+function FindBar(props: { chatId: string }) {
+  let input!: HTMLInputElement;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Counts lookups, so a slow answer to an old query is not shown over a newer one. */
+  let asked = 0;
+  /** The lookup whose answer is on screen. Behind `asked` while one is on its way. */
+  let answered = 0;
+  onSettled(() => {
+    input.focus();
+    return () => clearTimeout(timer);
+  });
+  const update = (patch: Partial<ChatSearch>): void => {
+    const s = chatSearch.get();
+    if (s) chatSearch.set({ ...s, ...patch });
+  };
+  const onInput = (): void => {
+    const query = input.value;
+    const mine = ++asked;
+    clearTimeout(timer);
+    if (query.trim() === '') {
+      answered = mine;
+      return update({ query: '', hits: [], at: -1 });
+    }
+    update({ query });
+    timer = setTimeout(() => void lookup(query, mine), TYPE_AHEAD_MS);
+  };
+  const lookup = (query: string, mine: number): Promise<void> =>
+    api.search(query.trim(), props.chatId).then(
+      (found) => {
+        if (mine !== asked) return;
+        // As a transcript reads: oldest first, and focus on the newest.
+        const hits = found.messages.map((hit) => hit.message).sort(compareMessages);
+        revealBy.current = 'message';
+        answered = mine;
+        update({ hits, at: hits.length - 1 });
+      },
+      () => {},
+    );
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if (isComposing(e)) return;
+    const s = chatSearch.get();
+    if (!s) return;
+    const move = (delta: number): void => {
+      revealBy.current = 'message';
+      update({ at: Math.max(0, Math.min(s.at + delta, s.hits.length - 1)) });
+    };
+    switch (e.key) {
+      case 'Escape':
+        closeChatSearch();
+        break;
+      case 'ArrowUp':
+        if (s.hits.length > 0) move(-1);
+        break;
+      case 'ArrowDown':
+        if (s.hits.length > 0) move(1);
+        break;
+      case 'Enter':
+        if (answered === asked) void chooseChatHit();
+        else {
+          // Typed and entered faster than the answer came: wait for it.
+          clearTimeout(timer);
+          const mine = asked;
+          void lookup(input.value, mine).then(() => {
+            if (chatSearch.get() && answered === mine) void chooseChatHit();
+          });
+        }
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+  };
+  return (
+    <header class="head finder active">
+      <span class="back" onClick={() => closeChatSearch()} />
+      <input ref={input} class="seek" placeholder="Search this chat" dir="auto" spellcheck={false} onInput={onInput} onKeyDown={onKeyDown} />
+    </header>
+  );
+}
+
+/** What search within the chat found: those messages alone, in order, over the blurred transcript, what matched marked. */
+function Found(props: { search: ChatSearch; group: boolean; live: boolean }) {
+  const marks = createMemo(() => {
+    const query = fuzzyQuery(props.search.query);
+    return new Map(props.search.hits.map((m) => [m.id, fuzzyMatch(query, m.text)?.ranges ?? []]));
+  });
+  const pick = (id: string): void => {
+    const s = chatSearch.get();
+    const at = s ? s.hits.findIndex((m) => m.id === id) : -1;
+    if (s && at >= 0) chatSearch.set({ ...s, at });
+  };
+  return (
+    <div class="transcript over">
+      <Runs
+        messages={props.search.hits}
+        group={props.group}
+        live={props.live}
+        threads={null}
+        focus={props.search.hits[props.search.at]?.id ?? null}
+        marks={marks()}
+        onPick={pick}
+      />
     </div>
   );
 }
@@ -149,8 +289,12 @@ interface RunsProps {
   live: boolean;
   /** Reply threads among the messages; null inside a focused thread, where everything is one. */
   threads: Threads | null;
-  /** False while a focused thread covers this transcript: nothing in it shows focus. */
-  active: boolean;
+  /** The focused message, if it is one of these; null while something laid over this transcript has the focus. */
+  focus: string | null;
+  /** What to mark in each message's text (search within the chat). */
+  marks?: Map<string, Array<[number, number]>>;
+  /** A click on a message, when it should do something other than focus it. */
+  onPick?: (id: string) => void;
 }
 
 function Runs(props: RunsProps) {
@@ -262,8 +406,10 @@ function Runs(props: RunsProps) {
                   message={m()}
                   around={around().get(m().id) ?? ALONE}
                   named={run().name !== null && run().messages[0]!.id === m().id}
-                  focused={props.active && m().id === focusedMessage.get()}
+                  focused={m().id === props.focus}
                   live={props.live}
+                  marks={props.marks?.get(m().id)}
+                  onPick={props.onPick}
                 />
               )}
             </For>
@@ -292,6 +438,8 @@ interface RowProps {
   named: boolean;
   focused: boolean;
   live: boolean;
+  marks?: Array<[number, number]>;
+  onPick?: (id: string) => void;
 }
 
 function MessageRow(props: RowProps) {
@@ -389,7 +537,7 @@ function MessageRow(props: RowProps) {
             focused: focused(),
           },
         ]}
-        onClick={() => focusedMessage.set(props.message.id)}
+        onClick={() => (props.onPick ? props.onPick(props.message.id) : focusedMessage.set(props.message.id))}
       >
         <div class="body">
           <For each={pictures()} keyed={false}>
@@ -399,7 +547,7 @@ function MessageRow(props: RowProps) {
             <div class="text muted">deleted</div>
           </Show>
           <Show when={text() !== null}>
-            <Text text={text() ?? ''} />
+            <Text text={text() ?? ''} marks={props.marks} />
           </Show>
           <For each={files()} keyed={false}>
             {(a) => <FileLine attachment={a()} />}
@@ -438,20 +586,49 @@ function MessageRow(props: RowProps) {
   );
 }
 
-/** Network text goes in as text nodes. http(s) URLs become links, built as elements. */
-function Text(props: { text: string }) {
+interface Piece {
+  text: string;
+  href: string | null;
+  mark: boolean;
+}
+
+/** The text cut where links and marks begin and end. */
+function pieces(text: string, marks: ReadonlyArray<[number, number]>): Piece[] {
+  const out: Piece[] = [];
+  let at = 0;
+  for (const segment of linkify(text)) {
+    const end = at + segment.text.length;
+    let i = at;
+    for (const [from, to] of marks) {
+      if (to <= i || from >= end) continue;
+      if (from > i) out.push({ text: text.slice(i, from), href: segment.href, mark: false });
+      const stop = Math.min(to, end);
+      out.push({ text: text.slice(Math.max(from, i), stop), href: segment.href, mark: true });
+      i = stop;
+    }
+    if (i < end) out.push({ text: text.slice(i, end), href: segment.href, mark: false });
+    at = end;
+  }
+  return out;
+}
+
+/** Network text goes in as text nodes. http(s) URLs become links, built as elements; what a search matched is marked. */
+function Text(props: { text: string; marks?: Array<[number, number]> }) {
   return (
     <div class="text" dir="auto">
-      <For each={linkify(props.text)} keyed={false}>
-        {(segment) => (
-          <Show when={segment().href} fallback={segment().text}>
-            {(href) => (
-              <a href={href()} target="_blank" rel="noopener noreferrer">
-                {segment().text}
-              </a>
-            )}
-          </Show>
-        )}
+      <For each={pieces(props.text, props.marks ?? [])} keyed={false}>
+        {(piece) => {
+          const words = (): unknown => (piece().mark ? <mark>{piece().text}</mark> : piece().text);
+          return (
+            <Show when={piece().href} fallback={words() as never}>
+              {(href) => (
+                <a href={href()} target="_blank" rel="noopener noreferrer">
+                  {words() as never}
+                </a>
+              )}
+            </Show>
+          );
+        }}
       </For>
     </div>
   );

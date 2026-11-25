@@ -1,9 +1,11 @@
 /**
- * Scenario 22: search. CONTRACT §6: "q is trimmed; words are AND-ed,
- * case-insensitive; the last word matches as a prefix. chats must come from the
- * local store ... messages come from the local full-text index and may be
- * topped up from Beeper's search. Empty q returns empty lists."
- * SearchResponse: chats "Best first. Max limit"; messages "Newest first. Max limit".
+ * Scenario 22: search. CONTRACT §6: "q is trimmed; words are AND-ed; case and
+ * accents do not count. ... Matching is forgiving of typing. ... chats must come
+ * from the local store ... messages come from the local full-text index and may
+ * be topped up from Beeper's search. ... chat=<chat id> searches within that chat
+ * only. Empty q returns empty lists."
+ * SearchResponse: chats "Best first. Max limit"; messages word for word first,
+ * newest first, then near misses, best first. "Max limit".
  */
 import { describe, expect, test } from 'bun:test';
 import { routes } from '@bxs/contract';
@@ -156,6 +158,48 @@ describe('§6 Search: messages', () => {
   test('"reads are not gated": searching sends nothing to Beeper that changes anything', async () => {
     const r = await rig();
     expect(await r.fake.mutating()).toEqual([]);
+  });
+});
+
+
+describe('§6 Search: "Matching is forgiving of typing"', () => {
+  test('a chat is found through a typo, letters in order, the inside of a word, and its initials; nonsense finds nothing', async () => {
+    const r = await rig();
+    const id = await r.chatId(C.plain);
+    for (const q of ['junpier', 'jnpr', 'uniper', 'jh', 'hale junipr']) {
+      expect((await r.api.search(q)).chats.map((c) => c.id), `q=${JSON.stringify(q)}`).toContain(id);
+    }
+    // The name itself outranks everything it merely resembles.
+    expect((await r.api.search('juniper')).chats[0]!.id).toBe(id);
+    expect((await r.api.search('zqxj')).chats).toEqual([]);
+  });
+
+  test('"Those that match word for word come first ... near misses follow": a typo still finds the message', async () => {
+    const r = await rig();
+    const id = await r.chatId(C.plain);
+    await r.api.messages(id);
+    for (const q of ['watring', 'big wtaering', 'atering']) {
+      expect((await r.api.search(q)).messages.map((h) => h.message.text), q).toContain('Bring the big watering can!');
+    }
+    const res = await r.api.search('watering');
+    expect(res.messages[0]!.message.text).toBe('Bring the big watering can!');
+  });
+
+  test('"chat=<chat id> searches within that chat only ... chats is then empty. An unknown chat is 404"', async () => {
+    const r = await rig();
+    const id = await r.chatId(C.plain);
+    const other = await r.chatId(C.long);
+    await r.api.messages(id);
+    await r.api.thread(other, 200);
+    const inChat = await r.api.search('watring', 50, id);
+    expect(inChat.chats).toEqual([]);
+    expect(inChat.messages.map((h) => h.message.text)).toContain('Bring the big watering can!');
+    expect(inChat.messages.every((h) => h.chat.id === id)).toBe(true);
+    // The same words in another chat are not found there, and that chat's words are not found here.
+    expect((await r.api.search('watring', 50, other)).messages.map((h) => h.message.text)).not.toContain('Bring the big watering can!');
+    expect((await r.api.search(SEED.search.messageWord, 50, id)).messages).toEqual([]);
+    expect((await r.api.search(SEED.search.messageWord, 50, other)).messages.map((h) => h.message.text)).toEqual([SEED.search.messageText]);
+    expect(await r.api.fail('GET', '/api/search?q=watering&chat=nope')).toMatchObject({ status: 404 });
   });
 });
 

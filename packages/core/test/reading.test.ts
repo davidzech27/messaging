@@ -77,7 +77,7 @@ describe('reading is free (contract section 5)', () => {
 });
 
 describe('search (contract section 6)', () => {
-  test('words are AND-ed, case-insensitive, the last word is a prefix; chats come from the local store', async () => {
+  test('words are AND-ed, case-insensitive, forgiving of typing; chats come from the local store; one chat can be searched alone', async () => {
     const rig = await makeRig({
       seed: (b) => {
         b.addChat('dana', { title: 'Dana Whitlock' });
@@ -95,8 +95,20 @@ describe('search (contract section 6)', () => {
     expect((await search('harbo')).messages.map((h: { chat: { id: string } }) => h.chat.id).sort()).toEqual(['club', 'dana']);
     expect((await search('DINNER friday')).messages).toHaveLength(1);
     expect((await search('dinner har')).messages[0]).toMatchObject({ chat: { id: 'dana', title: 'Dana Whitlock' }, message: { chatId: 'dana' } });
-    // "harbor" is not a prefix-match for the non-final word "harb".
-    expect((await search('harb dinner')).messages).toEqual([]);
+    // Near misses: a word begun anywhere in the query, a typo, a word inside a word. They come after word-for-word matches.
+    expect((await search('harb dinner')).messages.map((h: { message: { text: string } }) => h.message.text)).toEqual(['Dinner at the harbor on Friday?']);
+    expect((await search('dinnr')).messages).toHaveLength(1);
+    expect((await search('arbor')).messages.map((h: { chat: { id: string } }) => h.chat.id).sort()).toEqual(['club', 'dana']);
+    expect((await search('zzzz dinner')).messages).toEqual([]);
+    // Chats: a typo in the name, and initials.
+    expect((await search('dnaa')).chats.map((c: { id: string }) => c.id)).toEqual([]);
+    expect((await search('whitlcok')).chats.map((c: { id: string }) => c.id)).toEqual(['dana']);
+    expect((await search('dw')).chats.map((c: { id: string }) => c.id)).toEqual(['dana']);
+    // Within one chat: its messages only, and no chats.
+    const inClub = (await rig.call('GET', '/api/search?q=harbo&chat=club')).body;
+    expect(inClub).toMatchObject({ chats: [], messages: [{ chat: { id: 'club' } }] });
+    expect(inClub.messages).toHaveLength(1);
+    expect((await rig.call('GET', '/api/search?q=harbo&chat=nope')).status).toBe(404);
     expect((await rig.call('GET', '/api/search?q=x&limit=51')).status).toBe(400);
   });
 });

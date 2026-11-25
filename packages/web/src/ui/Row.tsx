@@ -13,6 +13,8 @@ interface Props {
   ago?: string;
   /** A message hit carries a snippet instead. */
   snippet?: string;
+  /** A search result says how the chat is reached instead, and nothing else. */
+  detail?: string;
   focused: boolean;
   onFocusChat(): void;
 }
@@ -38,9 +40,9 @@ export function Row(props: Props) {
         </div>
         <div class="under">
           <bdi class="preview" dir="auto">
-            {props.snippet ?? props.preview}
+            {props.snippet ?? props.detail ?? props.preview}
           </bdi>
-          <Show when={props.snippet === undefined && props.ago}>
+          <Show when={props.snippet === undefined && props.detail === undefined && props.ago}>
             <span class="ago">
               {props.preview ? ' · ' : ''}
               {props.ago}

@@ -194,10 +194,29 @@ Rule: `Message.chatId` is always the id of a chat that can appear in a list.
 
 ## 6. Search
 
-`GET /api/search?q=`. q is trimmed; words are AND-ed, case-insensitive; the last
-word matches as a prefix. `chats` must come from the local store and be fast
-enough for type-ahead (it powers jump-to-chat). `messages` come from the local
-full-text index and may be topped up from Beeper's search. Empty q returns empty lists.
+`GET /api/search?q=`. q is trimmed; words are AND-ed; case and accents do not
+count. Empty q returns empty lists.
+
+**Matching is forgiving of typing.** What a match is, is defined once, by
+`fuzzyMatch` in the contract package, which core, the mock and the UI all use
+(the UI to mark what matched). A query word matches a word of the text when it
+is that word, begins it, or is inside it; from five letters, when it is one
+edit away from it or from its beginning (two edits from nine letters; an edit
+is an insertion, a deletion, a change, or two neighbours swapped; the first
+letter must be right); from three letters, when its letters appear in the word
+in order. For chat titles a query word may also be the initials of the title's
+words. Better matches score higher.
+
+- `chats` must come from the local store and be fast enough for type-ahead (it
+  powers jump-to-chat). Best first: a match in the title outranks one among the
+  participants; within a score, most recent first.
+- `messages` come from the local full-text index and may be topped up from
+  Beeper's search. Those that match word for word (whole words, the last as a
+  prefix) come first, newest first, from the whole store. If they do not fill
+  `limit`, near misses follow, best first: for these core reads the newest
+  20,000 stored messages (50,000 when searching within one chat).
+- `chat=<chat id>` searches within that chat only (all members of a merged
+  chat): `chats` is then empty. An unknown chat is 404.
 
 ## 7. Endpoints
 

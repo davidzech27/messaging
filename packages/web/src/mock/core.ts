@@ -21,6 +21,7 @@ import type {
   Status,
   View,
 } from '@bxs/contract';
+import { fuzzyMatch, fuzzyQuery } from '@bxs/contract';
 import { compareChats, oneLine } from '../model.ts';
 import { blank, viewOf, type SeededChat } from './seed.ts';
 
@@ -237,7 +238,7 @@ export class MockCore {
         return ok(this.commitStatus());
       }
       case 'GET search':
-        return ok(this.search(url.searchParams.get('q') ?? '', intParam(url, 'limit', 50, 20) ?? 20));
+        return ok(this.search(url.searchParams.get('q') ?? '', intParam(url, 'limit', 50, 20) ?? 20, url.searchParams.get('chat')));
     }
     // 'dry-run/reset' and 'chats' share the two-segment shape; tell them apart by root.
     if (root === 'dry-run') return method === 'POST' && chatId === 'reset' && !sub ? ok(this.reset()) : notFound;
@@ -428,23 +429,36 @@ export class MockCore {
     return ok(message);
   }
 
-  private search(q: string, limit: number): SearchResponse {
+  /** As core: chats best first; messages word for word first (newest first), then near misses (best first). */
+  private search(q: string, limit: number, chatId: string | null): SearchResponse {
     if (q.trim() === '') return { chats: [], messages: [] };
-    const matches = matcher(q.trim());
-    // Best first: a match in the title outranks one among the participants.
+    const query = fuzzyQuery(q);
     const names = (c: Chat): string => (this.people.get(c.id) ?? []).map((p) => p.name).join(' ');
-    const all = [...this.chats.values()].sort(compareChats);
-    const byTitle = all.filter((c) => matches(c.title));
-    const chats = [...byTitle, ...all.filter((c) => !byTitle.includes(c) && matches(names(c)))];
-    const messages = [...this.messages.values()]
-      .flat()
-      .filter((m) => !m.deleted && matches(m.text))
-      .sort((a, b) => b.ts - a.ts)
-      .map((message) => {
-        const { id, title, network } = this.chats.get(message.chatId)!;
-        return { message, chat: { id, title, network } };
-      });
-    return { chats: chats.slice(0, limit), messages: messages.slice(0, limit) };
+    const chats: { chat: Chat; score: number }[] = [];
+    if (chatId === null) {
+      for (const chat of [...this.chats.values()].sort(compareChats)) {
+        const inTitle = fuzzyMatch(query, chat.title, { initials: true });
+        const match = inTitle ?? fuzzyMatch(query, `${chat.title} ${names(chat)}`);
+        if (match) chats.push({ chat, score: inTitle ? match.score * 2 + (match.ranges[0]?.[0] === 0 ? 15 : 0) : match.score });
+      }
+      chats.sort((a, b) => b.score - a.score);
+    }
+    const exact = matcher(q.trim());
+    const found: { message: Message; exact: boolean; score: number }[] = [];
+    for (const [id, thread] of this.messages) {
+      if (chatId !== null && id !== chatId) continue;
+      for (const message of thread) {
+        if (message.deleted) continue;
+        const match = fuzzyMatch(query, message.text);
+        if (match) found.push({ message, exact: exact(message.text), score: match.score });
+      }
+    }
+    found.sort((a, b) => Number(b.exact) - Number(a.exact) || (a.exact ? 0 : b.score - a.score) || b.message.ts - a.message.ts);
+    const messages = found.slice(0, limit).map(({ message }) => {
+      const { id, title, network } = this.chats.get(message.chatId)!;
+      return { message, chat: { id, title, network } };
+    });
+    return { chats: chats.slice(0, limit).map((c) => c.chat), messages };
   }
 
   /** Dry-run reset: local-only messages vanish, local-only changes revert. */

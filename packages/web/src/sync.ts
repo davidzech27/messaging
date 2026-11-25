@@ -83,6 +83,30 @@ export function loadThread(chatId: string, older = false, auto = false, signal?:
   );
 }
 
+/**
+ * Pages back through a thread until it holds `messageId` (a search hit from long ago).
+ * False if it never turns up: the history ran out, or `pages` were not enough.
+ */
+export async function loadThreadUntil(chatId: string, messageId: string, pages = 60): Promise<boolean> {
+  const issued = generation;
+  for (let page = 0; page <= pages; page++) {
+    const held = threads.get().get(chatId);
+    if (held?.messages.some((m) => m.id === messageId)) return true;
+    if (held?.ready && !held.hasMore) return false;
+    holdThread(chatId);
+    const before = held?.ready ? oldestKey(held.messages) : null;
+    try {
+      const res = await api.messages(chatId, before);
+      if (issued !== generation) return false;
+      applyMessages(chatId, res.items, { ready: true, hasMore: res.hasMore, stalled: res.hasMore && res.items.length === 0 });
+      if (res.items.length === 0) return false;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 /** Makes sure we hold a chat (one reached through a message hit, or after a reset). */
 function loadChat(chatId: string): void {
   if (!chats.get().has(chatId)) void load(`chat ${chatId}`, () => api.chat(chatId), (chat) => applyChats([chat]));

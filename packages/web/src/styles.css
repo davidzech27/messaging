@@ -20,10 +20,12 @@
    */
   --hair: 0.5px;
   /* Laid over a focused bubble, as Messages darkens the one you are acting on. */
-  --veil: rgba(0, 0, 0, 0.16);
-  --veil-mine: rgba(20, 20, 120, 0.3);
+  --veil: rgba(0, 0, 0, 0.25);
+  --veil-mine: rgba(16, 16, 110, 0.44);
   /* Outlines (quotes, the message box), and the line that ties a reply to what it answers: opaque, so overlapping pieces do not show. */
   --edge: #d4d4d9;
+  /* The message box's placeholder, as Messages has it: fainter than muted text. */
+  --faint: #c2c2c7;
   --rail: #dedee2;
   --blue: #0a7aff;
   --mine: linear-gradient(#3f9dff, #1470f5);
@@ -46,9 +48,10 @@
     --row: #26262a;
     --dim: #a8a8ad;
     --line: #2a2a2e;
-    --veil: rgba(255, 255, 255, 0.16);
-    --veil-mine: rgba(10, 10, 90, 0.34);
-    --edge: #46464b;
+    --veil: rgba(255, 255, 255, 0.25);
+    --veil-mine: rgba(8, 8, 80, 0.5);
+    --edge: #3c3c3d;
+    --faint: #565657;
     --rail: #3a3a3f;
     --blue: #0a84ff;
     --mine: linear-gradient(#2f8fff, #0a6cf0);
@@ -115,20 +118,84 @@ body {
   padding-bottom: 44px;
   border-right: var(--hair) solid var(--line);
 }
-.find,
-.search {
+/*
+ * Search, as Instagram has it: a pill, with a magnifier while it is idle and a
+ * way back while it is in use. The two glyphs are drawn here; they are the only
+ * ones in the app. The same field, in place of the strip above the thread,
+ * searches within the chat.
+ */
+.finder {
   flex: none;
-  height: 40px;
+  position: relative;
+  display: flex;
+  align-items: center;
   margin: 8px 16px 9px;
+}
+.finder > input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 40px;
   padding: 0 16px;
   border-radius: 20px;
   background: var(--row);
+  font-size: 16px;
 }
-.side input {
-  width: auto;
-}
-.side ::placeholder {
+.finder ::placeholder {
   color: var(--dim);
+}
+.finder > .find {
+  padding-left: 44px;
+}
+.finder:not(.active)::before,
+.finder:not(.active)::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+.finder:not(.active)::before {
+  left: 16px;
+  top: calc(50% - 8px);
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid var(--dim);
+  border-radius: 50%;
+}
+.finder:not(.active)::after {
+  left: 27px;
+  top: calc(50% + 3.5px);
+  width: 6px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--dim);
+  transform: rotate(45deg);
+  transform-origin: left center;
+}
+.finder.active {
+  margin-left: 0;
+}
+.back {
+  flex: none;
+  position: relative;
+  width: 52px;
+  height: 40px;
+}
+.back::before {
+  content: '';
+  position: absolute;
+  left: 27px;
+  top: calc(50% - 6px);
+  width: 11px;
+  height: 11px;
+  border-left: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
+  border-bottom-left-radius: 1px;
+  transform: rotate(45deg);
+}
+/* In place of the strip above the thread, and exactly its height. */
+.head.finder {
+  margin: 0;
+  padding: 8px 20px 8px 0;
 }
 .note {
   padding: 0 32px 8px;
@@ -716,25 +783,48 @@ body {
   padding-left: 24px;
 }
 
+/* A name above a quoted reply sits close to the quote. */
+.label + .line.lead {
+  margin-top: 4px;
+}
+
+/* What a search matched, inside a bubble of either colour. */
+mark {
+  margin: 0 -1px;
+  padding: 0 1px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+  color: inherit;
+}
+
 /* ───────────── The message box ───────────── */
 
+/*
+ * Messages' own, measured from it and scaled to this text size: a pill one line
+ * and a bit tall, outlined a full pixel in grey, clear inside, 12px in from the
+ * pane's edges, the caret blue and the placeholder faint.
+ */
 .box {
   flex: none;
-  padding: 8px 20px 16px;
+  padding: 8px 12px 12px;
 }
 .box textarea {
-  padding: var(--pad-y) 14px;
-  border: var(--hair) solid var(--line);
-  border-radius: var(--round);
+  padding: 4.5px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
   font-size: var(--text);
   line-height: var(--leading);
+  caret-color: var(--blue);
+}
+.box ::placeholder {
+  color: var(--faint);
 }
 .box > .quote {
   width: fit-content;
   margin: 0 0 6px;
 }
 .editing {
-  padding: 0 14px 6px;
+  padding: 0 10px 6px;
   color: var(--blue);
   font-size: 13px;
   font-weight: 600;

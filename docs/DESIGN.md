@@ -101,8 +101,9 @@ Framework: SolidJS 2.0.
   CSS pixel, which browsers draw as one device pixel at any zoom). The line
   under the strip above the thread and the outline of the message box are the
   same line.
-- No icons, no buttons, no logos, no network colours or badges, no shadows, no
-  spinners, no toasts, no tooltips. The only lines are the hairline under the
+- No buttons, no logos, no network colours or badges, no shadows, no
+  spinners, no toasts, no tooltips. No icons either, with one exception taken
+  from Instagram: the magnifier and the back chevron of the search field. The only lines are the hairline under the
   strip above the thread, the outline of the message box, and the outlines and
   connector of a quoted reply. Rows in the list have no dividers.
 - One typeface (the system UI font). Sizes: 16/20 in bubbles and the message
@@ -189,6 +190,8 @@ buttons yet.
     whose replies all follow it this way shows no reply count.
   - Where the line arrives at a bubble on the right and leaves it again for
     the next reply, it runs straight past with a single arm.
+- *What search within the chat found* is shown the same way as a focused
+  thread, below.
 - *A focused thread* is the same bubbles with no quotes, lines or counts, over
   the transcript blurred (18px) and faded.
 - *Pictures* are shown in the bubble, at most 320 by 360, sized before they
@@ -211,18 +214,47 @@ buttons yet.
   distance, 200ms, same curve), level with its bubble. Nothing changes size on
   the way, so no text rewraps; other people's bubbles stay where they are.
 
-**Message box.** An auto-growing textarea in a rounded outline, whose muted
-placeholder is the chat's network. While replying, the message being answered
-sits above it as the same small outlined pill; while editing, the word
-`Editing`. Draft saved to core (debounced) and restored per chat.
+**Message box.** Messages' own, measured from it and scaled to this text size:
+an auto-growing textarea in a pill a line and a bit tall (31px), outlined one
+full pixel in grey (not a hairline), clear inside, 12px in from the pane's
+edges, text 10px in. The caret is blue. The placeholder is the chat's network,
+in Messages' faint placeholder grey. No buttons. While replying, the message
+being answered sits above it as the small outlined pill; while editing, the
+word `Editing`. Draft saved to core (debounced) and restored per chat.
 
-**Search** (`/` or `Cmd+K`). The search field takes the caret and results
-replace the rows: chats first, then message hits (picture, name, snippet).
-Moving through results shows each thread, exactly like the list. Enter focuses
-the message box for the focused result and closes search; Esc closes search
-and restores the previous focus. Typing `>` turns the field into a command
-line: `>live` (press Enter again to confirm), `>dry`, `>reset` (discard
-dry-run data; confirm the same way).
+**Search** (`/` or `Cmd+K`), after Instagram's. The field is a pill with a
+magnifier in it while idle; in use the magnifier goes, the field moves over,
+and a chevron to its left leads back (these two glyphs, drawn in CSS, are the
+only ones in the app). Rows while searching say who and how they are reached
+(`WhatsApp · +1 555…`, `Signal · 5 people`) and nothing else: no preview, no
+time, no dot.
+
+- *With the bar empty nothing moves:* the rows are the same chats in the same
+  order at the same scroll position, the focused chat is still the focused
+  one, and its thread stays. (Instagram reorders here; the owner does not want
+  that.) The arrows walk the list; emptying the bar again returns focus to
+  where it was when search opened.
+- *Typing* replaces the rows with what was found: chats first, then message
+  hits (picture, name, snippet). Matching is forgiving of typing (see CONTRACT
+  §6): typos, a word begun, letters in order, initials.
+- Moving through results shows each thread, exactly like the list. Enter
+  focuses the message box for the focused result and closes search. Pressed
+  before the answer to what was typed has arrived, Enter waits for it. Esc
+  closes search and restores the previous focus.
+- Typing `>` turns the field into a command line: `>live` (press Enter again
+  to confirm), `>dry`, `>reset` (discard dry-run data; confirm the same way).
+
+**Search within the chat** (`f`, or `Cmd+F` from anywhere). The same field, in
+place of the strip above the thread and exactly as tall. With the bar empty
+nothing changes. Once something is typed, the transcript blurs away as it does
+behind a focused thread, and the messages found stand alone over it, in order,
+centred, with the time above each stretch; every place the query matched is
+marked inside the bubbles. Focus starts on the newest; the arrows move through
+them. Enter closes the search and goes to that message where it stands in the
+transcript, paging back to it if it is from long ago; that is a leap, so
+Ctrl+O returns to where the search was opened. Esc closes it with focus where
+it was (the caret back in the message box, if that is where it was). Matching
+is the same forgiving kind, done by core over everything it holds of the chat.
 
 ## Status line
 
@@ -247,7 +279,8 @@ Focus is always in exactly one of three places.
 | `J` | into the messages: the newest message |
 | `Enter` | focus the message box |
 | `t` | message times: tap to keep them on, hold to peek |
-| `/`, `Cmd+K` | search |
+| `/`, `Cmd+K` | search every chat |
+| `f`, `Cmd+F` | search this chat |
 | `o` | open the focused chat in Beeper Desktop |
 | `?` | toggle the key list (plain muted text in the thread region) |
 
@@ -267,6 +300,7 @@ Focus is always in exactly one of three places.
 | `k` / `j`, `ArrowUp` / `ArrowDown` | previous / next message; reaching the top loads older messages |
 | `K` | top of this series, then of the one above |
 | `J` | bottom of this series, then of the one below |
+| `f`, `Cmd+F` | search this chat |
 | `l` | into the thread this message is part of |
 | `h` | out of the thread, staying on the message (a jump point: Ctrl+O goes back in) |
 | `t` | message times: tap to keep them on, hold to peek |

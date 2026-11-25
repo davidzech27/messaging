@@ -93,7 +93,9 @@ export class Http {
     if (at(2, 'dry-run', 'reset') && method === 'POST') return json(core.resetDryRun());
     if (at(1, 'events') && method === 'GET') return this.streams.respond(request, url);
     if (at(1, 'search') && method === 'GET') {
-      return json(core.search.run(url.searchParams.get('q') ?? '', intParam(url, 'limit', 20, 50)));
+      const chat = url.searchParams.get('chat');
+      // Within one chat: its list id, as everywhere. An unknown chat is a 404 like any other.
+      return json(core.search.run(url.searchParams.get('q') ?? '', intParam(url, 'limit', 20, 50), chat ? this.chat(chat).id : null));
     }
     if (a !== 'chats') throw notFound('route');
     if (at(1, 'chats') && method === 'GET') return json(this.listChats(url));

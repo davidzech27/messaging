@@ -92,7 +92,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   const jump = async (query: string, name: string): Promise<void> => {
     await press('ControlOrMeta+k');
     await type(query);
-    await expect(`search finds ${name}`, async () => (await text('.row')).startsWith(name));
+    // Enter is pressed at once: it waits for the answer to what was typed.
     await press('Enter');
     await expect(`${name} is focused, caret in its message box`, async () =>
       (await count('.search')) === 0 && (await row()).startsWith(name) && (await focused()) === 'TEXTAREA',
@@ -159,11 +159,16 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
         // Half a CSS pixel in the stylesheet: one device pixel on any screen (here, at 1x, a whole pixel).
         s.borderRightWidth === '1px' &&
         (!light || s.borderRightColor === 'rgb(220, 223, 228)') &&
-        // The line under the header and the outline of the message box are the same line.
+        // The line under the header is the same line.
         head.borderBottomWidth === s.borderRightWidth &&
         head.borderBottomColor === s.borderRightColor &&
-        field.borderTopWidth === s.borderRightWidth &&
-        field.borderTopColor === s.borderRightColor &&
+        // The message box is Messages': a pill one line and a bit tall, outlined a full pixel, clear inside, the caret blue.
+        field.borderTopWidth === '1px' &&
+        field.borderTopLeftRadius === '16px' &&
+        field.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        document.querySelector('textarea')!.getBoundingClientRect().height === 31 &&
+        field.caretColor === getComputedStyle(document.querySelector('.dot')!).backgroundColor &&
+        document.querySelector('textarea')!.getBoundingClientRect().left - document.querySelector('.thread')!.getBoundingClientRect().left === 12 &&
         r.left === box.left &&
         Math.abs(r.right - (box.right - 1)) < 0.5 &&
         getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)' &&
@@ -171,8 +176,13 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
       );
     }),
   );
-  await expect('the search field is always there, and empty', async () =>
-    (await page.locator('.find').getAttribute('placeholder')) === 'Search' && (await focused()) === 'BODY',
+  await expect('the search field is always there, and empty, with a magnifier in it', async () =>
+    (await page.locator('.find').getAttribute('placeholder')) === 'Search' &&
+    (await focused()) === 'BODY' &&
+    (await page.evaluate(() => {
+      const glass = getComputedStyle(document.querySelector('.finder')!, '::before');
+      return glass.borderTopLeftRadius === '50%' && glass.width === '13px' && document.querySelectorAll('.back').length === 0;
+    })),
   );
   await expect('above the thread: who it is, and how they are reached', async () =>
     (await text('.head')) === 'Mara LindqvistWhatsApp · mara.lindqvist' && (await count('.head .avatar')) === 1,
@@ -445,8 +455,46 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
 
   // ── Search: results replace the rows, and the thread follows the focused result ──
   const patches = (await sent('PATCH')).length;
+  const names = (): Promise<string[]> =>
+    page.evaluate(() => [...document.querySelectorAll('.list .row .name bdi')].map((n) => n.textContent ?? ''));
+  const listed = { names: await names(), top: await page.evaluate(() => document.querySelector('.list')!.scrollTop) };
   await press('/');
-  await expect('search opens at the top of the list', async () => (await focused()) === 'INPUT' && (await count('.list .row')) === 0);
+  await expect('search opens on the list as it is: same chats, same order, the focused chat still focused, nothing scrolled', async () =>
+    (await focused()) === 'INPUT' &&
+    (await names()).join('|') === listed.names.join('|') &&
+    (await row()).startsWith('Tobias Renner') &&
+    (await thread()).includes('did the payment go through') &&
+    (await page.evaluate(() => document.querySelector('.list')!.scrollTop)) === listed.top,
+  );
+  await expect('while searching, a row says who and how they are reached, and nothing else', async () =>
+    (await row()) === 'Tobias RennerWhatsApp · tobias.renner' && (await count('.list .dot, .list .ago, .list .strong')) === 0,
+  );
+  await expect('the field makes room for a way back', () =>
+    page.evaluate(() => {
+      const back = document.querySelector('.finder.active .back')!.getBoundingClientRect();
+      const field = document.querySelector('.search')!.getBoundingClientRect();
+      const side = document.querySelector('.side')!.getBoundingClientRect();
+      return back.left === side.left && field.left - side.left === 52 && field.height === 40 && side.right - field.right === 17;
+    }),
+  );
+  await press('ArrowDown');
+  await expect('the arrows walk the list, and the thread follows', async () =>
+    (await row()).startsWith('Ines Okafor') && (await thread()).includes('thursday or friday'),
+  );
+  await type('lin');
+  await expect('typing replaces the rows with what was found', async () => (await row()).startsWith('Mara Lindqvist'));
+  await press('Backspace', 'Backspace', 'Backspace');
+  await expect('emptying the bar puts the list back, focus where it was when search opened', async () =>
+    (await names()).join('|') === listed.names.join('|') && (await row()).startsWith('Tobias Renner'),
+  );
+  await type('lindqivst');
+  await expect('a typo still finds the chat', async () => (await row()).startsWith('Mara Lindqvist'));
+  await press('ControlOrMeta+a', 'Backspace');
+  await type('chrger borowed');
+  await expect('and a message, typos and all', async () =>
+    (await text('.row.hit')) === 'Mara Lindqvistand the charger you borrowed 🙃',
+  );
+  await press('ControlOrMeta+a', 'Backspace');
   await type('lin');
   await expect('first result is shown at once', async () =>
     (await row()).startsWith('Mara Lindqvist') && (await thread()).includes('bring the good coffee'),
@@ -462,6 +510,82 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('Esc closes search and restores the focus', async () =>
     (await count('.search')) === 0 && (await row()).startsWith('Tobias Renner') && (await focused()) === 'BODY',
   );
+
+  // ── Search within the chat: what is found is laid over the blurred transcript ──
+  const blurred = (): Promise<boolean> =>
+    page.evaluate(() => getComputedStyle(document.querySelector('.transcript')!).filter.includes('blur'));
+  const foundTexts = (): Promise<string[]> =>
+    page.evaluate(() => [...document.querySelectorAll('.over .msg .text')].map((m) => m.textContent ?? ''));
+  await press('f');
+  await expect('f opens search within the chat, in place of the strip above the thread; an empty bar changes nothing', async () =>
+    (await focused()) === 'INPUT' &&
+    (await count('.head .seek')) === 1 &&
+    (await count('.head .avatar')) === 0 &&
+    (await count('.head .back')) === 1 &&
+    !(await blurred()) &&
+    (await count('.over')) === 0,
+  );
+  await expect('the bar is as tall as the strip it replaces', () =>
+    page.evaluate(() => Math.abs(document.querySelector('.head')!.getBoundingClientRect().height - 56) <= 1),
+  );
+  await type('the');
+  await expect('what is typed is looked for in this chat: the messages found stand alone, in order, the rest blurred', async () =>
+    (await foundTexts()).join('|') ===
+      'can you send the invoice again? the first one had the wrong month|did the payment go through on your side?' && (await blurred()),
+  );
+  await expect('every place it matched is marked, and focus is on the newest', async () =>
+    (await page.evaluate(() => [...document.querySelectorAll('.over mark')].map((m) => m.textContent).join('|'))) === 'the|the|the|the' &&
+    (await text('.over .msg.focused .text')) === 'did the payment go through on your side?',
+  );
+  await expect('they are centred in the pane', () =>
+    page.evaluate(() => {
+      const pane = document.querySelector('.over')!.getBoundingClientRect();
+      const runs = document.querySelector('.over .runs')!.getBoundingClientRect();
+      return Math.abs(runs.top + runs.height / 2 - (pane.top + pane.height / 2)) < 12;
+    }),
+  );
+  await shot('search-in-chat');
+  await press('ArrowUp');
+  await expect('the arrows move through what was found', async () =>
+    (await text('.over .msg.focused .text')).startsWith('can you send the invoice'),
+  );
+  await press('ControlOrMeta+a', 'Backspace');
+  await expect('emptying the bar brings the transcript back', async () => !(await blurred()) && (await count('.over')) === 0);
+  await type('invoce agian');
+  await expect('typos are forgiven here too, and what they meant is marked', async () =>
+    (await foundTexts()).length === 1 &&
+    (await page.evaluate(() => [...document.querySelectorAll('.over mark')].map((m) => m.textContent).join('|'))) === 'invoice|again',
+  );
+  await press('Enter');
+  await expect('Enter goes to the message where it stands in the transcript', async () =>
+    (await count('.seek')) === 0 &&
+    (await count('.over')) === 0 &&
+    !(await blurred()) &&
+    (await focused()) === 'BODY' &&
+    (await text('.msg.focused .text')).startsWith('can you send the invoice'),
+  );
+  await press('Control+o');
+  await expect('that was a leap: Ctrl+O goes back to where the search was opened', async () =>
+    (await count('.msg.focused')) === 0 && (await row()).startsWith('Tobias Renner') && (await focused()) === 'BODY',
+  );
+  await press('f');
+  await type('zzzz');
+  await expect('nothing found is nothing shown', async () => (await blurred()) && (await count('.over .msg')) === 0);
+  await press('Escape');
+  await expect('Esc closes it, and focus is where it was', async () =>
+    (await count('.seek')) === 0 && !(await blurred()) && (await focused()) === 'BODY' && (await count('.msg.focused')) === 0,
+  );
+  await press('Enter');
+  await type('half a thought');
+  await press('ControlOrMeta+f');
+  await expect('Cmd+F opens it from the message box', async () => (await focused()) === 'INPUT' && (await count('.seek')) === 1);
+  await press('Escape');
+  await expect('and Esc goes back to the message box, the caret where it was', async () =>
+    (await focused()) === 'TEXTAREA' &&
+    (await box()) === 'half a thought' &&
+    (await page.evaluate(() => (document.activeElement as HTMLTextAreaElement).selectionStart)) === 14,
+  );
+  await press('ControlOrMeta+a', 'Backspace', 'Escape');
   await expect('searching marked nothing read', async () => (await sent('PATCH')).length === patches);
 
   // ── Hostile text stays text ──

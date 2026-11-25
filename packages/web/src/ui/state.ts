@@ -31,16 +31,36 @@ export function focusedChatId(): string | null {
 }
 
 export interface Search {
-  results: SearchResponse;
-  /** Index of the focused result: chats first, then message hits. */
+  /** What was found. Null while the bar is empty: the rows are then the list itself, in its own order. */
+  results: SearchResponse | null;
+  /** Index of the focused result: chats first, then message hits. -1: none, the focused chat stays shown. */
   at: number;
 }
 /** Non-null while search is open. Its results stand in for the list. */
 export const search = cell<Search | null>(null);
 
-function resultChatId({ results, at }: Search): string | null {
-  return results.chats[at]?.id ?? results.messages[at - results.chats.length]?.chat.id ?? null;
+/** The rows search shows. */
+export function searchRows(s: Search): SearchResponse {
+  return s.results ?? { chats: inbox(), messages: [] };
 }
+
+function resultChatId(s: Search): string | null {
+  const { chats: found, messages } = searchRows(s);
+  return found[s.at]?.id ?? messages[s.at - found.length]?.chat.id ?? null;
+}
+
+/** Search within the shown chat. Non-null while it is open. */
+export interface ChatSearch {
+  chatId: string;
+  query: string;
+  /** The messages found, oldest first, as a transcript reads. */
+  hits: Message[];
+  /** Index of the focused one; -1 when there are none. */
+  at: number;
+  /** Where focus was when the search was opened: where Esc returns to, and a jump point if a hit is chosen. */
+  from: Restore;
+}
+export const chatSearch = cell<ChatSearch | null>(null);
 
 // ───────────────────────────── Places ─────────────────────────────
 
@@ -66,7 +86,8 @@ export function shownChatId(): string | null {
 export function rowIds(): string[] {
   const s = search.get();
   if (!s) return inbox().map((c) => c.id);
-  return [...s.results.chats.map((c) => c.id), ...s.results.messages.map((hit) => hit.chat.id)];
+  const rows = searchRows(s);
+  return [...rows.chats.map((c) => c.id), ...rows.messages.map((hit) => hit.chat.id)];
 }
 
 // ───────────────────────────── Thread ─────────────────────────────

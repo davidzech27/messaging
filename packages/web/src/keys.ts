@@ -17,13 +17,15 @@ import {
   leapFrom,
   leaveThread,
   moveFocus,
+  closeChatSearch,
+  openChatSearch,
   openSearch,
   toggleHelp,
 } from './nav.ts';
 import { chats, getMessage, threads } from './store.ts';
 import { loadThread } from './sync.ts';
 import { isComposing } from './ui/dom.ts';
-import { editing, focusedMessage, help, hush, prompt, replyTo, say, search, shownChatId, threadRoot, times } from './ui/state.ts';
+import { chatSearch, editing, focusedMessage, help, hush, prompt, replyTo, say, search, shownChatId, threadRoot, times } from './ui/state.ts';
 
 const CONFIRM_MS = 3000;
 /** `t` held at least this long is a peek: the times go away again on release. Shorter is a tap: they stay. */
@@ -73,8 +75,14 @@ function onKeyDown(e: KeyboardEvent): void {
     openSearch();
     return;
   }
+  // Cmd+F is search within the chat, from anywhere, in place of the browser's own find.
+  if (e.key.toLowerCase() === 'f' && (isMac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    openChatSearch();
+    return;
+  }
   if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === 't' && !search.get() && !help.get()) {
+  if (e.key === 't' && !search.get() && !chatSearch.get() && !help.get()) {
     e.preventDefault();
     timesKey(e.repeat);
   } else if (dispatch(e.key)) e.preventDefault();
@@ -85,6 +93,12 @@ function dispatch(key: string): boolean {
     // The search input lost focus: Esc still closes, anything else goes back to typing.
     if (key === 'Escape') closeSearch(false);
     else document.querySelector<HTMLInputElement>('.search')?.focus();
+    return key === 'Escape';
+  }
+  if (chatSearch.get()) {
+    // Likewise for search within the chat.
+    if (key === 'Escape') closeChatSearch();
+    else document.querySelector<HTMLInputElement>('.seek')?.focus();
     return key === 'Escape';
   }
   if (help.get()) {
@@ -117,6 +131,9 @@ function rowKey(key: string, chat: Chat | undefined): boolean {
       return true;
     case '/':
       openSearch();
+      return true;
+    case 'f':
+      openChatSearch();
       return true;
     case 'o':
       if (chat) openInBeeper(chat);
@@ -226,6 +243,9 @@ function transcriptKey(key: string, chat: Chat): boolean {
           if (held) toggleReaction(held, text.trim() || '👍');
         },
       });
+      return true;
+    case 'f':
+      openChatSearch();
       return true;
     case 'e':
       if (!actionable || !message.sender.isMe || message.text === '' || !chat.can.send) return true;
