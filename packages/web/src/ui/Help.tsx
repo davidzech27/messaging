@@ -8,8 +8,8 @@ const KEYS: ReadonlyArray<readonly [place: string, keys: ReadonlyArray<readonly 
       ['K', 'into the messages: top of the newest series'],
       ['J', 'into the messages: the newest message'],
       ['enter', 'message box'],
-      ['/ ⌘K', 'search every chat. >live >dry >reset'],
-      ['f ⌘F', 'search this chat'],
+      ['/ ⌘K', 'find a chat by who is in it. >live >dry >reset'],
+      ['⌘F', "search this chat's messages"],
       ['t', 'message times: tap to keep, hold to peek'],
       ['o', 'open in Beeper'],
       ['ctrl O  ctrl I', 'back and forward through where you were working'],
@@ -31,6 +31,7 @@ const KEYS: ReadonlyArray<readonly [place: string, keys: ReadonlyArray<readonly 
       ['k j ↑ ↓', 'previous, next message'],
       ['K', 'top of this series, then of the one above'],
       ['J', 'bottom of this series, then of the one below'],
+      ['/ ⌘F', "search this chat's messages"],
       ['l', 'into the thread this message is in'],
       ['h', 'out of the thread, staying on this message'],
       ['t', 'message times: tap to keep, hold to peek'],
@@ -63,6 +64,15 @@ export function Help() {
           </dl>
         )}
       </For>
+      {/* Which build this window is showing: if it is older than the last change, reload. */}
+      <div class="built">built {built()}</div>
     </main>
   );
+}
+
+declare const __BUILD__: string;
+
+function built(): string {
+  const at = new Date(typeof __BUILD__ === 'string' ? __BUILD__ : Date.now());
+  return at.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }

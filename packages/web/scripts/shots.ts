@@ -176,6 +176,23 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
       );
     }),
   );
+  await expect('the status line floats over the list, which runs to the bottom of the window', () =>
+    page.evaluate(() => {
+      const pill = document.querySelector('.status')!;
+      const s = getComputedStyle(pill);
+      const list = document.querySelector('.list')!.getBoundingClientRect();
+      const p = pill.getBoundingClientRect();
+      return (
+        list.bottom === innerHeight &&
+        s.position === 'fixed' &&
+        s.borderTopLeftRadius === '14px' &&
+        s.backdropFilter.includes('blur') &&
+        p.bottom < innerHeight &&
+        p.top > list.top &&
+        p.left > list.left
+      );
+    }),
+  );
   await expect('the search field is always there, and empty, with a magnifier in it', async () =>
     (await page.locator('.find').getAttribute('placeholder')) === 'Search' &&
     (await focused()) === 'BODY' &&
@@ -490,10 +507,13 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await type('lindqivst');
   await expect('a typo still finds the chat', async () => (await row()).startsWith('Mara Lindqvist'));
   await press('ControlOrMeta+a', 'Backspace');
-  await type('chrger borowed');
-  await expect('and a message, typos and all', async () =>
-    (await text('.row.hit')) === 'Mara Lindqvistand the charger you borrowed 🙃',
+  await type('charger');
+  await expect('it finds chats by who is in them, never messages: a word someone only said finds nothing', async () =>
+    (await count('.list .row')) === 0,
   );
+  await press('ControlOrMeta+a', 'Backspace');
+  await type('tobias.renner');
+  await expect('a handle finds its chat', async () => (await row()) === 'Tobias RennerWhatsApp · tobias.renner');
   await press('ControlOrMeta+a', 'Backspace');
   await type('lin');
   await expect('first result is shown at once', async () =>
@@ -503,8 +523,6 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('moving through results shows each thread', async () =>
     (await row()).startsWith('Wedding planning') && (await thread()).includes('seating chart is final'),
   );
-  await press('ArrowDown', 'ArrowDown');
-  await expect('message hits are name and snippet', async () => (await count('.row.hit.focused')) === 1);
   await shot('search');
   await press('Escape');
   await expect('Esc closes search and restores the focus', async () =>
@@ -516,8 +534,8 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
     page.evaluate(() => getComputedStyle(document.querySelector('.transcript')!).filter.includes('blur'));
   const foundTexts = (): Promise<string[]> =>
     page.evaluate(() => [...document.querySelectorAll('.over .msg .text')].map((m) => m.textContent ?? ''));
-  await press('f');
-  await expect('f opens search within the chat, in place of the strip above the thread; an empty bar changes nothing', async () =>
+  await press('ControlOrMeta+f');
+  await expect('Cmd+F opens search of this chat\'s messages, in place of the strip above the thread; an empty bar changes nothing', async () =>
     (await focused()) === 'INPUT' &&
     (await count('.head .seek')) === 1 &&
     (await count('.head .avatar')) === 0 &&
@@ -568,13 +586,19 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('that was a leap: Ctrl+O goes back to where the search was opened', async () =>
     (await count('.msg.focused')) === 0 && (await row()).startsWith('Tobias Renner') && (await focused()) === 'BODY',
   );
-  await press('f');
+  await press('K', '/');
+  await expect('with a message focused, / searches this chat (on the chat row it finds a chat)', async () =>
+    (await focused()) === 'INPUT' && (await count('.seek')) === 1 && (await count('.search')) === 0,
+  );
   await type('zzzz');
   await expect('nothing found is nothing shown', async () => (await blurred()) && (await count('.over .msg')) === 0);
   await press('Escape');
-  await expect('Esc closes it, and focus is where it was', async () =>
-    (await count('.seek')) === 0 && !(await blurred()) && (await focused()) === 'BODY' && (await count('.msg.focused')) === 0,
+  await expect('Esc closes it, and focus is where it was: on the message', async () =>
+    (await count('.seek')) === 0 && !(await blurred()) && (await focused()) === 'BODY' && (await count('.msg.focused')) === 1,
   );
+  await press('Escape', '/');
+  await expect('on the chat row, / finds a chat', async () => (await count('.search')) === 1 && (await count('.seek')) === 0);
+  await press('Escape');
   await press('Enter');
   await type('half a thought');
   await press('ControlOrMeta+f');

@@ -1,9 +1,9 @@
 /**
  * Scenario 22: search. CONTRACT §6: "q is trimmed; words are AND-ed; case and
- * accents do not count. ... Matching is forgiving of typing. ... chats must come
- * from the local store ... messages come from the local full-text index and may
- * be topped up from Beeper's search. ... chat=<chat id> searches within that chat
- * only. Empty q returns empty lists."
+ * accents do not count. ... There are two searches, never mixed. Without chat,
+ * chats are searched by who is in them, and messages is empty. With
+ * chat=<chat id>, the messages of that chat are searched ... and chats is empty
+ * ... Matching is forgiving of typing. ... Empty q returns empty lists."
  * SearchResponse: chats "Best first. Max limit"; messages word for word first,
  * newest first, then near misses, best first. "Max limit".
  */
@@ -79,28 +79,31 @@ describe('§6 Search: messages', () => {
     const r = await rig();
     const id = await r.chatId(C.plain);
     await r.api.messages(id);
-    const res = await r.api.search('watering');
+    const res = await r.api.search('watering', undefined, id);
+    expect(res.chats).toEqual([]);
     const hit = res.messages.find((h) => h.message.text === 'Bring the big watering can!')!;
     expect(hit).toBeDefined();
     expect(hit.chat).toEqual({ id, title: 'Juniper Hale', network: 'WhatsApp' });
     expect(hit.message).toMatchObject({ chatId: id, sender: { name: 'Juniper Hale', isMe: false } });
     // Prefix on the last word, AND across words, any case.
     for (const q of ['wateri', 'big WATERING', 'watering ca']) {
-      expect((await r.api.search(q)).messages.map((h) => h.message.text), q).toContain('Bring the big watering can!');
+      expect((await r.api.search(q, undefined, id)).messages.map((h) => h.message.text), q).toContain('Bring the big watering can!');
     }
-    expect((await r.api.search('watering zzzzqqqq')).messages).toEqual([]);
+    expect((await r.api.search('watering zzzzqqqq', undefined, id)).messages).toEqual([]);
+    // "There is no search of messages across chats."
+    expect((await r.api.search('watering')).messages).toEqual([]);
   });
 
   test('finds seeded text deep in a long history once that history is loaded; "Newest first"', async () => {
     const r = await rig();
     const id = await r.chatId(C.long);
     await r.api.thread(id, 200); // pull the whole thread into the local store
-    const res = await r.api.search(SEED.search.messageWord);
+    const res = await r.api.search(SEED.search.messageWord, undefined, id);
     expect(res.messages.map((h) => h.message.text)).toEqual([SEED.search.messageText]);
     expect(res.messages[0]!.chat).toMatchObject({ id, title: 'Milo Farrow', network: 'Signal' });
 
-    const many = await r.api.search('thursday', 50);
-    expect(many.messages.length).toBeGreaterThan(3);
+    const many = await r.api.search('thursday', 50, id);
+    expect(many.messages.length).toBeGreaterThanOrEqual(3);
     const ts = many.messages.map((h) => h.message.ts);
     expect(ts).toEqual([...ts].sort((a, b) => b - a));
     for (const h of many.messages) expect(h.message.text.toLowerCase()).toContain('thursday');
@@ -112,7 +115,7 @@ describe('§6 Search: messages', () => {
     const word = `xylograph${crypto.randomUUID().slice(0, 8)}`;
     const msg = await sendText(r, id, `please find the ${word} later`);
     await awaitDelivery(r, id, msg.id, 'sent');
-    const res = await r.api.search(word);
+    const res = await r.api.search(word, undefined, id);
     expect(res.messages.map((h) => h.message.id)).toEqual([msg.id]);
     expect(res.messages[0]!.message.localOnly).toBe(true);
   });
@@ -122,27 +125,32 @@ describe('§6 Search: messages', () => {
     const id = await r.chatId(C.hostile);
     await r.api.thread(id);
     const H = SEED.hostile;
-    const html = await r.api.search('onerror');
+    const html = await r.api.search('onerror', undefined, id);
     expect(html.messages.map((h) => h.message.text)).toContain(H.html);
-    const script = await r.api.search('pwned');
+    const script = await r.api.search('pwned', undefined, id);
     expect(script.messages.map((h) => h.message.text)).toContain(H.script);
     for (const h of [...html.messages, ...script.messages]) {
       expect(h.message.text).not.toContain('&lt;');
       expect(h.message.text).not.toContain('&amp;');
     }
     // The response is JSON, not markup.
-    const raw = await r.api.raw('GET', routes.search('onerror'));
+    const raw = await r.api.raw('GET', routes.search('onerror', undefined, id));
     expect(raw.headers.get('content-type')).toStartWith('application/json');
   });
 
   test('hostile QUERIES are just text: markup, quotes and full-text operators never cause an error', async () => {
     const r = await rig();
     const queries = ['<img src=x onerror=alert(1)>', '"', "'", '""', '"unterminated', 'AND', 'OR NOT', 'NEAR(a b)', 'a* OR b*', '*', '-', '^', 'foo:bar', '(', ')', "'; DROP TABLE messages; --", '%', '_', '\\', '🎉', 'שלום', 'a'.repeat(500)];
+    const inChat = await r.chatId(C.hostile);
+    await r.api.thread(inChat);
     for (const q of queries) {
-      const res = await r.api.raw('GET', routes.search(q));
-      expect(res.status, `q=${JSON.stringify(q)}`).toBe(200);
-      const body = res.json as { chats: unknown[]; messages: unknown[] };
-      expect(Array.isArray(body.chats) && Array.isArray(body.messages), `q=${JSON.stringify(q)}`).toBe(true);
+      // Both searches: chats, and one chat's messages.
+      for (const url of [routes.search(q), routes.search(q, undefined, inChat)]) {
+        const res = await r.api.raw('GET', url);
+        expect(res.status, `q=${JSON.stringify(q)}`).toBe(200);
+        const body = res.json as { chats: unknown[]; messages: unknown[] };
+        expect(Array.isArray(body.chats) && Array.isArray(body.messages), `q=${JSON.stringify(q)}`).toBe(true);
+      }
     }
     // SQL wildcards are literal: they do not match everything.
     expect((await r.api.search('%')).chats).toEqual([]);
@@ -169,6 +177,11 @@ describe('§6 Search: "Matching is forgiving of typing"', () => {
     for (const q of ['junpier', 'jnpr', 'uniper', 'jh', 'hale junipr']) {
       expect((await r.api.search(q)).chats.map((c) => c.id), `q=${JSON.stringify(q)}`).toContain(id);
     }
+    // "for a chat with one person their handle": the phone number or username finds them too.
+    const chat = await r.api.chat(id);
+    if (chat.handle) expect((await r.api.search(chat.handle)).chats.map((c) => c.id), chat.handle).toContain(id);
+    // Chats only: "Without chat ... messages is empty".
+    expect((await r.api.search('juniper')).messages).toEqual([]);
     // The name itself outranks everything it merely resembles.
     expect((await r.api.search('juniper')).chats[0]!.id).toBe(id);
     expect((await r.api.search('zqxj')).chats).toEqual([]);
@@ -179,9 +192,9 @@ describe('§6 Search: "Matching is forgiving of typing"', () => {
     const id = await r.chatId(C.plain);
     await r.api.messages(id);
     for (const q of ['watring', 'big wtaering', 'atering']) {
-      expect((await r.api.search(q)).messages.map((h) => h.message.text), q).toContain('Bring the big watering can!');
+      expect((await r.api.search(q, undefined, id)).messages.map((h) => h.message.text), q).toContain('Bring the big watering can!');
     }
-    const res = await r.api.search('watering');
+    const res = await r.api.search('watering', undefined, id);
     expect(res.messages[0]!.message.text).toBe('Bring the big watering can!');
   });
 

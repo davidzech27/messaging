@@ -41,18 +41,19 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #161618;
+    /* Messages' own dark window and received bubble. */
+    --bg: #1e1e1e;
     --ink: #f2f2f4;
     --muted: #8e8e93;
-    --tint: #2c2c30;
-    --row: #26262a;
+    --tint: #3b3b3d;
+    --row: #2a2a2c;
     --dim: #a8a8ad;
-    --line: #2a2a2e;
+    --line: #323234;
     --veil: rgba(255, 255, 255, 0.25);
     --veil-mine: rgba(8, 8, 80, 0.5);
     --edge: #3c3c3d;
     --faint: #565657;
-    --rail: #3a3a3f;
+    --rail: #48484b;
     --blue: #0a84ff;
     --mine: linear-gradient(#2f8fff, #0a6cf0);
     --accent: #ff453a;
@@ -115,7 +116,6 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding-bottom: 44px;
   border-right: var(--hair) solid var(--line);
 }
 /*
@@ -203,6 +203,8 @@ body {
 .list {
   flex: 1;
   min-height: 0;
+  /* Room at the very end, so the last chat can be scrolled clear of the status pill. */
+  padding-bottom: 44px;
   overflow-y: auto;
 }
 .row,
@@ -869,11 +871,26 @@ a {
   grid-column: 1 / -1;
 }
 
+/*
+ * The status line floats over the bottom left corner, a small frosted pill, and
+ * only when there is something to say. Nothing is set aside for it: the list
+ * runs to the bottom of the window and scrolls beneath it.
+ */
 .status {
   position: fixed;
-  left: 20px;
-  bottom: 12px;
+  z-index: 2;
+  left: 14px;
+  bottom: 14px;
+  max-width: calc(100vw - 28px);
+  padding: 5px 12px;
+  border: var(--hair) solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(16px) saturate(1.6);
   color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
 }
 .status.error {
   color: var(--accent);

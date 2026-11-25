@@ -25,7 +25,7 @@ Needs Bun 1.4 or newer (`bun upgrade`). The UI ships prebuilt in
 3. `bun start`, then open http://localhost:4747. Beeper Desktop must be running.
 
 It starts in **dry-run**: everything looks sent but nothing leaves your machine
-(the word `dry` sits bottom-left). To go live: `/`, type `>live`, Enter, Enter.
+(the word `dry` floats bottom-left). To go live: `/`, type `>live`, Enter, Enter.
 `>dry` goes back. `>reset` discards dry-run leftovers. Set `BXS_FORCE_DRY=1` in
 `.env` to make live impossible.
 
@@ -47,9 +47,10 @@ It starts in **dry-run**: everything looks sent but nothing leaves your machine
   `j`/`k` stay inside it and what you send is a reply in it. `h` steps out on the same
   message; `Esc` steps out one level at a time, ending on the message you opened it from.
 - `t` shows each message's time: tap to keep them on, hold to peek.
-- `/` or `Cmd+K` searches every chat and message. It opens on the list as it is; typing
-  replaces it with what was found. `f` or `Cmd+F` searches the chat you are in: the messages
-  found are laid over the blurred transcript, and Enter takes you to one. Both forgive typos.
+- `/` searches where you are. On the chat row it finds a chat by who is in it (the chats
+  stay put until you type). With a message focused it searches that chat's messages: those
+  found are laid over the blurred transcript, and Enter takes you to one. `Cmd+K` and
+  `Cmd+F` do the same two things from anywhere. Both forgive typos.
 - `o` opens the chat in Beeper. `?` lists the keys.
 
 There is deliberately no done, snooze, read/unread key or views. The backend

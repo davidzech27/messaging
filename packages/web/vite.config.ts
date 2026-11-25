@@ -8,6 +8,8 @@ const proxy = {
 
 export default defineConfig({
   plugins: [solid()],
+  // When this build was made, shown at the foot of the key list (`?`): a way to tell which build a window is showing.
+  define: { __BUILD__: JSON.stringify(new Date().toISOString()) },
   server: { proxy },
   preview: { proxy },
   build: { outDir: 'dist', target: 'es2022' },

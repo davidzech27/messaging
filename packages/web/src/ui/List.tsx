@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, onSettled, Show, untrack } from 'solid-js';
 import type { Chat, SearchResponse } from '@bxs/contract';
 import type { Command } from '../model.ts';
-import { oneLine, parseCommand, previewLine, reachLine } from '../model.ts';
+import { parseCommand, previewLine, reachLine } from '../model.ts';
 import { resetDryRun, setMode } from '../actions.ts';
 import { api } from '../api.ts';
 import { closeSearch, focusBox, focusChat, focusRow, openSearch } from '../nav.ts';
@@ -101,7 +101,7 @@ function ChatRow(props: { chat: Chat; result?: boolean; network?: boolean; focus
   );
 }
 
-/** Search and jump over every chat, whatever its view; with `>`, a command line. */
+/** Finds a chat by who is in it, whatever its view; with `>`, a command line. */
 function SearchField() {
   let input!: HTMLInputElement;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -219,28 +219,17 @@ function SearchField() {
   );
 }
 
+/** What search found: chats, best first. */
 function Results() {
-  const results = createMemo(() => search.get()?.results ?? NOTHING);
+  const found = createMemo(() => search.get()?.results?.chats ?? []);
   const at = createMemo(() => search.get()?.at ?? 0);
   const show = (index: number): void => {
-    if (search.get()) search.set({ results: results(), at: index });
+    const s = search.get();
+    if (s) search.set({ results: s.results, at: index });
   };
   return (
-    <>
-      <For each={results().chats} keyed={(hit) => hit.id}>
-        {(hit, i) => <ChatRow chat={chats.get().get(hit().id) ?? hit()} result focused={i() === at()} onFocusChat={() => show(i())} />}
-      </For>
-      <For each={results().messages} keyed={(hit) => hit.message.id}>
-        {(hit, i) => (
-          <Row
-            name={hit().chat.title}
-            avatar={chats.get().get(hit().chat.id)?.avatar ?? null}
-            snippet={oneLine(hit().message.text) || (hit().message.attachments[0]?.kind ?? '')}
-            focused={results().chats.length + i() === at()}
-            onFocusChat={() => show(results().chats.length + i())}
-          />
-        )}
-      </For>
-    </>
+    <For each={found()} keyed={(hit) => hit.id}>
+      {(hit, i) => <ChatRow chat={chats.get().get(hit().id) ?? hit()} result focused={i() === at()} onFocusChat={() => show(i())} />}
+    </For>
   );
 }

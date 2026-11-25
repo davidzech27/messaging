@@ -197,6 +197,11 @@ Rule: `Message.chatId` is always the id of a chat that can appear in a list.
 `GET /api/search?q=`. q is trimmed; words are AND-ed; case and accents do not
 count. Empty q returns empty lists.
 
+**There are two searches, never mixed.** Without `chat`, chats are searched by
+who is in them, and `messages` is empty. With `chat=<chat id>`, the messages of
+that chat are searched (all members of a merged chat), and `chats` is empty; an
+unknown chat is 404. There is no search of messages across chats.
+
 **Matching is forgiving of typing.** What a match is, is defined once, by
 `fuzzyMatch` in the contract package, which core, the mock and the UI all use
 (the UI to mark what matched). A query word matches a word of the text when it
@@ -208,15 +213,15 @@ in order. For chat titles a query word may also be the initials of the title's
 words. Better matches score higher.
 
 - `chats` must come from the local store and be fast enough for type-ahead (it
-  powers jump-to-chat). Best first: a match in the title outranks one among the
-  participants; within a score, most recent first.
+  powers jump-to-chat). A chat is found by its title, the names of the people
+  in it, and for a chat with one person their handle (username, phone or
+  email). Best first: a match in the title outranks one among the rest; within
+  a score, most recent first.
 - `messages` come from the local full-text index and may be topped up from
   Beeper's search. Those that match word for word (whole words, the last as a
-  prefix) come first, newest first, from the whole store. If they do not fill
-  `limit`, near misses follow, best first: for these core reads the newest
-  20,000 stored messages (50,000 when searching within one chat).
-- `chat=<chat id>` searches within that chat only (all members of a merged
-  chat): `chats` is then empty. An unknown chat is 404.
+  prefix) come first, newest first, from everything stored of the chat. If
+  they do not fill `limit`, near misses follow, best first: for these core
+  reads the chat's newest 50,000 stored messages.
 
 ## 7. Endpoints
 

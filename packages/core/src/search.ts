@@ -4,10 +4,8 @@ import type { ChatRow, MessageRow, Store } from './store.ts';
 import type { Sync } from './sync/connector.ts';
 import { tokenize } from './util.ts';
 
-/** How many of the newest messages the near-miss pass reads when the search is over every chat. */
-const SCAN_ALL = 20_000;
-/** And within one chat. */
-const SCAN_CHAT = 50_000;
+/** How many of a chat's newest messages the near-miss pass reads. */
+const SCAN = 50_000;
 
 export class Search {
   constructor(
@@ -15,19 +13,19 @@ export class Search {
     private sync: Sync,
   ) {}
 
-  /** `chatId`: search within that chat only (a list id; a merged chat's members are all searched). */
+  /**
+   * Two searches, never mixed. Without `chatId`: chats, by who is in them. With it: the
+   * messages of that chat (a list id; a merged chat's members are all searched).
+   */
   run(q: string, limit: number, chatId: string | null = null): SearchResponse {
     const trimmed = q.trim();
     if (trimmed === '') return { chats: [], messages: [] };
     const query = fuzzyQuery(trimmed);
-    const sources = chatId === null ? null : this.store.sources(chatId);
-    const out = {
-      chats: sources === null ? this.chats(query, limit) : [],
-      messages: this.messages(trimmed, query, limit, sources),
-    };
+    if (chatId === null) return { chats: this.chats(query, limit), messages: [] };
+    const messages = this.messages(trimmed, query, limit, this.store.sources(chatId));
     // Beeper's own search fills the index in the background; the next keystroke sees it. Never waited for.
     this.sync.searchRemote(trimmed);
-    return out;
+    return { chats: [], messages };
   }
 
   /** From the local store only: this is what jump-to-chat types against. */
@@ -38,7 +36,7 @@ export class Search {
     const scored: { row: ChatRow; score: number }[] = [];
     for (const row of rows) {
       const [title = '', people = ''] = row.search_text.split('\n');
-      // The title counts double, and its first word a little more; the people in it are a fallback.
+      // The title counts double, and its first word a little more; the people in it, and how they are reached, are a fallback.
       const inTitle = fuzzyMatch(query, title, { initials: true });
       const match = inTitle ?? fuzzyMatch(query, `${title} ${people}`);
       if (!match) continue;
@@ -50,11 +48,10 @@ export class Search {
     return scored.slice(0, limit).map((s) => readChat(s.row));
   }
 
-  private messages(raw: string, query: FuzzyQuery, limit: number, sources: string[] | null): SearchHit[] {
+  private messages(raw: string, query: FuzzyQuery, limit: number, scope: string[]): SearchHit[] {
     const { store } = this;
     const words = tokenize(raw);
-    const within = sources === null ? '' : ` AND m.chat_id IN (${sources.map(() => '?').join(', ')})`;
-    const scope = sources ?? [];
+    const within = ` AND m.chat_id IN (${scope.map(() => '?').join(', ')})`;
 
     // First, word for word: whole words, the last one as a prefix. The index answers this at any size.
     let rows: MessageRow[];
@@ -106,13 +103,13 @@ export class Search {
             `SELECT m.rowid AS rowid, f.text AS text FROM messages m JOIN msg_fts f ON f.rowid = m.rowid
              WHERE m.proj IS NOT NULL${within} ORDER BY m.ts DESC LIMIT ?`,
           )
-          .all(...scope, sources === null ? SCAN_ALL : SCAN_CHAT)
+          .all(...scope, SCAN)
       : store.sql
           .query<{ rowid: number; text: string }, (string | number)[]>(
             `SELECT m.rowid AS rowid, json_extract(m.proj, '$.text') AS text FROM messages m
              WHERE m.proj IS NOT NULL${within} ORDER BY m.ts DESC LIMIT ?`,
           )
-          .all(...scope, sources === null ? SCAN_ALL : SCAN_CHAT);
+          .all(...scope, SCAN);
     const near: { rowid: number; score: number }[] = [];
     for (const { rowid, text } of texts) {
       if (seen.has(rowid) || !text) continue;

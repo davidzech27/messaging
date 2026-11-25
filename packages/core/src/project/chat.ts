@@ -263,5 +263,6 @@ export function projectChat(store: Store, ops: Ops, unit: Unit | null, row: Chat
     participants: null,
     localOnly: overlays.some((op) => op.state === 'local'),
   };
-  return { body, searchText: `${fold(title)}\n${people.map((p) => fold(p.name)).join(' ')}` };
+  // What a chat is found by: its title, then the people in it and the handle it is reached at.
+  return { body, searchText: `${fold(title)}\n${[...people.map((p) => p.name), body.handle ?? ''].map(fold).join(' ')}` };
 }

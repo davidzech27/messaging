@@ -301,12 +301,16 @@ export interface SearchHit {
   chat: { id: string; title: string; network: string };
 }
 
+/**
+ * Two searches share this shape and are never mixed: chats by who is in them
+ * (`messages` is empty), and the messages of one chat (`chats` is empty).
+ */
 export interface SearchResponse {
-  /** Chats whose title or participants match. Best first. Max `limit`. Empty when the search is within one chat. */
+  /** Chats whose title, participants or handle match. Best first. Max `limit`. */
   chats: Chat[];
   /**
-   * Messages whose text matches. Those that match word for word come first, newest
-   * first; then the near misses (see `fuzzyMatch`), best first. Max `limit`.
+   * The chat's messages whose text matches. Those that match word for word come first,
+   * newest first; then the near misses (see `fuzzyMatch`), best first. Max `limit`.
    */
   messages: SearchHit[];
 }
@@ -401,7 +405,7 @@ export const routes = {
 
   /**
    * GET → SearchResponse. limit 1–50, default 20. Empty q → empty result.
-   * With `chatId`, only that chat's messages are searched and no chats are returned.
+   * Without `chatId`: chats, by who is in them. With it: that chat's messages.
    */
   search: (q: string, limit?: number, chatId?: string) => {
     const p = new URLSearchParams({ q });

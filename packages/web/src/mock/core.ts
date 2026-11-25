@@ -429,36 +429,36 @@ export class MockCore {
     return ok(message);
   }
 
-  /** As core: chats best first; messages word for word first (newest first), then near misses (best first). */
+  /**
+   * As core, two searches never mixed. Without a chat: chats by who is in them, best first.
+   * With one: its messages, word for word first (newest first), then near misses (best first).
+   */
   private search(q: string, limit: number, chatId: string | null): SearchResponse {
     if (q.trim() === '') return { chats: [], messages: [] };
     const query = fuzzyQuery(q);
-    const names = (c: Chat): string => (this.people.get(c.id) ?? []).map((p) => p.name).join(' ');
-    const chats: { chat: Chat; score: number }[] = [];
     if (chatId === null) {
+      const rest = (c: Chat): string => [...(this.people.get(c.id) ?? []).map((p) => p.name), c.handle ?? ''].join(' ');
+      const found: { chat: Chat; score: number }[] = [];
       for (const chat of [...this.chats.values()].sort(compareChats)) {
         const inTitle = fuzzyMatch(query, chat.title, { initials: true });
-        const match = inTitle ?? fuzzyMatch(query, `${chat.title} ${names(chat)}`);
-        if (match) chats.push({ chat, score: inTitle ? match.score * 2 + (match.ranges[0]?.[0] === 0 ? 15 : 0) : match.score });
+        const match = inTitle ?? fuzzyMatch(query, `${chat.title} ${rest(chat)}`);
+        if (match) found.push({ chat, score: inTitle ? match.score * 2 + (match.ranges[0]?.[0] === 0 ? 15 : 0) : match.score });
       }
-      chats.sort((a, b) => b.score - a.score);
+      found.sort((a, b) => b.score - a.score);
+      return { chats: found.slice(0, limit).map((c) => c.chat), messages: [] };
     }
+    const chat = this.chats.get(chatId);
+    if (!chat) return { chats: [], messages: [] };
     const exact = matcher(q.trim());
     const found: { message: Message; exact: boolean; score: number }[] = [];
-    for (const [id, thread] of this.messages) {
-      if (chatId !== null && id !== chatId) continue;
-      for (const message of thread) {
-        if (message.deleted) continue;
-        const match = fuzzyMatch(query, message.text);
-        if (match) found.push({ message, exact: exact(message.text), score: match.score });
-      }
+    for (const message of this.messages.get(chatId) ?? []) {
+      if (message.deleted) continue;
+      const match = fuzzyMatch(query, message.text);
+      if (match) found.push({ message, exact: exact(message.text), score: match.score });
     }
     found.sort((a, b) => Number(b.exact) - Number(a.exact) || (a.exact ? 0 : b.score - a.score) || b.message.ts - a.message.ts);
-    const messages = found.slice(0, limit).map(({ message }) => {
-      const { id, title, network } = this.chats.get(message.chatId)!;
-      return { message, chat: { id, title, network } };
-    });
-    return { chats: chats.slice(0, limit).map((c) => c.chat), messages };
+    const ref = { id: chat.id, title: chat.title, network: chat.network };
+    return { chats: [], messages: found.slice(0, limit).map(({ message }) => ({ message, chat: ref })) };
   }
 
   /** Dry-run reset: local-only messages vanish, local-only changes revert. */

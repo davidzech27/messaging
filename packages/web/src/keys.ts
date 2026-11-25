@@ -75,7 +75,7 @@ function onKeyDown(e: KeyboardEvent): void {
     openSearch();
     return;
   }
-  // Cmd+F is search within the chat, from anywhere, in place of the browser's own find.
+  // Cmd+F searches the chat's messages from anywhere (Cmd+K, above, finds a chat), in place of the browser's own find.
   if (e.key.toLowerCase() === 'f' && (isMac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) {
     e.preventDefault();
     openChatSearch();
@@ -130,10 +130,8 @@ function rowKey(key: string, chat: Chat | undefined): boolean {
       if (!focusBox() && chat) seriesKey('J', chat, shown(threads.get().get(chat.id)?.messages ?? []), -1);
       return true;
     case '/':
+      // On the chat row: find a chat. (With a message focused, `/` searches this chat instead.)
       openSearch();
-      return true;
-    case 'f':
-      openChatSearch();
       return true;
     case 'o':
       if (chat) openInBeeper(chat);
@@ -244,7 +242,8 @@ function transcriptKey(key: string, chat: Chat): boolean {
         },
       });
       return true;
-    case 'f':
+    case '/':
+      // Inside the chat: search its messages.
       openChatSearch();
       return true;
     case 'e':

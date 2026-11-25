@@ -222,21 +222,27 @@ in Messages' faint placeholder grey. No buttons. While replying, the message
 being answered sits above it as the small outlined pill; while editing, the
 word `Editing`. Draft saved to core (debounced) and restored per chat.
 
-**Search** (`/` or `Cmd+K`), after Instagram's. The field is a pill with a
+**Two searches, never mixed,** both after Instagram's and both forgiving of
+typing (see CONTRACT §6): finding a chat by who is in it, and searching the
+messages of the chat you are in. There is no search of messages across chats.
+`/` is whichever one fits where focus is: on the chat row it finds a chat;
+with a message focused it searches this chat. `Cmd+K` and `Cmd+F` do the same
+two things from anywhere, the message box included.
+
+**Finding a chat** (`/` on the chat row, `Cmd+K`). The field is a pill with a
 magnifier in it while idle; in use the magnifier goes, the field moves over,
 and a chevron to its left leads back (these two glyphs, drawn in CSS, are the
 only ones in the app). Rows while searching say who and how they are reached
 (`WhatsApp · +1 555…`, `Signal · 5 people`) and nothing else: no preview, no
 time, no dot.
 
-- *With the bar empty nothing moves:* the rows are the same chats in the same
-  order at the same scroll position, the focused chat is still the focused
-  one, and its thread stays. (Instagram reorders here; the owner does not want
-  that.) The arrows walk the list; emptying the bar again returns focus to
-  where it was when search opened.
-- *Typing* replaces the rows with what was found: chats first, then message
-  hits (picture, name, snippet). Matching is forgiving of typing (see CONTRACT
-  §6): typos, a word begun, letters in order, initials.
+- *With the bar empty the chats stay:* the same rows in the same order at the
+  same scroll position, the focused chat still the focused one, its thread
+  still there. The arrows walk the list; emptying the bar again returns focus
+  to where it was when search opened.
+- *Typing* replaces the rows with the chats found, best first. A chat is found
+  by its title, the names of the people in it, and a person's handle: typos, a
+  word begun, letters in order and initials all count.
 - Moving through results shows each thread, exactly like the list. Enter
   focuses the message box for the focused result and closes search. Pressed
   before the answer to what was typed has arrived, Enter waits for it. Esc
@@ -244,27 +250,33 @@ time, no dot.
 - Typing `>` turns the field into a command line: `>live` (press Enter again
   to confirm), `>dry`, `>reset` (discard dry-run data; confirm the same way).
 
-**Search within the chat** (`f`, or `Cmd+F` from anywhere). The same field, in
-place of the strip above the thread and exactly as tall. With the bar empty
-nothing changes. Once something is typed, the transcript blurs away as it does
-behind a focused thread, and the messages found stand alone over it, in order,
-centred, with the time above each stretch; every place the query matched is
-marked inside the bubbles. Focus starts on the newest; the arrows move through
-them. Enter closes the search and goes to that message where it stands in the
-transcript, paging back to it if it is from long ago; that is a leap, so
-Ctrl+O returns to where the search was opened. Esc closes it with focus where
-it was (the caret back in the message box, if that is where it was). Matching
-is the same forgiving kind, done by core over everything it holds of the chat.
+**Searching this chat's messages** (`/` with a message focused, `Cmd+F`). The
+same field, in place of the strip above the thread and exactly as tall. With
+the bar empty nothing changes. Once something is typed, the transcript blurs
+away as it does behind a focused thread, and the messages found stand alone
+over it, in order, centred, with the time above each stretch; every place the
+query matched is marked inside the bubbles. Focus starts on the newest; the
+arrows move through them. Enter closes the search and goes to that message
+where it stands in the transcript, paging back to it if it is from long ago;
+that is a leap, so Ctrl+O returns to where the search was opened. Esc closes
+it with focus where it was (the caret back in the message box, if that is
+where it was). Core does the matching, over everything it holds of the chat.
 
 ## Status line
 
-A single muted word, fixed bottom-left, only when there is something to say:
+A single muted word in a small frosted pill that floats over the bottom left
+corner, only when there is something to say. No strip is set aside for it: the
+list runs to the bottom of the window and scrolls beneath it (with room at its
+very end so the last chat can clear the pill).
 
 - `dry` while `status.mode === 'dry'`.
 - `offline` while `status.beeper.state !== 'connected'` (with dry: `offline · dry`).
 - `syncing` during `status.sync.state === 'initial'`.
 - In live mode with everything healthy it is empty.
 - A `notice` event, or a UI error, replaces it for about 5 seconds (errors in the accent colour).
+
+The foot of the key list (`?`) says when the build on screen was made, to tell
+a window that has not been reloaded from one that has.
 
 ## Keys
 
@@ -279,8 +291,8 @@ Focus is always in exactly one of three places.
 | `J` | into the messages: the newest message |
 | `Enter` | focus the message box |
 | `t` | message times: tap to keep them on, hold to peek |
-| `/`, `Cmd+K` | search every chat |
-| `f`, `Cmd+F` | search this chat |
+| `/`, `Cmd+K` | find a chat by who is in it |
+| `Cmd+F` | search this chat's messages |
 | `o` | open the focused chat in Beeper Desktop |
 | `?` | toggle the key list (plain muted text in the thread region) |
 
@@ -300,7 +312,7 @@ Focus is always in exactly one of three places.
 | `k` / `j`, `ArrowUp` / `ArrowDown` | previous / next message; reaching the top loads older messages |
 | `K` | top of this series, then of the one above |
 | `J` | bottom of this series, then of the one below |
-| `f`, `Cmd+F` | search this chat |
+| `/`, `Cmd+F` | search this chat's messages |
 | `l` | into the thread this message is part of |
 | `h` | out of the thread, staying on the message (a jump point: Ctrl+O goes back in) |
 | `t` | message times: tap to keep them on, hold to peek |

@@ -11,8 +11,6 @@ interface Props {
   /** A chat row: what was said last, and how long ago. */
   preview?: string;
   ago?: string;
-  /** A message hit carries a snippet instead. */
-  snippet?: string;
   /** A search result says how the chat is reached instead, and nothing else. */
   detail?: string;
   focused: boolean;
@@ -29,7 +27,7 @@ export function Row(props: Props) {
   return (
     <div
       ref={el}
-      class={['row', { focused: focused(), hit: props.snippet !== undefined, unread: props.unread }]}
+      class={['row', { focused: focused(), unread: props.unread }]}
       onClick={() => props.onFocusChat()}
     >
       <Avatar src={props.avatar} name={props.name} />
@@ -40,9 +38,9 @@ export function Row(props: Props) {
         </div>
         <div class="under">
           <bdi class="preview" dir="auto">
-            {props.snippet ?? props.detail ?? props.preview}
+            {props.detail ?? props.preview}
           </bdi>
-          <Show when={props.snippet === undefined && props.detail === undefined && props.ago}>
+          <Show when={props.detail === undefined && props.ago}>
             <span class="ago">
               {props.preview ? ' · ' : ''}
               {props.ago}
