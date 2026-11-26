@@ -332,6 +332,27 @@ const SPECS: Spec[] = [
   { title: 'Bank alerts', network: 'SMS', chat: { lowPriority: true, can: READ_ONLY }, lines: [[1, D, 'A payment of 42.10 was made with your card ending 0000.']] },
   { title: 'City library', network: 'SMS', chat: { lowPriority: true }, lines: [[1, 4 * D, 'Two items are due back on Friday.']] },
   { title: 'Gym', network: 'WhatsApp', chat: { lowPriority: true, unreadCount: 1 }, lines: [[1, 6 * D, 'New class schedule from next month.']] },
+
+  {
+    // The owner's second reference from Messages: one long thread running down a chat of two, turn and turn about.
+    title: 'Odile Ferrand',
+    network: 'iMessage',
+    lines: [
+      [1, 70 * D, 'like "leave the dead horse alone"'],
+      [0, 70 * D - 5, 'ha'],
+      [1, 69 * D, 'anyway'],
+      [1, 68 * D, 'i have only answered two of these', { replyToId: '$39.0', replyToText: 'like "leave the dead horse alone"' }],
+      [1, 68 * D - 1, 'and both were good company', { replyToId: '$39.0', replyToText: 'like "leave the dead horse alone"' }],
+      [0, 68 * D - 2, 'interesting, how many have there been', { replyToId: '$39.0', replyToText: 'like "leave the dead horse alone"' }],
+      [0, 68 * D - 3, 'makes sense', { replyToId: '$39.0', replyToText: 'like "leave the dead horse alone"' }],
+      [1, 68 * D - 4, 'one of them went quiet halfway', { replyToId: '$39.0', replyToText: 'like "leave the dead horse alone"' }],
+      [1, 68 * D - 5, 'the other i am seeing next week', { replyToId: '$39.0', replyToText: 'like "leave the dead horse alone"' }],
+      [0, 68 * D - 6, 'probably less nervous too', { replyToId: '$39.0', replyToText: 'like "leave the dead horse alone"' }],
+      [1, 68 * D - 7, 'many many', { replyToId: '$39.0', replyToText: 'like "leave the dead horse alone"' }],
+      [0, 68 * D - 8, 'wow', { replyToId: '$39.0', replyToText: 'like "leave the dead horse alone"' }],
+      [1, 68 * D - 9, 'eight or ten, at a guess', { replyToId: '$39.0', replyToText: 'like "leave the dead horse alone"' }],
+    ],
+  },
 ];
 
 /** Core's derivation of `view` (CONTRACT §5). */

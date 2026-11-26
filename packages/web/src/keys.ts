@@ -29,7 +29,7 @@ import {
 import { chats, getMessage, threads } from './store.ts';
 import { loadThread } from './sync.ts';
 import { isComposing } from './ui/dom.ts';
-import { reactionKey } from './ui/Reactions.tsx';
+import { openReactions, reactionKey } from './ui/Reactions.tsx';
 import {
   chatSearch,
   editing,
@@ -327,7 +327,7 @@ function transcriptKey(key: string, chat: Chat): boolean {
       if (!actionable) return true;
       if (!chat.can.react) return say(`can't react on ${chat.network}`, true), true;
       // The choices appear over the message and take the keys from here (ui/Reactions.tsx).
-      reacting.set(message.id);
+      openReactions(message.id);
       return true;
     case '/':
       // Inside the chat: search its messages.

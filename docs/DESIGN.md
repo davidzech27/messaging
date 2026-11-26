@@ -193,33 +193,44 @@ buttons yet.
   - *The quote.* Above the first of a group of consecutive replies sits the
     message it answers: small and outlined (10px text on 11px lines, 1px
     outline, 10px corners, three lines at most, up to 65% of the pane), on that
-    message's side of the pane, grey for someone else's message and Messages'
-    two blues for your own. A quote is 22px from what is above it and 12px
-    above the reply.
-  - *The line* is Messages' own, measured from it: 3px thick, `#ebebeb`, round
-    at both ends. It rises from the reply 14px in from the bubbles' left edge,
-    turns through a 20px corner, and ends in an arm 28px long pointing at the
-    quote, level with the quote's middle. To a reply on the left it stops 7px
-    short of the bubble. To a reply of yours, on the right, it runs on down
-    and turns in again at the reply's middle, a bracket with an arm to each.
-    A quote on the left stands 46px in, clear of the arm that points at it
-    (inferred from the reference for a quote on the right; see "To revisit").
-    With several replies from you in a row the line passes the earlier ones
-    and turns at the last. Replies on the left are never indented.
-  - *The count.* If the thread has more than one reply, `3 Replies` sits under
-    the last bubble of the group of replies, on their side. One reply is the
-    one right there, so nothing is said.
+    message's side of the pane and flush with the bubbles there, grey for
+    someone else's message and Messages' two blues for your own. A quote is
+    22px from what is above it.
+  - *The count.* If the thread has more than one reply, `3 Replies` (14px,
+    blue) sits under the quote: beside the line under a quote on the left,
+    right-aligned under one on the right. That row is 34px tall, as in
+    Messages. One reply is the one right there, so nothing is said (the row is
+    then 24px under a quote on the left, 12px under one on the right).
+  - *The line* is Messages' own, measured from three of his screenshots: 3px
+    thick, `#ebebeb` (dark `#424242`), round at every free end, its middle
+    14px in from the bubbles' left edge. Five rules make every shape:
+    1. *Under a quote on the left* it runs straight down beside the count,
+       starting 8px under the quote.
+    2. *From a quote on the right* it comes round a 20px corner from an arm
+       28px long, level with the quote's middle.
+    3. *Where it ends at a reply on the right* (yours) it turns in with the
+       same corner and arm, level with the reply's middle.
+    4. *Where it passes a reply on the right and carries on* to more of the
+       thread below, it makes a small loop there instead (a 14px ring on its
+       right, the line leaning 2px into it; `svg.loop`). With several of your
+       replies in a row it passes the earlier ones unmarked and loops, or
+       turns in, at the last.
+    5. *Beside bubbles on the left* it never touches them: it stops 7.5px
+       above a reply on the left, and where it sets off downward from under
+       one it starts 7.5px below.
+    Replies on the left are never indented.
   - *What follows a group of replies* from the same sender but is not itself a
     reply in that thread stands apart from it (10px, corners not joined), so
     it is plain which bubbles `l` and `r` will treat as the thread.
   - *Straight under another message of its thread* (what it answers, or an
     earlier reply), with nothing between them but perhaps the sender's name, a
-    reply needs no quote: the line joins the two bubbles themselves, 18px
-    apart, and stops 7px short of a reply on the left. In a group the name
-    stays, stepping aside for the line. A message whose replies all follow it
-    this way shows no reply count.
-  - Where the line arrives at a bubble on the right and leaves it again for
-    the next reply, it runs straight past with a single arm.
+    reply needs no quote: the line ties the two bubbles themselves. Across the
+    pane they are 10px apart, like any two series, and the line runs beside
+    the one on the right; on the same side they are 18px apart. In a group the
+    name stays, stepping aside for the line. A message whose replies all
+    follow it this way shows no reply count. So a thread taken in turns reads
+    as in Messages: one quote, one count, then bubbles left and right with the
+    line looping past each of yours.
 - *What search within the chat found* is shown the same way as a focused
   thread, below.
 - *A focused thread* is the same bubbles with no quotes, lines or counts, over
@@ -375,10 +386,11 @@ Things the owner asked to be reminded of. Raise them when the area comes up.
 - **Esc and threads.** Esc currently steps out one level at a time (thread's
   message box, thread, the message it was opened from, chat row). He called
   this "not ideal" and wants to think about it again.
-- **Left-on-left replies.** How iMessage draws a reply on the left to a quote on
-  the left is still not in any reference he sent. It now follows the one he
-  did send (quote on the right, reply on the left): the same hook, with the
-  quote moved in clear of the arm. An inference, not a measurement.
+- **Two bubbles on the left joined directly** (a reply straight under what it
+  answers, both from other people, as in a group) is the one reply shape not in
+  any reference he sent: the short line between them is a guess. Everything
+  else about the line is measured (references of Nov 25: quote right with reply
+  left; quote left with a thread taken in turns; and the earlier iOS one).
 - **Your own unsent messages** now leave `You unsent a message`, as in the
   Messages screenshot he sent with the unsend request. Before revision 6 they
   left no trace; he has not said in words which he wants.

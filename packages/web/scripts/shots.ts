@@ -1136,7 +1136,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
       },
       [piece, target, words],
     );
-  await expect('a reply shows what it answers above it: small, outlined, on that message\'s side; the reply count is under the last of the replies', () =>
+  await expect('a reply shows what it answers above it: small, outlined, on that message\'s side, with the reply count under it', () =>
     page.evaluate(() => {
       const line = document.querySelector('.msg.focused')!.closest('.line')!;
       const quote = line.querySelector('.quote');
@@ -1146,22 +1146,34 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
         getComputedStyle(quote).borderTopWidth === '1px' &&
         getComputedStyle(quote).backgroundColor === 'rgba(0, 0, 0, 0)' &&
         getComputedStyle(quote).fontSize === '10px' &&
-        // On the left, and clear of the arm that points at it.
-        Math.abs(quote.getBoundingClientRect().left - pane.left - 46) < 1 &&
-        line.querySelector('.replies') === null &&
-        line.nextElementSibling!.querySelector('.meta .replies')?.textContent === '2 Replies'
+        Math.abs(quote.getBoundingClientRect().left - pane.left) < 1 &&
+        line.querySelector('.count .replies')?.textContent === '2 Replies'
       );
     }),
   );
-  await expect('quote and replies both on the left: the same hook as for a quote on the right, and no bubble is indented', () =>
+  await expect('quote and replies both on the left: the line runs straight down beside the count, clear of the quote and of the reply, and nothing is indented', () =>
     page.evaluate(() => {
       const line = document.querySelector('.msg.focused')!.closest('.line')!;
       const pane = document.querySelector('.runs')!.getBoundingClientRect();
+      const down = line.querySelector('.rail.down:not(.through)')!;
+      const strip = getComputedStyle(down, '::before');
+      const box = down.getBoundingClientRect();
+      const quote = line.querySelector('.quote')!.getBoundingClientRect();
+      const msg = line.querySelector('.msg')!.getBoundingClientRect();
       const next = line.nextElementSibling!;
+      const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.5;
       return (
-        line.querySelector('.rail.arm.stop') !== null &&
-        line.querySelector('.rail.cap') !== null &&
-        line.querySelectorAll('.rail').length === 2 &&
+        line.querySelectorAll('.rail').length === 1 &&
+        strip.width === '3px' &&
+        strip.borderTopLeftRadius === '1.5px' &&
+        strip.borderBottomLeftRadius === '1.5px' &&
+        // Its middle is 14px in; it starts 8px under the quote and stops 7.5px above the reply.
+        near(box.left + parseFloat(strip.left) + 1.5, msg.left + 14) &&
+        near(box.top + parseFloat(strip.top) - quote.bottom, 8) &&
+        near(msg.top - (box.bottom - parseFloat(strip.bottom)), 7.5) &&
+        // The count sits beside it, and with a count the row is as tall as in Messages.
+        near(msg.top - quote.bottom, 34) &&
+        line.querySelector('.count .replies')!.getBoundingClientRect().left > box.left + parseFloat(strip.left) + 3 &&
         next.querySelectorAll('.rail, .quote').length === 0 &&
         [line, next].every((l) => Math.abs(l.querySelector('.msg')!.getBoundingClientRect().left - pane.left) < 1)
       );
@@ -1245,22 +1257,21 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
       const pane = document.querySelector('.runs')!.getBoundingClientRect();
       return (
         quote.textContent === 'they said before ten' &&
-        Math.abs(quote.getBoundingClientRect().left - pane.left - 46) < 1 &&
+        Math.abs(quote.getBoundingClientRect().left - pane.left) < 1 &&
         Math.abs(line.querySelector('.msg')!.getBoundingClientRect().right - pane.right) < 1 &&
-        line.querySelector('.replies') === null &&
-        line.nextElementSibling!.querySelector('.meta .replies')?.textContent === '4 Replies'
+        line.querySelector('.count .replies')?.textContent === '4 Replies'
       );
     }),
   );
-  await expect('the line turns at the quote, runs down past the first reply and turns toward the last, level with its middle, with a round end', async () =>
+  await expect('the line drops from under the quote, passes the first reply and turns toward the last, level with its middle, with a round end', async () =>
     (await armOff('.rail.end', '.body', 'second in thread')) <= 1 &&
     (await page.evaluate(() => {
       const find = (words: string): Element => [...document.querySelectorAll('.line.me')].find((l) => l.querySelector('.text')?.textContent === words)!;
       const first = find('first in thread');
       const tip = getComputedStyle(find('second in thread').querySelector('.rail.end')!, '::after');
       return (
-        first.querySelector('.rail.arm:not(.stop)') !== null &&
-        first.querySelector('.rail.cap') === null &&
+        first.querySelector('.rail.down.through') !== null &&
+        first.querySelector('.rail.arm') === null &&
         first.querySelector('.rail.mid') !== null &&
         tip.borderTopLeftRadius === '50%' &&
         tip.width === '3px'
@@ -1325,7 +1336,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
       const line = [...document.querySelectorAll('.runs .line')].find((l) => l.querySelector('.msg .text')?.textContent === w);
       return [...(line?.querySelectorAll('.rail') ?? [])].map((r) => r.className.replace('rail ', '')).sort().join(',');
     }, words);
-  await expect('your message answered straight underneath by theirs: an arm from yours, down the left, stopping 7px short of theirs with a round end', async () =>
+  await expect('your message answered straight underneath by theirs: an arm from yours, down the left, stopping 7.5px short of theirs with a round end', async () =>
     (await rails('which room is it')) === 'pass,start' &&
     (await rails('the one upstairs, by the kitchen')) === 'tick bridge' &&
     (await armOff('.rail.start', '.body', 'which room is it')) <= 1 &&
@@ -1335,19 +1346,30 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
       const before = getComputedStyle(line.querySelector('.rail.tick')!, '::before');
       const cap = getComputedStyle(line.querySelector('.rail.tick')!, '::after');
       const gap = line.querySelector('.msg')!.getBoundingClientRect().top - (tick.top + parseFloat(cap.top) + parseFloat(cap.height));
-      return Math.abs(gap - 7) < 0.5 && cap.borderTopLeftRadius === '50%' && Math.abs(parseFloat(before.top) + parseFloat(before.height) - (parseFloat(cap.top) + 1.5)) < 0.5;
+      return Math.abs(gap - 7.5) < 0.5 && cap.borderTopLeftRadius === '50%' && Math.abs(parseFloat(before.top) + parseFloat(before.height) - (parseFloat(cap.top) + 1.5)) < 0.5;
     })),
   );
-  await expect('where the line arrives at a bubble and leaves it again, it runs straight past with one arm', async () =>
-    (await rails('that plan is upside down, by the way')) === 'arm,branch,mid bridge,pass' &&
-    (await armOff('.rail.branch', '.body', 'that plan is upside down, by the way')) <= 1 &&
-    (await rails('ha, so it is')) === 'tick bridge',
+  await expect('where the line arrives at a bubble on the right and leaves it again, it passes with a small loop level with the bubble\'s middle', async () =>
+    (await rails('that plan is upside down, by the way')) === 'down through,pass,thru bridge' &&
+    (await rails('ha, so it is')) === 'tick bridge' &&
+    (await page.evaluate(() => {
+      const line = [...document.querySelectorAll('.runs .line')].find((l) => l.querySelector('.msg .text')?.textContent === 'that plan is upside down, by the way')!;
+      const loop = line.querySelector('svg.loop')!.getBoundingClientRect();
+      const body = line.querySelector('.body')!.getBoundingClientRect();
+      const msg = [...document.querySelectorAll('.runs .line')].find((l) => l.querySelector('.msg .text')?.textContent === 'ha, so it is')!.querySelector('.msg')!.getBoundingClientRect();
+      return (
+        Math.abs(loop.top + loop.height / 2 - (body.top + body.height / 2)) < 0.5 &&
+        // The line's middle through the loop is where it is everywhere: 14px in from the bubbles' edge.
+        Math.abs(loop.left + 1.5 - (msg.left + 14)) < 0.5 &&
+        getComputedStyle(line.querySelector('svg.loop')!).strokeWidth === '3px'
+      );
+    })),
   );
   await expect('a picture is quoted by what it is', async () =>
     page.evaluate(() => [...document.querySelectorAll('.quote')].some((q) => q.textContent === 'image')),
   );
   // The owner's reference from Messages: a long message of yours quoted above their reply.
-  await expect('the line is Messages\' own: 3px, up from the reply 14px in, round a 20px corner to an arm at the quote\'s middle, 7px clear of the bubble', () =>
+  await expect('the line is Messages\' own: 3px, up from the reply 14px in, round a 20px corner to an arm at the quote\'s middle, 7.5px clear of the bubble', () =>
     page.evaluate(() => {
       const line = [...document.querySelectorAll('.runs .line')].find((l) => l.querySelector('.msg .text')?.textContent === 'Rich text')!;
       const quote = line.querySelector('.quote.mine')!.getBoundingClientRect();
@@ -1375,7 +1397,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
         tip.borderTopLeftRadius === '50%' &&
         cap.borderTopLeftRadius === '50%' &&
         // It stops 7px short of the reply, which is 12px under the quote.
-        near(msg.top - (capBox.bottom - parseFloat(cap.bottom)), 7) &&
+        near(msg.top - (capBox.bottom - parseFloat(cap.bottom)), 7.5) &&
         near(msg.top - quote.bottom, 12) &&
         // The quote: three lines of 10px text at most, on the right.
         near(quote.height, 42) &&
@@ -1395,7 +1417,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
         return (
           line.classList.contains('apart') &&
           !document.querySelector('.msg.focused')!.classList.contains('above') &&
-          above.querySelector('.meta .replies')?.textContent === '2 Replies' &&
+          above.querySelector('.count .replies')?.textContent === '2 Replies' &&
           line.getBoundingClientRect().top - above.getBoundingClientRect().bottom >= 10
         );
       }))
@@ -1441,6 +1463,48 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
     }),
   );
   await shot('replies-group');
+
+  // The owner's second reference from Messages: one thread running down a chat of two, turn and turn about.
+  await jump('odile', 'Odile Ferrand');
+  await press('Escape');
+  await expect('a thread taken in turns: beside your replies the line starts clear of their bubble above, loops at your last reply, and stops clear of their next', () =>
+    page.evaluate(() => {
+      const lines = [...document.querySelectorAll('.runs .line')];
+      const by = (words: string): Element => lines.find((l) => l.querySelector('.msg .text')?.textContent === words)!;
+      const box = (e: Element): DOMRect => e.getBoundingClientRect();
+      const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.6;
+      const above = box(by('and both were good company').querySelector('.msg')!);
+      const first = by('interesting, how many have there been');
+      const last = by('makes sense');
+      const below = by('one of them went quiet halfway');
+      // The line begins under their bubble with a round end, 7.5px clear of it.
+      const nib = first.querySelector('.rail.nib')!;
+      const nibTop = box(nib).top + parseFloat(getComputedStyle(nib, '::before').top);
+      // It passes your first reply without a mark, and loops level with the middle of your last.
+      const loop = box(last.querySelector('svg.loop')!);
+      const body = box(last.querySelector('.body')!);
+      // It ends above their next bubble, 7.5px clear, with a round end.
+      const tick = below.querySelector('.rail.tick')!;
+      const cap = getComputedStyle(tick, '::after');
+      const end = box(tick).top + parseFloat(cap.top) + parseFloat(cap.height);
+      return (
+        near(nibTop - above.bottom, 7.5) &&
+        getComputedStyle(nib, '::before').borderTopLeftRadius === '50%' &&
+        first.querySelector('.rail.mid.from-left') !== null &&
+        first.querySelectorAll('svg.loop, .rail.end, .rail.start').length === 0 &&
+        near(loop.top + loop.height / 2, body.top + body.height / 2) &&
+        last.querySelector('.rail.thru') !== null &&
+        near(box(below.querySelector('.msg')!).top - end, 7.5) &&
+        // Across the pane the bubbles are no further apart than any two series.
+        near(box(first.querySelector('.msg')!).top - above.bottom, 10) &&
+        near(box(below.querySelector('.msg')!).top - body.bottom, 10) &&
+        // One quote and one count for the whole run of it.
+        document.querySelectorAll('.runs .quote').length === 1 &&
+        document.querySelector('.runs .count .replies')!.textContent === '10 Replies'
+      );
+    }),
+  );
+  await shot('replies-in-turns');
 
   // ── Pictures, link cards, edits ──
   await jump('fournier', 'Amélie Fournier');

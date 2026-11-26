@@ -30,6 +30,7 @@
   --faint: #c2c2c7;
   /* Messages' own grey for that line, and its blues for a quote of one of your messages. */
   --rail: #ebebeb;
+  --quote-line: #d4d4d9;
   --quote-ink: #5d93f8;
   --quote-edge: #a3c9fa;
   /* Instagram's grey for the magnifier. */
@@ -61,7 +62,8 @@
     --veil-mine: rgba(9, 9, 84, 0.45);
     --edge: #3c3c3d;
     --faint: #565657;
-    --rail: #3b3b3d;
+    --rail: #424242;
+    --quote-line: #4f4f4f;
     --quote-ink: #4f95f5;
     --quote-edge: #1f4f86;
     --glyph: #a8a8a8;
@@ -385,6 +387,7 @@ body {
 .line.me > .msg,
 .line.me > .meta,
 .quote.mine,
+.count.mine,
 .at > time {
   position: relative;
   /* Stated, because a transition cannot start from `auto`. */
@@ -393,7 +396,8 @@ body {
 }
 .times .line.me > .msg,
 .times .line.me > .meta,
-.times .quote.mine {
+.times .quote.mine,
+.times .count.mine {
   left: calc(-1 * var(--times));
 }
 /* A window onto the column, at the right end of the bubble's row; the time waits just outside it. */
@@ -695,26 +699,43 @@ body {
 }
 .replies {
   color: var(--blue);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
 }
 
 /*
- * A reply, iMessage's way, measured from Messages. Above it, the message it
- * answers: small, outlined, three lines at most, on that message's side and in
- * that side's colour. A line ties the two: up from the reply, 14px in from the
- * bubbles' edge, round a 20px corner, and a short arm toward the quote, level
- * with its middle. It is 3px thick with round ends. Under a reply on the left
- * it stops 7px short of the bubble; to a reply on the right it runs on down
- * and turns in again at the reply's middle. A quote on the left stands clear
- * of the arm that points at it.
+ * A reply, iMessage's way, measured from Messages on the Mac. Above it, the
+ * message it answers: small, outlined, three lines at most, on that message's
+ * side and in that side's colour; under the quote, the reply count. A line,
+ * 3px thick with round ends, ties quote and replies together down the left,
+ * its middle 14px in from the bubbles' edge:
+ *  - under a quote on the left it runs straight down beside the count, clear
+ *    of the quote above and of a reply on the left below;
+ *  - from a quote on the right it comes round a 20px corner from an arm level
+ *    with the quote's middle;
+ *  - at a reply on the right where it ends, it turns in with the same arm;
+ *  - past a reply on the right where it carries on, it makes a small loop;
+ *  - beside bubbles on the left it stops 7.5px short of them, above and below.
  */
 .line {
   --gap: 12px;
+  --w: 3px;
+  /* The line's left edge: its middle is 14px in. */
+  --in: 12.5px;
+  --arm: 28px;
+  --turn: 20px;
+  --stop: 7.5px;
 }
 .line.lead {
   grid-template-rows: auto var(--gap);
   margin-top: 22px;
+}
+/* Under a quote on the left the line needs a row to be seen in; with a count, the row is as tall as Messages'. */
+.line.lead.left {
+  --gap: 24px;
+}
+.line.lead.counted {
+  --gap: 34px;
 }
 .line.lead:first-child {
   margin-top: 14px;
@@ -727,9 +748,8 @@ body {
   grid-area: 1 / 1;
   justify-self: start;
   max-width: 65%;
-  margin-left: 46px;
   padding: 3px 8px 4px;
-  border: 1px solid var(--edge);
+  border: 1px solid var(--quote-line);
   border-radius: 10px;
   color: var(--muted);
   font-size: 10px;
@@ -737,19 +757,24 @@ body {
 }
 .quote.mine {
   justify-self: end;
-  margin-left: 0;
   border-color: var(--quote-edge);
   color: var(--quote-ink);
+}
+.count {
+  grid-area: 2 / 1;
+  justify-self: stretch;
+  align-self: center;
+  padding-left: 24px;
+  line-height: 16px;
+}
+.count.mine {
+  padding-left: 0;
+  padding-right: 11px;
+  text-align: right;
 }
 
 /* Every piece of the line is a box at the left edge of the bubbles. */
 .rail {
-  --w: 3px;
-  /* The line's left edge: its middle is 14px in. */
-  --in: 12.5px;
-  --arm: 28px;
-  --turn: 20px;
-  --stop: 7px;
   /* How far the gap to the message above is. */
   --up: 2px;
   grid-column: 1;
@@ -774,8 +799,7 @@ body {
 /* The free end of an arm is round. */
 .rail.arm::after,
 .rail.start::after,
-.rail.end::after,
-.rail.branch::after {
+.rail.end::after {
   right: calc(var(--w) / -2);
   width: var(--w);
   height: var(--w);
@@ -817,19 +841,55 @@ body {
   border-radius: 50%;
   background: var(--rail);
 }
-/* One arm off a line that carries straight on. */
-.rail.branch {
-  grid-row: 3;
+/* Under a quote on the left, beside the count: straight, round at both ends, clear of the quote and of the reply. */
+.rail.down {
+  grid-row: 2;
 }
-.rail.branch::before {
-  top: calc(50% - var(--w) / 2);
-  bottom: auto;
-  height: var(--w);
+.rail.down::before {
+  right: auto;
+  top: 8px;
+  bottom: var(--stop);
+  width: var(--w);
   border: 0;
+  border-radius: calc(var(--w) / 2);
   background: var(--rail);
 }
-.rail.branch::after {
-  top: calc(50% - var(--w) / 2);
+/* On its way to a reply on the right, it meets the piece coming up from the reply halfway down the row. */
+.rail.down.through::before {
+  bottom: calc(var(--gap) / 2);
+  border-radius: calc(var(--w) / 2) calc(var(--w) / 2) 0 0;
+}
+/*
+ * Passing a reply on the right and carrying on: a small loop level with the
+ * reply's middle, as Messages draws it (the line leans 2px toward the loop as
+ * it goes by). The loop is a drawing reaching 18px above and below the
+ * reply's middle; the line beyond that is drawn here.
+ */
+.loop {
+  grid-area: 3 / 1;
+  justify-self: start;
+  align-self: center;
+  width: 16.5px;
+  height: 40px;
+  margin: -20px 0 -20px var(--in);
+  overflow: visible;
+  fill: none;
+  stroke: var(--rail);
+  stroke-width: 3;
+  pointer-events: none;
+}
+.rail.thru {
+  grid-row: 3;
+}
+.rail.thru::before {
+  bottom: calc(50% + 18px);
+}
+.rail.thru::after {
+  left: var(--in);
+  top: calc(50% + 18px);
+  bottom: 0;
+  width: var(--w);
+  background: var(--rail);
 }
 /* Beside the bubble of a message on the right whose reply comes next, and under any such message. */
 .rail.start {
@@ -853,6 +913,23 @@ body {
 }
 .rail.bridge::before {
   top: calc(-1 * var(--up));
+}
+/* Below a bubble on the left the line begins clear of it, with a round end. */
+.rail.from-left::before {
+  top: calc(var(--stop) + var(--w) / 2 - var(--up));
+}
+.rail.nib {
+  grid-row: 3;
+}
+.rail.nib::before {
+  top: calc(var(--stop) - var(--up));
+  bottom: auto;
+  right: auto;
+  width: var(--w);
+  height: var(--w);
+  border: 0;
+  border-radius: 50%;
+  background: var(--rail);
 }
 .rail.end::before {
   bottom: calc(50% - var(--w) / 2);
@@ -889,6 +966,13 @@ body {
 .line.answer > .rail {
   --up: 18px;
 }
+/* Across the pane the two are no further apart than any two series (10px): the line runs beside the one on the right. */
+.line.answer.cross:first-child {
+  margin-top: 0;
+}
+.line.answer.cross > .rail {
+  --up: 10px;
+}
 /* With the sender's name in between, the name is the gap, and it steps aside for the line. */
 .line.answer.named {
   margin-top: 0;
@@ -905,10 +989,17 @@ body {
   bottom: calc(50% + 11px - var(--w) / 2);
 }
 .line.chips > .rail.start::before,
-.line.chips > .rail.start::after,
-.line.chips > .rail.branch::before,
-.line.chips > .rail.branch::after {
+.line.chips > .rail.start::after {
   top: calc(50% - 11px - var(--w) / 2);
+}
+.line.chips > .loop {
+  transform: translateY(-11px);
+}
+.line.chips > .rail.thru::before {
+  bottom: calc(50% + 29px);
+}
+.line.chips > .rail.thru::after {
+  top: calc(50% + 7px);
 }
 /* What is said under a bubble on the left steps aside for the line. */
 .line.railed:not(.me) > .meta {

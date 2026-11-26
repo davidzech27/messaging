@@ -233,31 +233,40 @@ function Found(props: { search: ChatSearch; group: boolean; live: boolean }) {
 /** The quoted message above a group of replies, as iMessage draws it. */
 interface Lead {
   quote: string;
+  /** Replies in the thread; 0 when the thread is not loaded. */
+  count: number;
   root: string | null;
   /** The quoted message is the user's own: the quote sits on the right, in blue. */
   mine: boolean;
 }
 
 /**
- * The line that ties a message to its replies, as iMessage draws it: down the
- * left of the pane, a short round-tipped arm turning toward whatever it ties,
- * level with its middle. A reply on the left is reached from above, and the line
- * stops just short of its bubble. These are the pieces drawn in one message's rows.
+ * The line that ties a message to its replies, as Messages draws it: down the
+ * left of the pane, 14px in from the bubbles' edge. Where it begins or ends at
+ * something on the right it turns toward it with a round-tipped arm, level with
+ * its middle; where it passes a reply on the right and carries on, it makes a
+ * small loop there instead. Beside bubbles on the left it runs straight and
+ * stops short of them, above and below, with round ends. These are the pieces
+ * drawn in one message's rows.
  */
 interface Rail {
   /**
-   * Beside the quote: an arm at the quote's middle, turning down. 'stop' ends
+   * Beside a quote on the right: an arm at the quote's middle, turning down. 'stop' ends
    * just short of a reply on the left; 'through' carries on to a reply on the right.
    */
   arm: 'none' | 'stop' | 'through';
+  /** Under a quote on the left, beside the reply count: straight down, to a reply on the left ('stop') or on to one on the right ('through'). */
+  down: 'none' | 'stop' | 'through';
   /** Beside this message's bubble: an arm from its middle turning down, when it is on the right and its reply follows directly. */
   start: boolean;
   /** Under this message's bubble, on the way down to its reply. */
   pass: boolean;
-  /** Arriving at this message: passing it ('mid'), turning to its middle ('end'), or stopping at its top ('tick'). */
+  /** Arriving at this message: passing it ('mid'), turning to its middle ('end'), or stopping short of its top ('tick'). */
   row: 'none' | 'mid' | 'end' | 'tick';
   /** The arriving piece also reaches up over the gap to the message above. */
   bridge: boolean;
+  /** The message above is a bubble on the left: the line begins clear of it, with a round end. */
+  fromLeft: boolean;
 }
 
 /** What surrounds a message and so shapes how it is drawn. */
@@ -266,11 +275,9 @@ interface Around {
   rail: Rail;
   /** A reply joined straight to the message it answers, just above: no quote is needed. */
   answer: boolean;
-  /**
-   * The thread's reply count, said under this bubble: under a thread's first
-   * message unless its replies all follow it directly, and under the last of a
-   * group of replies that stands apart from it.
-   */
+  /** A joined reply on the other side of the pane from the message it is joined to. */
+  cross: boolean;
+  /** For the first message of a thread: its reply count, said under its bubble, unless its replies all follow it directly. */
   count: { n: number; root: string } | null;
   /** The message above, though from the same sender, belongs to a thread this one is not in: they stand apart. */
   apart: boolean;
@@ -279,8 +286,8 @@ interface Around {
   below: boolean;
 }
 
-const NO_RAIL: Rail = { arm: 'none', start: false, pass: false, row: 'none', bridge: false };
-const ALONE: Around = { lead: null, rail: NO_RAIL, answer: false, count: null, apart: false, above: false, below: false };
+const NO_RAIL: Rail = { arm: 'none', down: 'none', start: false, pass: false, row: 'none', bridge: false, fromLeft: false };
+const ALONE: Around = { lead: null, rail: NO_RAIL, answer: false, cross: false, count: null, apart: false, above: false, below: false };
 
 interface RunsProps {
   messages: readonly Message[];
@@ -319,7 +326,7 @@ function Runs(props: RunsProps) {
     let prev: Message | undefined;
     for (const run of runs()) {
       /** The group of replies being walked: consecutive replies in one thread, from one sender. */
-      let open: { root: string | null; last: Around; tail: Around } | null = null;
+      let open: { root: string | null; last: Around } | null = null;
       run.messages.forEach((m, i) => {
         const n = t?.replies.get(m.id) ?? 0;
         const a: Around = { ...ALONE, rail: { ...NO_RAIL }, count: n > 0 ? { n, root: m.id } : null };
@@ -342,10 +349,6 @@ function Runs(props: RunsProps) {
             a.rail.bridge = true;
             open.last = a;
           }
-          // The count moves down with the group: it is said once, under its last bubble.
-          a.count = open.tail.count;
-          open.tail.count = null;
-          open.tail = a;
           join(m, before!, root);
           return;
         }
@@ -356,15 +359,12 @@ function Runs(props: RunsProps) {
           if (mine(before!)) origin.rail.start = true;
           origin.rail.pass = true;
           a.answer = true;
+          a.cross = mine(m) !== mine(before!);
           a.rail.row = mine(m) ? 'end' : 'tick';
           a.rail.bridge = true;
-          // Joined to a reply that carried the count: it goes on down.
-          if (before!.id !== root && origin.count) {
-            a.count = origin.count;
-            origin.count = null;
-          }
+          a.rail.fromLeft = mine(m) && !mine(before!);
           join(m, before!, root);
-          open = { root: root ?? null, last: a, tail: a };
+          open = { root: root ?? null, last: a };
           return;
         }
         const target = byId.get(m.replyToId!);
@@ -375,16 +375,15 @@ function Runs(props: RunsProps) {
           return;
         }
         const quoteMine = target ? mine(target) : !mine(m);
-        a.lead = { quote, root: root ?? null, mine: quoteMine };
-        // One reply is the one right here; more than one is worth saying.
-        const replies = root !== undefined ? (t!.replies.get(root) ?? 0) : 0;
-        if (root !== undefined && replies > 1) a.count = { n: replies, root };
+        a.lead = { quote, count: root !== undefined ? (t!.replies.get(root) ?? 0) : 0, root: root ?? null, mine: quoteMine };
+        // From a quote on the right the line turns in with an arm; under one on the left it runs straight down.
+        if (quoteMine) a.rail.arm = mine(m) ? 'through' : 'stop';
+        else a.rail.down = mine(m) ? 'through' : 'stop';
         if (mine(m)) {
-          a.rail.arm = 'through';
           a.rail.row = 'end';
           a.rail.bridge = true;
-        } else a.rail.arm = 'stop';
-        open = { root: root ?? null, last: a, tail: a };
+        }
+        open = { root: root ?? null, last: a };
       });
     }
     // A message whose replies all hang directly off it needs no count.
@@ -519,6 +518,9 @@ function MessageRow(props: RowProps) {
           notice: notice(),
           chips: props.message.reactions.length > 0,
           lead: props.around.lead !== null,
+          left: props.around.lead !== null && !props.around.lead.mine,
+          counted: (props.around.lead?.count ?? 0) > 1,
+          cross: props.around.cross,
           answer: props.around.answer,
           apart: props.around.apart,
           named: props.around.answer && props.named,
@@ -528,27 +530,55 @@ function MessageRow(props: RowProps) {
     >
       <Show when={props.around.lead}>
         {(lead) => (
-          <div class={['quote', { mine: lead().mine }]} onClick={() => open(lead().root)}>
-            <bdi>{lead().quote}</bdi>
-          </div>
+          <>
+            <div class={['quote', { mine: lead().mine }]} onClick={() => open(lead().root)}>
+              <bdi>{lead().quote}</bdi>
+            </div>
+            {/* One reply is the one right here; more than one is worth saying. */}
+            <div class={['count', { mine: lead().mine }]}>
+              <Show when={lead().count > 1}>
+                <span class="replies" onClick={() => open(lead().root)}>
+                  {countLabel(lead().count)}
+                </span>
+              </Show>
+            </div>
+          </>
         )}
       </Show>
       <Show when={props.around.rail.arm !== 'none'}>
         <span class={['rail', 'arm', { stop: props.around.rail.arm === 'stop' }]} />
       </Show>
-      {/* Where the line stops short of a reply on the left, its end is round. */}
+      {/* Where the line from the arm stops short of a reply on the left, its end is round. */}
       <Show when={props.around.rail.arm === 'stop'}>
         <span class="rail cap" />
       </Show>
-      {/* Where the line both arrives at a bubble on the right and leaves it for the next reply, it runs straight past with one arm. */}
+      <Show when={props.around.rail.down !== 'none'}>
+        <span class={['rail', 'down', { through: props.around.rail.down === 'through' }]} />
+      </Show>
+      {/* Where the line both arrives at a bubble on the right and leaves it for the next reply, it passes with a small loop. */}
       <Show when={props.around.rail.start}>
-        <span class={['rail', junction() ? 'branch' : 'start']} />
+        <Show when={junction()} fallback={<span class="rail start" />}>
+          <svg class="loop" viewBox="0 0 16.5 40" aria-hidden="true">
+            <path d="M1.5 2V6.5C1.5 13 3.5 15 3.5 20C3.5 25 1.5 27 1.5 33.5V38" />
+            <circle cx="9.1" cy="20" r="5.6" />
+          </svg>
+        </Show>
       </Show>
       <Show when={props.around.rail.pass}>
         <span class="rail pass" />
       </Show>
       <Show when={props.around.rail.row !== 'none'}>
-        <span class={['rail', junction() ? 'mid' : props.around.rail.row, { bridge: props.around.rail.bridge }]} />
+        <span
+          class={[
+            'rail',
+            junction() ? 'thru' : props.around.rail.row,
+            { bridge: props.around.rail.bridge, 'from-left': props.around.rail.fromLeft },
+          ]}
+        />
+      </Show>
+      {/* Below a bubble on the left the line begins a little way down, with a round end. */}
+      <Show when={props.around.rail.fromLeft}>
+        <span class="rail nib" />
       </Show>
       <div
         ref={el}
