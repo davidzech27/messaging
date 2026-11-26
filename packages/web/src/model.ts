@@ -93,9 +93,9 @@ export interface Run {
   messages: Message[];
 }
 
-/** What the transcript shows: everything except the user's own deleted messages (an unsend leaves no trace). */
+/** What the transcript shows: everything. An unsent message stays, as a line saying it was unsent. */
 export function shown(messages: readonly Message[]): readonly Message[] {
-  return messages.some((m) => m.deleted && m.sender.isMe) ? messages.filter((m) => !(m.deleted && m.sender.isMe)) : messages;
+  return messages;
 }
 
 const RUN_GAP: Ms = 60 * 60_000;

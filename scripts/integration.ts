@@ -94,8 +94,8 @@ try {
   ok('walking the list writes nothing to Beeper', (await writes()).length === 0, (await writes()).map(sig));
 
   // Dry-run send.
-  await page.keyboard.press('Enter');
-  await until('Enter focuses the message box', async () => page.evaluate(() => document.activeElement?.tagName === 'TEXTAREA'));
+  await page.keyboard.press('r');
+  await until('r focuses the message box', async () => page.evaluate(() => document.activeElement?.tagName === 'TEXTAREA'));
   await page.keyboard.type('jk dry-run hello');
   await page.keyboard.press('Enter');
   await until('dry-run message appears in the thread', async () => (await threadText()).includes('jk dry-run hello'));
@@ -132,7 +132,7 @@ try {
   }
   ok('found an unread chat that reading did not mark read', (await page.locator('.row.focused bdi.strong').count()) === 1);
   const chatName = (await page.locator('.row.focused bdi').first().textContent()) ?? '';
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('r');
   await page.keyboard.type('live hello');
   const sentAt = Date.now();
   await page.keyboard.press('Enter');

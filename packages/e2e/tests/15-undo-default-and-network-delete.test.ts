@@ -176,7 +176,7 @@ describe('§4 Delete of a sent message: "undo is a network delete"', () => {
       expect((await r.api.chat(chatId)).can.delete).toBe(true);
       const mine = (await r.api.messages(chatId)).items.filter((m) => m.sender.isMe && m.kind === 'text').slice(-2);
       const edited = await r.api.edit(chatId, mine[0]!.id, 'edited for real');
-      expect(edited).toMatchObject({ text: 'edited for real', edited: true });
+      expect(edited).toMatchObject({ text: 'edited for real', edited: true, history: [mine[0]!.text] });
       await r.api.del(chatId, mine[1]!.id);
       await eventually('Beeper has both', async () => {
         const beeper = await r.fake.messages(C.quiet.family);
@@ -186,7 +186,10 @@ describe('§4 Delete of a sent message: "undo is a network delete"', () => {
       await settle(3);
       const writes = (await r.fake.mutating()).map((c) => c.method).sort();
       expect(writes).toEqual(['DELETE', 'PUT']);
-      expect(await r.api.findMessage(chatId, mine[0]!.id)).toMatchObject({ text: 'edited for real', edited: true, localOnly: false });
+      // Once Beeper's own edited copy has replaced ours, the earlier wording is still on record, once.
+      expect(await r.api.findMessage(chatId, mine[0]!.id)).toMatchObject({ text: 'edited for real', edited: true, localOnly: false, history: [mine[0]!.text] });
+      // An unsent message keeps no history.
+      expect((await r.api.findMessage(chatId, mine[1]!.id))?.history).toEqual([]);
       expect(await r.api.findMessage(chatId, mine[1]!.id)).toMatchObject({ deleted: true, text: '', localOnly: false });
     });
   });

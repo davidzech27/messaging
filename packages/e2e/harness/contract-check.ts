@@ -141,6 +141,7 @@ const message = obj({
   replyToText: nullable(str),
   reactions: arr(reaction),
   edited: bool,
+  history: arr(str),
   deleted: bool,
   delivery: nullable(literal('queued', 'sending', 'sent', 'failed')),
   error: nullable(nonEmptyStr),

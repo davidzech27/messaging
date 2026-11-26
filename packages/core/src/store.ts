@@ -44,6 +44,7 @@ export interface MessageRow {
   send_started_at: number | null;
   proj: string | null;
   rev: number;
+  versions: string | null;
 }
 
 export interface NewInbound {

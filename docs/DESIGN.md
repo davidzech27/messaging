@@ -1,4 +1,4 @@
-# UI design brief (revision 5, supersedes everything before it)
+# UI design brief (revision 6, supersedes everything before it)
 
 One user, one desktop browser window, keyboard first. The owner asked for a
 minimalist frontend, ruthless about visual noise, that looks like the two
@@ -14,7 +14,7 @@ messaging apps he likes best:
 
 Anything neither app has (focus, the status line, jumps) stays as quiet as it
 can be. He will design the triage model himself: build no "done", no snooze,
-no views, no read/unread toggling. The strip above the thread exists because
+no views. (Read and unread have one key, `u`, since revision 6.) The strip above the thread exists because
 this is meant to grow into a light CRM: it is where a person's profile will
 open from (`i`, not built yet).
 
@@ -25,13 +25,16 @@ Framework: SolidJS 2.0.
 - **Focusing a chat shows its messages.** There is no "open". The list and
   the focused chat's thread are both on screen; moving the focus swaps the
   thread instantly.
-- **Enter and Esc only move focus.** Enter: from the chat row to the message
-  box. Esc: from the message box back to the chat row. Nothing else happens on
-  either key in those two places.
-- **No read receipts unless a message is sent.** Focusing, reading, scrolling
-  and searching never mark anything read. The only time the UI issues
-  `PATCH {unread:false}` is immediately after it POSTs a send in that chat.
-  There is no key to mark read or unread, and no peek.
+- **Three places, one step apart: `l` goes in, `h` goes out.** From the chat
+  row `l` focuses the newest message; on a message `l` opens the thread it is
+  part of. `h` undoes each: out of the thread onto the same message, then out
+  of the messages to the chat row. `r` is the only way from the chat row to
+  the message box (Enter does nothing there); Esc leaves the box again.
+- **Read receipts are caused by two things only: sending, and `u`.**
+  Focusing, reading, scrolling and searching never mark anything read. The UI
+  issues `PATCH {unread:false}` immediately after it POSTs a send in that
+  chat, and when `u` is pressed on an unread chat (`u` on a read chat marks it
+  unread, which sends nothing to anyone). There is no peek.
 - **Undo send is the network's own unsend, with zero added latency.** Sends go
   out immediately (`settings.undoSendMs` is 0 and the UI offers no way to change it).
   Undo = `DELETE` the sent message (delete for everyone) and restore its text.
@@ -45,7 +48,7 @@ Framework: SolidJS 2.0.
     newest message (so `Esc` `J` `e` edits the message just sent).
   Lowercase `j`/`k` then step one message at a time. The arrow keys in the
   message box only move the caret; there is no other way into the messages.
-- **Scrolling follows focus, like vim's `scrolloff`.** With `j`/`k` the focused
+- **Scrolling follows focus, like vim's `scrolloff`.** With `j`/`k`, or a click, the focused
   message stays a quarter of the pane away from the top and bottom edges. With
   `J`/`K` the whole series is centred, and then the focused message is held to
   those same margins, so a series taller than the pane shows the end the focus
@@ -66,17 +69,22 @@ Framework: SolidJS 2.0.
   leaves no trail. Going back lands on the very message, or in the message box
   with the caret where it was. From the newest end, Ctrl+O first remembers where
   you are so Ctrl+I can return. They work from anywhere, including the message
-  box and search. A message that has since gone falls back to its chat's message
+  box and search. A message that has since gone (a cancelled send) falls back to its chat's message
   box. Every action reports itself through one hook (`acted` in `ui/state.ts`);
   any action added later must call it too.
 - **A thread is a message and everything that replies to it,** directly or
   through another reply. `l` on any message of a thread focuses the thread:
   the transcript blurs away and the thread's messages stand alone, in order.
   `j`/`k`/`J`/`K` then move inside it only, and whatever is sent is a reply in
-  it (to the message `r` was pressed on, else to its newest).
+  it, to its newest message.
+  - `r` on a message that is part of a thread replies to the thread, never to
+    that one message: the thread opens, as `l` would open it, and the caret
+    goes to the message box with no quote above it. Only a message that is in
+    no thread is answered on its own (the quote above the box), which is what
+    starts one.
   - `h` leaves the thread and stays on the same message.
   - `Esc` steps out one level at a time: from the thread's message box to the
-    thread (the message being replied to, else its newest), from the thread to
+    thread (the message `r` was pressed on, else its newest), from the thread to
     the message it was opened from, and from there to the chat row.
   - Jumps treat a thread as a chat within the chat. Opening one is a leap: the
     message it was opened from is a stop. Leaving with `h` records where focus
@@ -108,12 +116,15 @@ Framework: SolidJS 2.0.
   connector of a quoted reply. Rows in the list have no dividers.
 - One typeface (the system UI font). Sizes: 16/20 in bubbles and the message
   box, 15 for names, 13 for previews and reply counts, 12 for times and labels,
-  11 in quotes. Two weights.
+  10 in quotes. Two weights.
 - Colours: ink, muted, the bubble grey, one blue (own bubbles, unread dot,
   reply counts) and one red used ONLY for errors. All of them, and
   the bubble measures, are variables at the top of `styles.css`.
 - Light and dark from `prefers-color-scheme`.
-- One transition: times sliding in and out (200ms). Nothing else moves.
+- Two things move: times sliding in and out (200ms), and the ring that fills
+  while a message is being unsent (one second). Nothing else.
+- Nothing rubber-bands: `overscroll-behavior: none` everywhere, and the page
+  itself never scrolls.
 - Empty states are empty.
 - The mouse works (click a row or a message to focus it, click a reply count or
   a quote to open its thread, wheel scrolls) but nothing is designed for it. No
@@ -163,37 +174,57 @@ buttons yet.
 - *Reactions* hang off the bubble's bottom left corner as chips, overlapping
   it by 8px, on both sides of the conversation (`😂 2`).
 - *Under a bubble,* small: `Edited`, `Not Delivered` in red, `local` (live mode,
-  for leftovers of dry-run), and for the first message of a thread its reply
-  count in blue, `2 Replies`.
+  for leftovers of dry-run), and a thread's reply count in blue, `2 Replies`.
+- *Edit history.* When core knows what an edited message said before,
+  `Edited` is blue; `E` on the message, or a click on the word, shows the
+  earlier wordings as paler bubbles above it, oldest first, and the word
+  becomes `Hide Edits`, as in Messages. Beeper gives only a message's current
+  wording, so the history is what core itself saw replaced: edits made here,
+  and edits that arrived while core held the earlier wording. A message first
+  seen after it was edited says `Edited` in grey and has nothing to show.
+- *Choosing a reaction* (`+`): six of them in a frosted pill over the message,
+  on its side. On iMessage they are its own six (❤️ 👍 👎 😂 ‼️ ❓); elsewhere
+  the six used most recently (kept in this browser), starting from 👍 ❤️ 😂 😮
+  😢 🙏. `1` to `6` or a click picks one; the arrows or `h`/`l` move and Enter
+  picks; any emoji typed is used as it is. Picking one already given takes it
+  back. Esc puts them away.
 - *A reply* is drawn iMessage's way, measured from the owner's screenshots of
   Messages on the Mac and on iOS.
   - *The quote.* Above the first of a group of consecutive replies sits the
-    message it answers: a small outlined pill (11px text, 1px outline) on that
-    message's side of the pane, grey for someone else's message and blue for
-    your own. A quote is 22px from what is above it.
-  - *The line.* A 2px line ties the quote to the reply. It always runs down the
-    left of the pane, 14px in. What is on the left it meets from above or
-    below: it starts 6px under a quote on the left, and stops at the top of a
-    reply on the left. What is on the right it turns toward, with a 14px corner
-    and a 30px arm level with that thing's middle, ending in a round tip. So a
-    grey quote answered by you is a line down and a hook to the right; your own
-    message answered by you is a bracket on the left with an arm to each.
-    With several replies from you in a row the line passes the earlier ones and
-    turns at the last. Replies on the left are never indented.
+    message it answers: small and outlined (10px text on 11px lines, 1px
+    outline, 10px corners, three lines at most, up to 65% of the pane), on that
+    message's side of the pane, grey for someone else's message and Messages'
+    two blues for your own. A quote is 22px from what is above it and 12px
+    above the reply.
+  - *The line* is Messages' own, measured from it: 3px thick, `#ebebeb`, round
+    at both ends. It rises from the reply 14px in from the bubbles' left edge,
+    turns through a 20px corner, and ends in an arm 28px long pointing at the
+    quote, level with the quote's middle. To a reply on the left it stops 7px
+    short of the bubble. To a reply of yours, on the right, it runs on down
+    and turns in again at the reply's middle, a bracket with an arm to each.
+    A quote on the left stands 46px in, clear of the arm that points at it
+    (inferred from the reference for a quote on the right; see "To revisit").
+    With several replies from you in a row the line passes the earlier ones
+    and turns at the last. Replies on the left are never indented.
   - *The count.* If the thread has more than one reply, `3 Replies` sits under
-    the quote (beside the line for a quote on the left, right-aligned for one on
-    the right). One reply is the one right there, so nothing is said.
+    the last bubble of the group of replies, on their side. One reply is the
+    one right there, so nothing is said.
+  - *What follows a group of replies* from the same sender but is not itself a
+    reply in that thread stands apart from it (10px, corners not joined), so
+    it is plain which bubbles `l` and `r` will treat as the thread.
   - *Straight under another message of its thread* (what it answers, or an
     earlier reply), with nothing between them but perhaps the sender's name, a
     reply needs no quote: the line joins the two bubbles themselves, 18px
-    apart. In a group the name stays, stepping aside for the line. A message
-    whose replies all follow it this way shows no reply count.
+    apart, and stops 7px short of a reply on the left. In a group the name
+    stays, stepping aside for the line. A message whose replies all follow it
+    this way shows no reply count.
   - Where the line arrives at a bubble on the right and leaves it again for
     the next reply, it runs straight past with a single arm.
 - *What search within the chat found* is shown the same way as a focused
   thread, below.
 - *A focused thread* is the same bubbles with no quotes, lines or counts, over
-  the transcript blurred (18px) and faded.
+  the transcript blurred (18px) and faded. Other people's bubbles there are a
+  little see-through, as in Messages.
 - *Pictures* are shown in the bubble, at most 320 by 360, sized before they
   load when the network said how large they are. Other attachments are one
   line (`video · clip.mp4`), a link when they can be fetched.
@@ -201,12 +232,13 @@ buttons yet.
   title, a line of summary, the site. If the message is nothing but that link,
   the text is left out.
 - *One to three emoji and nothing else* are drawn large with no bubble.
-- Someone else's deleted message is a muted `deleted`; your own are not shown
-  at all. Notices are small, muted, centred, without a bubble. `queued` and
+- An unsent message leaves a line where it was, as a notice is drawn: `You
+  unsent a message`, or `Mara unsent a message`. Notices are small, muted,
+  centred, without a bubble. `queued` and
   `sending` dim the bubble.
 - The focused message is a darker bubble, as Messages shows the one being
   acted on: a darkening laid over the bubble's colour and under its words,
-  which stay as they were (grey goes a step darker, blue goes deep blue).
+  which stay as they were (grey goes a step darker, blue goes deep blue; `--veil`, `--veil-mine`).
   Pictures are dimmed; a notice or a lone emoji, having no bubble, gains one.
   No ring.
 - With times on (`t`), everything of yours slides 86px to the left and each
@@ -229,12 +261,13 @@ messages of the chat you are in. There is no search of messages across chats.
 with a message focused it searches this chat. `Cmd+K` and `Cmd+F` do the same
 two things from anywhere, the message box included.
 
-**Finding a chat** (`/` on the chat row, `Cmd+K`). The field is a pill with a
-magnifier in it while idle; in use the magnifier goes, the field moves over,
-and a chevron to its left leads back (these two glyphs, drawn in CSS, are the
-only ones in the app). Rows while searching say who and how they are reached
-(`WhatsApp · +1 555…`, `Signal · 5 people`) and nothing else: no preview, no
-time, no dot.
+**Finding a chat** (`/` on the chat row, `Cmd+K`). The field is Instagram's,
+measure for measure: a 40px pill; idle, a 16px magnifier 16px in and the word
+`Search` 16px after it; in use the magnifier goes, a 24px chevron stands
+where the pill began and leads back, and the pill starts 8px after it with
+the words 16px in. The two glyphs are Instagram's own shapes (inline SVG,
+`ui/Glyph.tsx`) and the only ones in the app. A chat's row is the same row in
+and out of search: picture, name, what was said last and when, the unread dot.
 
 - *With the bar empty the chats stay:* the same rows in the same order at the
   same scroll position, the focused chat still the focused one, its thread
@@ -244,7 +277,7 @@ time, no dot.
   by its title, the names of the people in it, and a person's handle: typos, a
   word begun, letters in order and initials all count.
 - Moving through results shows each thread, exactly like the list. Enter
-  focuses the message box for the focused result and closes search. Pressed
+  closes search with the focused result as the focused chat, on its row. Pressed
   before the answer to what was typed has arrived, Enter waits for it. Esc
   closes search and restores the previous focus.
 - Typing `>` turns the field into a command line: `>live` (press Enter again
@@ -255,11 +288,17 @@ same field, in place of the strip above the thread and exactly as tall. With
 the bar empty nothing changes. Once something is typed, the transcript blurs
 away as it does behind a focused thread, and the messages found stand alone
 over it, in order, centred, with the time above each stretch; every place the
-query matched is marked inside the bubbles. Focus starts on the newest; the
-arrows move through them. Enter closes the search and goes to that message
-where it stands in the transcript, paging back to it if it is from long ago;
-that is a leap, so Ctrl+O returns to where the search was opened. Esc closes
-it with focus where it was (the caret back in the message box, if that is
+query matched is marked inside the bubbles.
+
+It has two stages, each one key from the next. *Typing:* the caret is in the
+field and nothing found is focused; the newest of what was found are in view.
+*Enter* moves the focus onto what was found, on the newest, and from there
+the found messages are walked as messages are anywhere (`j` `k`, the arrows,
+`J` `K`). *Enter again* closes the search and goes to that message where it
+stands in the transcript, paging back to it if it is from long ago; that is
+a leap, so Ctrl+O returns to where the search was opened. Esc (or `/`) among
+the found messages goes back to the field; Esc in the field closes the
+search with focus where it was (the caret back in the message box, if that is
 where it was). Core does the matching, over everything it holds of the chat.
 
 ## Status line
@@ -289,7 +328,9 @@ Focus is always in exactly one of three places.
 | `j` / `k`, `ArrowDown` / `ArrowUp` | move focus; the thread follows |
 | `K` | into the messages: the top of the newest series |
 | `J` | into the messages: the newest message |
-| `Enter` | focus the message box |
+| `l` | into the messages: the newest message |
+| `r` | focus the message box |
+| `u` | mark read (a read receipt, in live mode) or unread |
 | `t` | message times: tap to keep them on, hold to peek |
 | `/`, `Cmd+K` | find a chat by who is in it |
 | `Cmd+F` | search this chat's messages |
@@ -312,18 +353,20 @@ Focus is always in exactly one of three places.
 | `k` / `j`, `ArrowUp` / `ArrowDown` | previous / next message; reaching the top loads older messages |
 | `K` | top of this series, then of the one above |
 | `J` | bottom of this series, then of the one below |
-| `/`, `Cmd+F` | search this chat's messages |
+| `/`, `Cmd+F` | search this chat's messages (Enter: onto what was found; Enter again: go there) |
 | `l` | into the thread this message is part of |
-| `h` | out of the thread, staying on the message (a jump point: Ctrl+O goes back in) |
+| `h` | one step out: of the thread, staying on the message (a jump point: Ctrl+O goes back in); otherwise to the chat row, as Esc |
 | `t` | message times: tap to keep them on, hold to peek |
-| `r` | reply to the focused message (focus the message box, the quote above it) |
-| `+` | react (status line prompts for one emoji; Enter on empty input = 👍) |
+| `r` | reply: to the thread the message is part of (it opens); to the message itself if it is in none (the quote above the box) |
+| `+` | react: six choices over the message; `1`-`6`, arrows and Enter, or type any emoji |
 | `e` | edit your own message in the message box (Enter saves, Esc cancels) |
-| `Backspace` | delete your own message (press twice), or discard a failed one |
+| `E` | what an edited message said before, above it; again to put it away |
+| `u` | mark the chat read or unread |
+| `Backspace` | unsend your own message: hold for one second while the ring beside it fills (letting go early does nothing); a failed one is discarded at once |
 | `Enter` | open the attachment or the link, or retry a failed send |
 | `Esc` | back to the chat row (a jump point: Ctrl+O returns here); in a thread, back to the message it was opened from (not a jump) |
 
-There is no key for read/unread, archive, done, snooze, pin, mute or views. Do not add any.
+There is no key for archive, done, snooze, pin, mute or views. Do not add any.
 
 ## To revisit
 
@@ -333,7 +376,15 @@ Things the owner asked to be reminded of. Raise them when the area comes up.
   message box, thread, the message it was opened from, chat row). He called
   this "not ideal" and wants to think about it again.
 - **Left-on-left replies.** How iMessage draws a reply on the left to a quote on
-  the left was not in any reference he sent; the straight line down is a guess.
+  the left is still not in any reference he sent. It now follows the one he
+  did send (quote on the right, reply on the left): the same hook, with the
+  quote moved in clear of the arm. An inference, not a measurement.
+- **Your own unsent messages** now leave `You unsent a message`, as in the
+  Messages screenshot he sent with the unsend request. Before revision 6 they
+  left no trace; he has not said in words which he wants.
+- **Enter after finding a chat** lands on the chat row (since only `r` opens
+  the message box). If search-then-type turns out to want one key fewer, this
+  is the place.
 
 ## Unsend details
 
@@ -344,6 +395,10 @@ Things the owner asked to be reminded of. Raise them when the area comes up.
 - If `chat.can.delete` is false, do nothing to the message and show
   `can't unsend on <network>` in the status line.
 - After 15 s, or after another send, `Cmd+Z` does nothing.
+- Any message of yours can be unsent later from the transcript: Backspace held
+  for one second (`UNSEND_HOLD_MS`), a red ring filling beside the bubble.
+  Released early, or any other key pressed, and nothing happens. It is the
+  same `DELETE`, subject to `chat.can.delete`.
 
 ## Feel
 

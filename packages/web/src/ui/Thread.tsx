@@ -1,4 +1,4 @@
-import { createEffect, createMemo, For, onSettled, Show } from 'solid-js';
+import { createEffect, createMemo, For, onSettled, Show, untrack } from 'solid-js';
 import { fuzzyMatch, fuzzyQuery, type Attachment, type Chat, type LinkPreview, type Message } from '@bxs/contract';
 import { api } from '../api.ts';
 import {
@@ -15,14 +15,16 @@ import {
   toRuns,
   type Threads,
 } from '../model.ts';
-import { chooseChatHit, closeChatSearch, enterThread, focusMessage } from '../nav.ts';
+import { closeChatSearch, enterThread, focusChatHit, focusMessage } from '../nav.ts';
 import { chats, status, threads } from '../store.ts';
 import { loadThread } from '../sync.ts';
 import { clock, separator } from '../time.ts';
 import { Avatar } from './Avatar.tsx';
+import { Back } from './Glyph.tsx';
 import { atBottom, followBottom, isComposing, revealMessage, revealSeries } from './dom.ts';
 import { MessageBox } from './MessageBox.tsx';
-import { chatSearch, focusedMessage, now, pinned, revealBy, threadRoot, times, type ChatSearch } from './state.ts';
+import { ReactionPicker } from './Reactions.tsx';
+import { chatSearch, editsShown, focusedMessage, now, pinned, reacting, revealBy, threadRoot, times, unsending, type ChatSearch } from './state.ts';
 
 const NONE: readonly Message[] = [];
 const TYPE_AHEAD_MS = 60;
@@ -126,8 +128,9 @@ function Over(props: { messages: readonly Message[]; group: boolean; live: boole
 
 /**
  * Search within the chat, in place of the strip above the thread: a way back, and
- * the field. What it finds is shown by `Found`; the arrows move through it, Enter
- * goes to the focused message where it stands in the transcript, Esc closes.
+ * the field. What it finds is shown by `Found`, and nothing there is focused while
+ * the field is being typed in. Enter moves the focus onto what was found, on the
+ * newest (keys.ts takes it from there); Esc closes.
  */
 function FindBar(props: { chatId: string }) {
   let input!: HTMLInputElement;
@@ -152,18 +155,17 @@ function FindBar(props: { chatId: string }) {
       answered = mine;
       return update({ query: '', hits: [], at: -1 });
     }
-    update({ query });
+    update({ query, at: -1 });
     timer = setTimeout(() => void lookup(query, mine), TYPE_AHEAD_MS);
   };
   const lookup = (query: string, mine: number): Promise<void> =>
     api.search(query.trim(), props.chatId).then(
       (found) => {
         if (mine !== asked) return;
-        // As a transcript reads: oldest first, and focus on the newest.
+        // As a transcript reads: oldest first.
         const hits = found.messages.map((hit) => hit.message).sort(compareMessages);
-        revealBy.current = 'message';
         answered = mine;
-        update({ hits, at: hits.length - 1 });
+        update({ hits, at: -1 });
       },
       () => {},
     );
@@ -171,28 +173,18 @@ function FindBar(props: { chatId: string }) {
     if (isComposing(e)) return;
     const s = chatSearch.get();
     if (!s) return;
-    const move = (delta: number): void => {
-      revealBy.current = 'message';
-      update({ at: Math.max(0, Math.min(s.at + delta, s.hits.length - 1)) });
-    };
     switch (e.key) {
       case 'Escape':
         closeChatSearch();
         break;
-      case 'ArrowUp':
-        if (s.hits.length > 0) move(-1);
-        break;
-      case 'ArrowDown':
-        if (s.hits.length > 0) move(1);
-        break;
       case 'Enter':
-        if (answered === asked) void chooseChatHit();
+        if (answered === asked) focusChatHit();
         else {
           // Typed and entered faster than the answer came: wait for it.
           clearTimeout(timer);
           const mine = asked;
           void lookup(input.value, mine).then(() => {
-            if (chatSearch.get() && answered === mine) void chooseChatHit();
+            if (chatSearch.get() && answered === mine) focusChatHit();
           });
         }
         break;
@@ -203,7 +195,7 @@ function FindBar(props: { chatId: string }) {
   };
   return (
     <header class="head finder active">
-      <span class="back" onClick={() => closeChatSearch()} />
+      <Back onBack={() => closeChatSearch()} />
       <input ref={input} class="seek" placeholder="Search this chat" dir="auto" spellcheck={false} onInput={onInput} onKeyDown={onKeyDown} />
     </header>
   );
@@ -211,17 +203,20 @@ function FindBar(props: { chatId: string }) {
 
 /** What search within the chat found: those messages alone, in order, over the blurred transcript, what matched marked. */
 function Found(props: { search: ChatSearch; group: boolean; live: boolean }) {
+  let el!: HTMLDivElement;
   const marks = createMemo(() => {
     const query = fuzzyQuery(props.search.query);
     return new Map(props.search.hits.map((m) => [m.id, fuzzyMatch(query, m.text)?.ranges ?? []]));
   });
-  const pick = (id: string): void => {
-    const s = chatSearch.get();
-    const at = s ? s.hits.findIndex((m) => m.id === id) : -1;
-    if (s && at >= 0) chatSearch.set({ ...s, at });
-  };
+  // Until one of them is focused, the newest are the ones in view.
+  createEffect(
+    () => [props.search.hits, props.search.at < 0] as const,
+    ([, free]) => {
+      if (free) el.scrollTop = el.scrollHeight;
+    },
+  );
   return (
-    <div class="transcript over">
+    <div ref={el} class="transcript over">
       <Runs
         messages={props.search.hits}
         group={props.group}
@@ -229,7 +224,7 @@ function Found(props: { search: ChatSearch; group: boolean; live: boolean }) {
         threads={null}
         focus={props.search.hits[props.search.at]?.id ?? null}
         marks={marks()}
-        onPick={pick}
+        onPick={(id) => focusChatHit(id)}
       />
     </div>
   );
@@ -238,24 +233,23 @@ function Found(props: { search: ChatSearch; group: boolean; live: boolean }) {
 /** The quoted message above a group of replies, as iMessage draws it. */
 interface Lead {
   quote: string;
-  /** Replies in the thread; 0 when the thread is not loaded. */
-  count: number;
   root: string | null;
   /** The quoted message is the user's own: the quote sits on the right, in blue. */
   mine: boolean;
 }
 
 /**
- * The line that ties a message to its replies always runs down the left of the
- * pane. Where what it ties is on the left it meets it from above or below; where
- * it is on the right it turns toward it with a short arm, level with its middle.
- * These are the pieces of that line drawn in one message's rows.
+ * The line that ties a message to its replies, as iMessage draws it: down the
+ * left of the pane, a short round-tipped arm turning toward whatever it ties,
+ * level with its middle. A reply on the left is reached from above, and the line
+ * stops just short of its bubble. These are the pieces drawn in one message's rows.
  */
 interface Rail {
-  /** Beside a quote on the right: an arm at the quote's middle, turning down. */
-  arm: boolean;
-  /** Under the quote, past the reply count: 'gap' starts a little below a quote on the left. */
-  down: 'none' | 'gap' | 'full';
+  /**
+   * Beside the quote: an arm at the quote's middle, turning down. 'stop' ends
+   * just short of a reply on the left; 'through' carries on to a reply on the right.
+   */
+  arm: 'none' | 'stop' | 'through';
   /** Beside this message's bubble: an arm from its middle turning down, when it is on the right and its reply follows directly. */
   start: boolean;
   /** Under this message's bubble, on the way down to its reply. */
@@ -272,15 +266,21 @@ interface Around {
   rail: Rail;
   /** A reply joined straight to the message it answers, just above: no quote is needed. */
   answer: boolean;
-  /** For the first message of a thread: how many replies it has, unless they all follow it directly. */
-  replies: number;
+  /**
+   * The thread's reply count, said under this bubble: under a thread's first
+   * message unless its replies all follow it directly, and under the last of a
+   * group of replies that stands apart from it.
+   */
+  count: { n: number; root: string } | null;
+  /** The message above, though from the same sender, belongs to a thread this one is not in: they stand apart. */
+  apart: boolean;
   /** Joined to the bubble above, below: those corners are tight. */
   above: boolean;
   below: boolean;
 }
 
-const NO_RAIL: Rail = { arm: false, down: 'none', start: false, pass: false, row: 'none', bridge: false };
-const ALONE: Around = { lead: null, rail: NO_RAIL, answer: false, replies: 0, above: false, below: false };
+const NO_RAIL: Rail = { arm: 'none', start: false, pass: false, row: 'none', bridge: false };
+const ALONE: Around = { lead: null, rail: NO_RAIL, answer: false, count: null, apart: false, above: false, below: false };
 
 interface RunsProps {
   messages: readonly Message[];
@@ -308,7 +308,7 @@ function Runs(props: RunsProps) {
     const joined = new Map<string, number>();
     /** A message to the root whose unbroken run it is part of. */
     const chain = new Map<string, string>();
-    const mine = (m: Message): boolean => m.sender.isMe && m.kind !== 'notice';
+    const mine = (m: Message): boolean => m.sender.isMe && m.kind !== 'notice' && !m.deleted;
     const join = (m: Message, before: Message, root: string | undefined): void => {
       const head = before.id === root ? root : chain.get(before.id);
       if (head === undefined) return;
@@ -319,15 +319,18 @@ function Runs(props: RunsProps) {
     let prev: Message | undefined;
     for (const run of runs()) {
       /** The group of replies being walked: consecutive replies in one thread, from one sender. */
-      let open: { root: string | null; last: Around } | null = null;
+      let open: { root: string | null; last: Around; tail: Around } | null = null;
       run.messages.forEach((m, i) => {
-        const a: Around = { ...ALONE, rail: { ...NO_RAIL }, replies: t?.replies.get(m.id) ?? 0 };
+        const n = t?.replies.get(m.id) ?? 0;
+        const a: Around = { ...ALONE, rail: { ...NO_RAIL }, count: n > 0 ? { n, root: m.id } : null };
         out.set(m.id, a);
         const root = t?.rootOf.get(m.id);
         const isReply = t !== null && m.replyToId !== null && !m.deleted && root !== m.id;
         const before = prev;
         prev = m;
         if (!isReply) {
+          // Straight after a group of replies, a message that is not one of them stands apart: it is not in their thread.
+          a.apart = open !== null;
           open = null;
           return;
         }
@@ -339,6 +342,10 @@ function Runs(props: RunsProps) {
             a.rail.bridge = true;
             open.last = a;
           }
+          // The count moves down with the group: it is said once, under its last bubble.
+          a.count = open.tail.count;
+          open.tail.count = null;
+          open.tail = a;
           join(m, before!, root);
           return;
         }
@@ -351,32 +358,41 @@ function Runs(props: RunsProps) {
           a.answer = true;
           a.rail.row = mine(m) ? 'end' : 'tick';
           a.rail.bridge = true;
+          // Joined to a reply that carried the count: it goes on down.
+          if (before!.id !== root && origin.count) {
+            a.count = origin.count;
+            origin.count = null;
+          }
           join(m, before!, root);
-          open = { root: root ?? null, last: a };
+          open = { root: root ?? null, last: a, tail: a };
           return;
         }
         const target = byId.get(m.replyToId!);
         const quote = m.replyToText ?? (target ? oneLine(target.text) || target.attachments[0]?.kind : null);
         if (!quote) {
+          a.apart = open !== null;
           open = null;
           return;
         }
         const quoteMine = target ? mine(target) : !mine(m);
-        a.lead = { quote, count: root !== undefined ? (t!.replies.get(root) ?? 0) : 0, root: root ?? null, mine: quoteMine };
-        a.rail.arm = quoteMine;
-        a.rail.down = quoteMine ? 'full' : 'gap';
-        // A reply on the left is met from above by the piece under the quote.
-        if (mine(m)) a.rail.row = 'end';
-        open = { root: root ?? null, last: a };
+        a.lead = { quote, root: root ?? null, mine: quoteMine };
+        // One reply is the one right here; more than one is worth saying.
+        const replies = root !== undefined ? (t!.replies.get(root) ?? 0) : 0;
+        if (root !== undefined && replies > 1) a.count = { n: replies, root };
+        if (mine(m)) {
+          a.rail.arm = 'through';
+          a.rail.row = 'end';
+          a.rail.bridge = true;
+        } else a.rail.arm = 'stop';
+        open = { root: root ?? null, last: a, tail: a };
       });
     }
     // A message whose replies all hang directly off it needs no count.
     for (const [root, n] of joined) {
       const a = out.get(root);
-      if (a && n >= a.replies) a.replies = 0;
+      if (a?.count && n >= a.count.n) a.count = null;
     }
-    const hasUnder = (m: Message): boolean =>
-      m.reactions.length > 0 || metaOf(m, props.live).length > 0 || (out.get(m.id)?.replies ?? 0) > 0;
+    const hasUnder = (m: Message): boolean => m.reactions.length > 0 || metaOf(m, props.live).length > 0 || !!out.get(m.id)?.count;
     // Corners: a bubble joins its neighbour in the run unless something sits between them.
     for (const run of runs()) {
       run.messages.forEach((m, i) => {
@@ -384,8 +400,9 @@ function Runs(props: RunsProps) {
         const before = run.messages[i - 1];
         const after = run.messages[i + 1];
         const next = after ? out.get(after.id)! : null;
-        a.above = before !== undefined && a.lead === null && !a.answer && !hasUnder(before);
-        a.below = next !== null && !hasUnder(m) && next.lead === null && !next.answer;
+        // An unsent message is a line of its own, not a bubble.
+        a.above = before !== undefined && !m.deleted && !before.deleted && a.lead === null && !a.answer && !a.apart && !hasUnder(before);
+        a.below = next !== null && !m.deleted && !after!.deleted && !hasUnder(m) && next.lead === null && !next.answer && !next.apart;
       });
     }
     return out;
@@ -421,11 +438,17 @@ function Runs(props: RunsProps) {
 }
 
 /** What is said under a bubble about its state. */
-function metaOf(m: Message, live: boolean): Array<{ text: string; error: boolean }> {
-  const out: Array<{ text: string; error: boolean }> = [];
+interface Meta {
+  text: string;
+  error: boolean;
+  /** "Edited", of a message whose earlier wordings are known: it opens them. */
+  edits?: boolean;
+}
+function metaOf(m: Message, live: boolean): Meta[] {
+  const out: Meta[] = [];
   if (m.delivery === 'failed') out.push({ text: 'Not Delivered', error: true });
-  if (m.edited && !m.deleted) out.push({ text: 'Edited', error: false });
-  if (live && m.localOnly) out.push({ text: 'local', error: false });
+  if (m.edited && !m.deleted) out.push({ text: 'Edited', error: false, edits: m.history.length > 0 });
+  if (live && m.localOnly && !m.deleted) out.push({ text: 'local', error: false });
   return out;
 }
 
@@ -449,8 +472,20 @@ function MessageRow(props: RowProps) {
     if (isFocused) (revealBy.current === 'series' ? revealSeries : revealMessage)(el);
   });
 
-  const me = (): boolean => props.message.sender.isMe && props.message.kind !== 'notice';
-  const notice = (): boolean => props.message.kind === 'notice';
+  /** Unsent: what is left is a line saying so, as a notice is drawn. */
+  const gone = (): boolean => props.message.deleted;
+  const me = (): boolean => props.message.sender.isMe && props.message.kind !== 'notice' && !gone();
+  const notice = (): boolean => props.message.kind === 'notice' || gone();
+  const edits = createMemo(() => (editsShown.get() === props.message.id && !gone() ? props.message.history : []));
+  const toggleEdits = (): void => editsShown.set(editsShown.get() === props.message.id ? null : props.message.id);
+  // The earlier wordings come and go above the bubble: stay at the bottom if that is where the view was, and keep the message in view.
+  createEffect(
+    () => edits().length,
+    () => {
+      followBottom();
+      if (untrack(focused)) revealMessage(el);
+    },
+  );
   const waiting = (): boolean => props.message.delivery === 'queued' || props.message.delivery === 'sending';
   const meta = createMemo(() => metaOf(props.message, props.live));
   const pictures = createMemo(() => props.message.attachments.filter((a) => a.kind === 'image' && safeImage(a.url, location.href) !== null));
@@ -485,6 +520,7 @@ function MessageRow(props: RowProps) {
           chips: props.message.reactions.length > 0,
           lead: props.around.lead !== null,
           answer: props.around.answer,
+          apart: props.around.apart,
           named: props.around.answer && props.named,
           railed: props.around.rail.pass,
         },
@@ -492,26 +528,17 @@ function MessageRow(props: RowProps) {
     >
       <Show when={props.around.lead}>
         {(lead) => (
-          <>
-            <div class={['quote', { mine: lead().mine }]} onClick={() => open(lead().root)}>
-              <bdi>{lead().quote}</bdi>
-            </div>
-            {/* One reply is the one right here; more than one is worth saying. */}
-            <div class={['count', { mine: lead().mine }]}>
-              <Show when={lead().count > 1}>
-                <span class="replies" onClick={() => open(lead().root)}>
-                  {countLabel(lead().count)}
-                </span>
-              </Show>
-            </div>
-          </>
+          <div class={['quote', { mine: lead().mine }]} onClick={() => open(lead().root)}>
+            <bdi>{lead().quote}</bdi>
+          </div>
         )}
       </Show>
-      <Show when={props.around.rail.arm}>
-        <span class="rail arm" />
+      <Show when={props.around.rail.arm !== 'none'}>
+        <span class={['rail', 'arm', { stop: props.around.rail.arm === 'stop' }]} />
       </Show>
-      <Show when={props.around.rail.down !== 'none'}>
-        <span class={['rail', 'down', { gap: props.around.rail.down === 'gap' }]} />
+      {/* Where the line stops short of a reply on the left, its end is round. */}
+      <Show when={props.around.rail.arm === 'stop'}>
+        <span class="rail cap" />
       </Show>
       {/* Where the line both arrives at a bubble on the right and leaves it for the next reply, it runs straight past with one arm. */}
       <Show when={props.around.rail.start}>
@@ -535,16 +562,35 @@ function MessageRow(props: RowProps) {
             above: props.around.above,
             below: props.around.below,
             focused: focused(),
+            versions: edits().length > 0,
           },
         ]}
-        onClick={() => (props.onPick ? props.onPick(props.message.id) : focusedMessage.set(props.message.id))}
+        onClick={() => (props.onPick ? props.onPick(props.message.id) : focusMessage(props.message.id, 'message'))}
       >
+        {/* What it said before, oldest first, paler, above what it says now. */}
+        <For each={edits()} keyed={false}>
+          {(was) => (
+            <div class="was">
+              <Text text={was()} />
+            </div>
+          )}
+        </For>
+        <Show when={reacting.get() === props.message.id}>
+          <ReactionPicker message={props.message} network={props.message.network ?? chats.get().get(props.message.chatId)?.network ?? ''} />
+        </Show>
+        {/* Backspace is being held on it: when the ring is full, it is unsent. */}
+        <Show when={unsending.get() === props.message.id}>
+          <svg class="ring" viewBox="0 0 24 24" aria-hidden="true">
+            <circle class="track" cx="12" cy="12" r="9" />
+            <circle class="fill" cx="12" cy="12" r="9" />
+          </svg>
+        </Show>
         <div class="body">
           <For each={pictures()} keyed={false}>
             {(a) => <Picture attachment={a()} />}
           </For>
-          <Show when={props.message.deleted}>
-            <div class="text muted">deleted</div>
+          <Show when={gone()}>
+            <div class="text">{props.message.sender.isMe ? 'You' : props.message.sender.name || 'They'} unsent a message</div>
           </Show>
           <Show when={text() !== null}>
             <Text text={text() ?? ''} marks={props.marks} />
@@ -564,15 +610,23 @@ function MessageRow(props: RowProps) {
           </div>
         </Show>
       </div>
-      <Show when={meta().length > 0 || props.around.replies > 0}>
+      <Show when={meta().length > 0 || props.around.count}>
         <div class="meta">
           <For each={meta()} keyed={false}>
-            {(part) => <span class={part().error ? 'error' : 'muted'}>{part().text}</span>}
+            {(part) => (
+              <Show when={part().edits} fallback={<span class={part().error ? 'error' : 'muted'}>{part().text}</span>}>
+                <span class="edits" onClick={toggleEdits}>
+                  {edits().length > 0 ? 'Hide Edits' : part().text}
+                </span>
+              </Show>
+            )}
           </For>
-          <Show when={props.around.replies > 0}>
-            <span class="replies" onClick={() => open(props.message.id)}>
-              {countLabel(props.around.replies)}
-            </span>
+          <Show when={props.around.count}>
+            {(count) => (
+              <span class="replies" onClick={() => open(count().root)}>
+                {countLabel(count().n)}
+              </span>
+            )}
           </Show>
         </div>
       </Show>

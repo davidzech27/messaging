@@ -10,11 +10,13 @@ import {
   chatSearch,
   cursor,
   editing,
+  editsShown,
   help,
   inbox,
   lastAction,
   pinned,
   prompt,
+  reacting,
   replyTo,
   revealBy,
   rowIds,
@@ -49,6 +51,8 @@ function follow(): void {
   chatSearch.set(null);
   replyTo.set(null);
   editing.set(null);
+  reacting.set(null);
+  editsShown.set(null);
   pinned.current = true;
   clearTimeout(prefetchTimer);
   if (next === null) return;
@@ -63,6 +67,8 @@ function follow(): void {
 export function startFollowing(): void {
   for (const state of [cursor, search, chats, paging]) state.watch(follow);
   focusedMessage.watch(() => {
+    // The choice of a reaction belongs to the message it was opened on.
+    if (reacting.get() !== null && reacting.get() !== focusedMessage.get()) reacting.set(null);
     if (focusedMessage.get() !== null) noteVisit();
   });
   // Every action is a jump point, at the message it was done to, else wherever focus is.
@@ -201,9 +207,26 @@ export function boxToThread(replyingTo: string | null): boolean {
   const chatId = focusedChatId();
   const loaded = chatId === null ? undefined : threads.get().get(chatId)?.messages;
   const list = loaded ? threadMessages(shownMessages(loaded), threadRoot.get()) : null;
+  const from = replyingTo ?? repliedFrom;
+  repliedFrom = null;
   if (!list) return false;
-  focusMessage((list.find((m) => m.id === replyingTo) ?? list[list.length - 1]!).id, 'message');
+  focusMessage((list.find((m) => m.id === from) ?? list[list.length - 1]!).id, 'message');
   return true;
+}
+
+/** The message `r` was pressed on, when that meant replying to its thread: where Esc in the message box goes back to. */
+let repliedFrom: string | null = null;
+
+/**
+ * `r` on a message that is part of a thread: the reply is to the thread, not to
+ * that one message. The thread opens (as `l` would open it) and the caret goes to
+ * the message box, which answers the thread while it is focused.
+ */
+export function replyInThread(root: string, from: string): void {
+  if (threadRoot.get() !== root) enterThread(root);
+  replyTo.set(null);
+  repliedFrom = from;
+  focusBox();
 }
 
 /** Esc: out of the thread, back on the message it was opened from. Not a jump. */
@@ -244,6 +267,7 @@ function go(target: Location): void {
 /** Ctrl+O (-1) and Ctrl+I (+1). */
 export function jump(delta: -1 | 1): void {
   if (search.get()) search.set(null);
+  chatSearch.set(null);
   prompt.set(null);
   help.set(false);
   editing.set(null);
@@ -341,7 +365,37 @@ export function closeChatSearch(): void {
 }
 
 /**
- * Enter: to the focused hit, where it stands in the transcript (paging back to it
+ * Enter in the field, or a click on something found: the focus moves onto what
+ * was found, on this one, else on the newest. The field keeps what was typed.
+ */
+export function focusChatHit(id?: string): void {
+  const s = chatSearch.get();
+  if (!s || s.hits.length === 0) return;
+  const at = id === undefined ? s.hits.length - 1 : s.hits.findIndex((m) => m.id === id);
+  if (at < 0) return;
+  revealBy.current = 'message';
+  chatSearch.set({ ...s, at });
+  document.querySelector<HTMLInputElement>('.seek')?.blur();
+}
+
+/** From one found message to another. */
+export function moveChatHit(to: number, by: 'message' | 'series'): void {
+  const s = chatSearch.get();
+  if (!s || !s.hits[to]) return;
+  revealBy.current = by;
+  chatSearch.set({ ...s, at: to });
+}
+
+/** Esc, or `/`, among what was found: back to the field, and nothing is focused again. */
+export function backToChatField(): void {
+  const s = chatSearch.get();
+  if (!s) return;
+  chatSearch.set({ ...s, at: -1 });
+  document.querySelector<HTMLInputElement>('.seek')?.focus();
+}
+
+/**
+ * Enter on a found message: to it, where it stands in the transcript (paging back to it
  * if it is from long ago). A leap, so where the search was opened from is a jump point.
  */
 export async function chooseChatHit(): Promise<void> {

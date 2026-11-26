@@ -55,7 +55,7 @@ export interface ChatSearch {
   query: string;
   /** The messages found, oldest first, as a transcript reads. */
   hits: Message[];
-  /** Index of the focused one; -1 when there are none. */
+  /** Index of the focused one. -1 while the field is being typed in: nothing found is focused until Enter. */
   at: number;
   /** Where focus was when the search was opened: where Esc returns to, and a jump point if a hit is chosen. */
   from: Restore;
@@ -108,6 +108,12 @@ export const focusedMessage = cell<string | null>(null);
 export const replyTo = cell<Message | null>(null);
 /** The message being edited in the message box. */
 export const editing = cell<Message | null>(null);
+/** The edited message whose earlier wordings are shown above it (`E`, or a click on Edited). */
+export const editsShown = cell<string | null>(null);
+/** The message a reaction is being chosen for (`+`): the choices are shown over it. */
+export const reacting = cell<string | null>(null);
+/** The message being unsent while Backspace is held on it: a ring fills beside it. */
+export const unsending = cell<string | null>(null);
 
 /** The message box, set while it is on screen, so keys and actions can reach it. */
 export const box: { el: HTMLTextAreaElement | null } = { el: null };

@@ -149,6 +149,13 @@ queued ──(sendAt reached, gate open)──> sending ──> sent
 text. Editing a `queued` message just changes what will be sent. Sets `edited: true`
 except while still queued.
 
+**Edit history** (`Message.history`): what an edited message said before, oldest
+first. Beeper gives only a message's current wording, so core keeps the record
+itself: whenever an edited copy of a message replaces one it already holds, the
+wording it held is added (and while an edit made here is still on its way, the
+wording it replaces is included). `[]` for a message that was never edited, for a
+tombstone, and for a message core first saw after its edits.
+
 **Reactions**: `PUT` adds the user's reaction with that key, `DELETE` removes
 it. Both idempotent, both return the Message. `422` if `chat.can.react` is false.
 

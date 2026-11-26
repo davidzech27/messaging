@@ -8,16 +8,14 @@ interface Props {
   /** The network, said only when another row has the same name. */
   network?: string | null;
   unread?: boolean;
-  /** A chat row: what was said last, and how long ago. */
+  /** What was said last, and how long ago. */
   preview?: string;
   ago?: string;
-  /** A search result says how the chat is reached instead, and nothing else. */
-  detail?: string;
   focused: boolean;
   onFocusChat(): void;
 }
 
-/** One entry of the list: a chat, or a search result. */
+/** One entry of the list: a chat. */
 export function Row(props: Props) {
   let el!: HTMLDivElement;
   const focused = createMemo(() => props.focused);
@@ -38,9 +36,9 @@ export function Row(props: Props) {
         </div>
         <div class="under">
           <bdi class="preview" dir="auto">
-            {props.detail ?? props.preview}
+            {props.preview}
           </bdi>
-          <Show when={props.detail === undefined && props.ago}>
+          <Show when={props.ago}>
             <span class="ago">
               {props.preview ? ' · ' : ''}
               {props.ago}

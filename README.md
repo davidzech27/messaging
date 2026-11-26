@@ -32,14 +32,18 @@ It starts in **dry-run**: everything looks sent but nothing leaves your machine
 ## How it behaves
 
 - Focusing a chat shows its messages. `j`/`k` or arrows move focus.
-- `Enter` puts the caret in the message box. `Esc` returns to the chat row. That is all they do.
-- Nothing is marked read, and no read receipt is sent, unless you send a message in that chat.
+- `l` goes in and `h` comes out: from the chat row `l` is the newest message, on a message `l` is
+  its thread. `r` puts the caret in the message box (the only key that does); `Esc` leaves it.
+- Nothing is marked read, and no read receipt is sent, unless you send a message in that chat
+  or press `u`, which marks the chat read or unread.
 - Sends leave immediately. `Cmd+Z` in an empty message box within 15 s unsends
   your last message (the network's own delete-for-everyone) and gives you the text back.
 - From the chat row, `K` and `J` step into the messages and move by series (consecutive messages
   from one sender): `K` to the top of a series then the one above, `J` to the bottom then the one
-  below. `Esc` `J` is the newest message. `j`/`k` move one message. On a message: `r` reply, `+` react,
-  `e` edit, `Backspace` twice to delete, `Enter` to open an attachment or retry a failed send.
+  below. `j`/`k` move one message. On a message: `r` reply (to its thread, if it is in one),
+  `+` react (six choices; `1`-`6`, or type any emoji), `e` edit, `E` show what an edited message
+  said before, hold `Backspace` for a second to unsend, `Enter` to open an attachment or retry
+  a failed send.
 - `Ctrl+O` / `Ctrl+I` jump back and forward through where you worked: every send, reaction,
   edit and the like; the message a run of `J`/`K` started from; and the place you stepped out of
   with `Esc` or left a chat from. Single `j`/`k` steps and chats you only passed are not stops.
@@ -49,11 +53,11 @@ It starts in **dry-run**: everything looks sent but nothing leaves your machine
 - `t` shows each message's time: tap to keep them on, hold to peek.
 - `/` searches where you are. On the chat row it finds a chat by who is in it (the chats
   stay put until you type). With a message focused it searches that chat's messages: those
-  found are laid over the blurred transcript, and Enter takes you to one. `Cmd+K` and
+  found are laid over the blurred transcript; Enter moves onto them, Enter again goes to one. `Cmd+K` and
   `Cmd+F` do the same two things from anywhere. Both forgive typos.
 - `o` opens the chat in Beeper. `?` lists the keys.
 
-There is deliberately no done, snooze, read/unread key or views. The backend
+There is deliberately no done, snooze or views. The backend
 exposes Beeper's archive, pin, mute and low-priority flags (`PATCH /api/chats/:id`)
 with nothing bound to them, ready for whatever model you design.
 

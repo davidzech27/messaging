@@ -117,7 +117,8 @@ export function projectMessage(ctx: MessageContext, unit: Unit, row: MessageRow)
   }
 
   const isMe = row.is_me === 1;
-  let text = raw ? (raw.text ?? '') : (row.text ?? '');
+  const mirrored = raw ? (raw.text ?? '') : (row.text ?? '');
+  let text = mirrored;
   let edited = Boolean(raw?.editedTimestamp);
   let deleted = raw?.isDeleted === true;
   for (const op of overlays) {
@@ -171,6 +172,7 @@ export function projectMessage(ctx: MessageContext, unit: Unit, row: MessageRow)
     replyToText: reply.text,
     reactions: deleted ? [] : reactionsOf(raw, ctx.isSelf, overlays),
     edited: edited && !deleted,
+    history: edited && !deleted ? historyOf(row, mirrored, text) : [],
     deleted,
     delivery,
     error,
@@ -200,4 +202,14 @@ function replyOf(ctx: MessageContext, row: MessageRow, raw: BMessage | null, lis
   if (!body || body.deleted) return { id: target.id, text: null };
   const quote = body.text ? singleLine(body.text, 140) : (body.attachments[0]?.kind ?? null);
   return { id: target.id, text: quote };
+}
+
+/**
+ * What the message said before, oldest first: the wordings ingest put on record,
+ * and, while an edit made here is still laid over the mirror, the mirror's own.
+ */
+function historyOf(row: MessageRow, mirrored: string, text: string): string[] {
+  const versions = parseJson<string[]>(row.versions) ?? [];
+  const pending = mirrored !== text && mirrored !== '' && versions[versions.length - 1] !== mirrored;
+  return pending ? [...versions, mirrored] : versions;
 }

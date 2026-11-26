@@ -174,6 +174,12 @@ export interface Message {
   replyToText: string | null;
   reactions: Reaction[];
   edited: boolean;
+  /**
+   * What an edited message said before, oldest first: each wording core saw it
+   * replace. [] when it was never edited, when it is deleted, or when core first
+   * saw it after its edits (Beeper gives only the current wording).
+   */
+  history: string[];
   /** Tombstone. Text is '' and attachments are []. Keep its place in the thread or hide it. */
   deleted: boolean;
   delivery: Delivery | null;

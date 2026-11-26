@@ -3,10 +3,12 @@
  * the search input and the status-line prompt handle their own.
  */
 import type { Chat, Message } from '@bxs/contract';
-import { openInBeeper, remove, retry, toggleReaction } from './actions.ts';
+import { openInBeeper, remove, retry, toggleUnread } from './actions.ts';
 import { safeHref, shown, threadMessages, threadsOf, toRuns } from './model.ts';
 import {
+  backToChatField,
   backToRow,
+  chooseChatHit,
   closeSearch,
   closeThread,
   enterThread,
@@ -16,18 +18,37 @@ import {
   jump,
   leapFrom,
   leaveThread,
+  moveChatHit,
   moveFocus,
   closeChatSearch,
   openChatSearch,
   openSearch,
+  replyInThread,
   toggleHelp,
 } from './nav.ts';
 import { chats, getMessage, threads } from './store.ts';
 import { loadThread } from './sync.ts';
 import { isComposing } from './ui/dom.ts';
-import { chatSearch, editing, focusedMessage, help, hush, prompt, replyTo, say, search, shownChatId, threadRoot, times } from './ui/state.ts';
+import { reactionKey } from './ui/Reactions.tsx';
+import {
+  chatSearch,
+  editing,
+  editsShown,
+  focusedMessage,
+  help,
+  reacting,
+  replyTo,
+  say,
+  search,
+  shownChatId,
+  threadRoot,
+  times,
+  unsending,
+  type ChatSearch,
+} from './ui/state.ts';
 
-const CONFIRM_MS = 3000;
+/** How long Backspace is held before a message is unsent. The ring beside the bubble fills over this time. */
+export const UNSEND_HOLD_MS = 1000;
 /** `t` held at least this long is a peek: the times go away again on release. Shorter is a tap: they stay. */
 const PEEK_MS = 200;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -39,8 +60,8 @@ const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
  */
 let burst: string | null = null;
 
-/** The message a first Backspace armed for deletion. */
-let armed: { id: string; until: number } | null = null;
+/** Runs out when Backspace has been held long enough. */
+let unsendTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** When `t` went down and turned the times on; null when it is not down, or turned them off. */
 let timesDown: number | null = null;
@@ -51,7 +72,14 @@ function timesKey(repeat: boolean): void {
   times.set(!times.get());
 }
 
+/** Backspace came up, or anything else happened, before the ring filled: nothing is unsent. */
+function letGo(): void {
+  clearTimeout(unsendTimer);
+  if (unsending.get() !== null) unsending.set(null);
+}
+
 function onKeyUp(e: KeyboardEvent): void {
+  if (e.key === 'Backspace') letGo();
   if (e.key.toLowerCase() !== 't' || timesDown === null) return;
   if (performance.now() - timesDown >= PEEK_MS) times.set(false);
   timesDown = null;
@@ -59,6 +87,7 @@ function onKeyUp(e: KeyboardEvent): void {
 
 /** The window lost the keyboard mid-press: the key-up will never come, so a peek ends here. */
 function onBlur(): void {
+  letGo();
   if (timesDown !== null) times.set(false);
   timesDown = null;
 }
@@ -70,6 +99,9 @@ function isTyping(target: EventTarget | null): boolean {
 function onKeyDown(e: KeyboardEvent): void {
   if (isComposing(e) || MODIFIERS.has(e.key)) return;
   if (e.key !== 'J' && e.key !== 'K') burst = null;
+  // Held Backspace repeats; any other key while it is held calls the unsend off.
+  if (e.key === 'Backspace' && e.repeat && unsending.get() !== null) return void e.preventDefault();
+  if (e.key !== 'Backspace') letGo();
   if (e.key.toLowerCase() === 'k' && (isMac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) {
     e.preventDefault();
     openSearch();
@@ -82,21 +114,25 @@ function onKeyDown(e: KeyboardEvent): void {
     return;
   }
   if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === 't' && !search.get() && !chatSearch.get() && !help.get()) {
+  if (e.key === 't' && !search.get() && !((chatSearch.get()?.at ?? 0) < 0) && !help.get()) {
     e.preventDefault();
     timesKey(e.repeat);
   } else if (dispatch(e.key)) e.preventDefault();
 }
 
 function dispatch(key: string): boolean {
+  // A reaction is being chosen: its choices take the keys, wherever the caret has got to.
+  if (reacting.get() !== null) return reactionKey(key);
   if (search.get()) {
     // The search input lost focus: Esc still closes, anything else goes back to typing.
     if (key === 'Escape') closeSearch(false);
     else document.querySelector<HTMLInputElement>('.search')?.focus();
     return key === 'Escape';
   }
-  if (chatSearch.get()) {
-    // Likewise for search within the chat.
+  const seeking = chatSearch.get();
+  if (seeking && seeking.at >= 0) return hitsKey(key, seeking);
+  if (seeking) {
+    // Likewise for search within the chat, while nothing it found is focused.
     if (key === 'Escape') closeChatSearch();
     else document.querySelector<HTMLInputElement>('.seek')?.focus();
     return key === 'Escape';
@@ -125,9 +161,16 @@ function rowKey(key: string, chat: Chat | undefined): boolean {
     case 'K':
       if (chat) seriesKey(key, chat, shown(threads.get().get(chat.id)?.messages ?? []), -1);
       return true;
-    case 'Enter':
-      // A chat that cannot be written to has no message box; its newest message is the next place.
-      if (!focusBox() && chat) seriesKey('J', chat, shown(threads.get().get(chat.id)?.messages ?? []), -1);
+    case 'l':
+      // One step in: the newest message.
+      if (chat) seriesKey('J', chat, shown(threads.get().get(chat.id)?.messages ?? []), -1);
+      return true;
+    case 'r':
+      // The only way from the chat row to the message box.
+      focusBox();
+      return true;
+    case 'u':
+      if (chat) toggleUnread(chat);
       return true;
     case '/':
       // On the chat row: find a chat. (With a message focused, `/` searches this chat instead.)
@@ -151,6 +194,18 @@ function rowKey(key: string, chat: Chat | undefined): boolean {
  */
 function seriesKey(key: 'J' | 'K', chat: Chat, messages: readonly Message[], at: number): void {
   if (messages.length === 0) return;
+  const to = seriesTarget(key, chat, messages, at);
+  const from = messages[at]?.id ?? null;
+  // The first J/K of a burst is the leap; the message it starts from is somewhere to jump back to.
+  if (from !== null && burst !== from) leapFrom();
+  burst = messages[to]!.id;
+  focusMessage(burst, 'series');
+  // Fetch ahead of the focus; at the very top, ask again even if the last try came back empty.
+  if (to < 6) loadThread(chat.id, true, to > 0);
+}
+
+/** Where J or K goes from the message at `at` (-1: from outside the messages). `messages` is not empty. */
+function seriesTarget(key: 'J' | 'K', chat: Chat, messages: readonly Message[], at: number): number {
   let start = 0;
   const bounds = toRuns(messages, chat.kind === 'group').map((run) => {
     const b = { first: start, last: start + run.messages.length - 1 };
@@ -159,18 +214,40 @@ function seriesKey(key: 'J' | 'K', chat: Chat, messages: readonly Message[], at:
   });
   const i = at < 0 ? bounds.length - 1 : bounds.findIndex((b) => at >= b.first && at <= b.last);
   const here = bounds[i]!;
-  let to: number;
-  if (at < 0) to = key === 'K' ? here.first : here.last;
-  else if (key === 'K') to = at > here.first ? here.first : (bounds[i - 1]?.first ?? at);
-  else to = at < here.last ? here.last : (bounds[i + 1]?.last ?? at);
+  if (at < 0) return key === 'K' ? here.first : here.last;
+  if (key === 'K') return at > here.first ? here.first : (bounds[i - 1]?.first ?? at);
+  return at < here.last ? here.last : (bounds[i + 1]?.last ?? at);
+}
 
-  const from = messages[at]?.id ?? null;
-  // The first J/K of a burst is the leap; the message it starts from is somewhere to jump back to.
-  if (from !== null && burst !== from) leapFrom();
-  burst = messages[to]!.id;
-  focusMessage(burst, 'series');
-  // Fetch ahead of the focus; at the very top, ask again even if the last try came back empty.
-  if (to < 6) loadThread(chat.id, true, to > 0);
+/**
+ * Search within the chat, once Enter has moved the focus onto what it found: the
+ * found messages are walked as messages are anywhere. Enter goes to the focused
+ * one where it stands in the transcript; Esc and `/` go back to the field.
+ */
+function hitsKey(key: string, s: ChatSearch): boolean {
+  const chat = chats.get().get(s.chatId);
+  switch (key) {
+    case 'k':
+    case 'ArrowUp':
+      moveChatHit(s.at - 1, 'message');
+      return true;
+    case 'j':
+    case 'ArrowDown':
+      moveChatHit(s.at + 1, 'message');
+      return true;
+    case 'J':
+    case 'K':
+      if (chat) moveChatHit(seriesTarget(key, chat, s.hits, s.at), 'series');
+      return true;
+    case 'Enter':
+      void chooseChatHit();
+      return true;
+    case 'Escape':
+    case '/':
+      backToChatField();
+      return true;
+  }
+  return false;
 }
 
 function transcriptKey(key: string, chat: Chat): boolean {
@@ -213,8 +290,9 @@ function transcriptKey(key: string, chat: Chat): boolean {
       return true;
     }
     case 'h':
-      // Back out of the thread, staying on the message.
+      // One step out: from a thread to the chat's messages, staying on this one; from those to the chat row.
       if (inThread) leaveThread();
+      else backToRow();
       return true;
     case 'Escape':
       // Out of a thread first: back to the message it was opened from.
@@ -228,19 +306,28 @@ function transcriptKey(key: string, chat: Chat): boolean {
     case 'r':
       if (!actionable || !chat.can.send) return true;
       if (!chat.can.reply) return say(`can't reply on ${chat.network}`, true), true;
-      replyTo.set(message);
-      focusBox();
+      {
+        // A message that is part of a thread is answered in its thread, not on its own.
+        const root = inThread ? threadRoot.get() : threadsOf(all).rootOf.get(message.id);
+        if (root != null) replyInThread(root, message.id);
+        else {
+          replyTo.set(message);
+          focusBox();
+        }
+      }
+      return true;
+    case 'u':
+      toggleUnread(chat);
+      return true;
+    case 'E':
+      // The earlier wordings of an edited message, shown above it; again to put them away.
+      if (message.history.length > 0) editsShown.set(editsShown.get() === message.id ? null : message.id);
       return true;
     case '+':
       if (!actionable) return true;
       if (!chat.can.react) return say(`can't react on ${chat.network}`, true), true;
-      prompt.set({
-        label: 'react: ',
-        submit(text) {
-          const held = getMessage(chat.id, message.id);
-          if (held) toggleReaction(held, text.trim() || '👍');
-        },
-      });
+      // The choices appear over the message and take the keys from here (ui/Reactions.tsx).
+      reacting.set(message.id);
       return true;
     case '/':
       // Inside the chat: search its messages.
@@ -254,7 +341,7 @@ function transcriptKey(key: string, chat: Chat): boolean {
       return true;
     case 'Backspace':
       // A cancelled message leaves no row behind, so the focus moves to its neighbour.
-      if (actionable && message.sender.isMe) confirmRemove(message, chat, (messages[at - 1] ?? messages[at + 1])?.id ?? null);
+      if (actionable && message.sender.isMe) holdToUnsend(message, chat, (messages[at - 1] ?? messages[at + 1])?.id ?? null);
       return true;
   }
   return false;
@@ -269,18 +356,29 @@ function openAttachment(message: Message): void {
   if (link) window.open(link, '_blank', 'noopener,noreferrer');
 }
 
-/** A failed message is discarded at once; anything else needs a second Backspace. */
-function confirmRemove(message: Message, chat: Chat, neighbour: string | null): void {
+/**
+ * Backspace on one of your messages. One that never left (failed, or still
+ * queued) is discarded at once. One that was sent is unsent, for everyone, and
+ * that takes holding the key for a second: a ring beside the bubble fills, and
+ * letting go before it is full does nothing.
+ */
+function holdToUnsend(message: Message, chat: Chat, neighbour: string | null): void {
   const cancels = message.delivery === 'queued' || message.delivery === 'failed';
-  if (!cancels && !chat.can.delete) return say(`can't delete on ${chat.network}`, true);
-  if (message.delivery !== 'failed' && !(armed?.id === message.id && armed.until > Date.now())) {
-    armed = { id: message.id, until: Date.now() + CONFIRM_MS };
-    return say('backspace again to delete', false, CONFIRM_MS);
+  if (cancels) {
+    remove(message);
+    focusedMessage.set(neighbour);
+    return;
   }
-  armed = null;
-  hush();
-  remove(message);
-  if (cancels) focusedMessage.set(neighbour);
+  if (!chat.can.delete) return say(`can't unsend on ${chat.network}`, true);
+  if (unsending.get() !== null) return;
+  unsending.set(message.id);
+  clearTimeout(unsendTimer);
+  unsendTimer = setTimeout(() => {
+    if (unsending.get() !== message.id) return;
+    unsending.set(null);
+    const held = getMessage(chat.id, message.id);
+    if (held && !held.deleted) remove(held);
+  }, UNSEND_HOLD_MS);
 }
 
 /** Ctrl+O / Ctrl+I work from anywhere, so they are caught before the message box or search sees them. */

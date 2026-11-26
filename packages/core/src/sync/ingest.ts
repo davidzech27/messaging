@@ -156,10 +156,10 @@ export class Ingest {
     const newest = top !== null && sortKey > top.sort_key;
     this.store.sql
       .query(
-        `INSERT INTO messages (chat_id, id, raw, ts, sort_key, is_me, hidden, reply_to) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT(chat_id, id) DO UPDATE SET raw = ?3, ts = ?4, sort_key = ?5, is_me = ?6, hidden = ?7, reply_to = ?8`,
+        `INSERT INTO messages (chat_id, id, raw, ts, sort_key, is_me, hidden, reply_to, versions) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(chat_id, id) DO UPDATE SET raw = ?3, ts = ?4, sort_key = ?5, is_me = ?6, hidden = ?7, reply_to = ?8, versions = ?9`,
       )
-      .run(message.chatID, message.id, raw, ts, sortKey, mine, hidden, message.linkedMessageID ?? null);
+      .run(message.chatID, message.id, raw, ts, sortKey, mine, hidden, message.linkedMessageID ?? null, existing ? versionsWith(existing, message) : null);
     unit.touchMessage(message.chatID, message.id);
     if (!existing && !mine && !hidden && message.isDeleted !== true && message.type !== 'NOTICE') {
       unit.inbound.push({ chatId: message.chatID, ts, newest });
@@ -204,8 +204,8 @@ export class Ingest {
     const raw = JSON.stringify(message);
     if (raw === local.raw && delivery === local.delivery && sortKey === local.sort_key) return;
     this.store.sql
-      .query('UPDATE messages SET raw = ?, ts = ?, sort_key = ?, key_fixed = ?, delivery = ?, error = ?, is_me = 1 WHERE rowid = ?')
-      .run(raw, ts, sortKey, keyFixed, delivery, error, local.rowid);
+      .query('UPDATE messages SET raw = ?, ts = ?, sort_key = ?, key_fixed = ?, delivery = ?, error = ?, is_me = 1, versions = ? WHERE rowid = ?')
+      .run(raw, ts, sortKey, keyFixed, delivery, error, versionsWith(local, message), local.rowid);
     unit.touchMessage(local.chat_id, local.id);
   }
 
@@ -234,4 +234,18 @@ export class Ingest {
       .query('UPDATE chats SET floor_key = ?, oldest_cursor = ?, history_complete = ?, refreshed_at = ? WHERE id = ?')
       .run(floorKey, oldestCursor, complete ? 1 : 0, this.store.clock.now(), chat.id);
   }
+}
+
+/**
+ * Edit history is kept here, because Beeper gives only a message's current
+ * wording: when an edited copy arrives over one already held, what the held one
+ * said goes on record. Returns the row's `versions` as it should now be.
+ */
+function versionsWith(held: MessageRow, next: BMessage): string | null {
+  const before = parseJson<BMessage>(held.raw);
+  if (!before || !next.editedTimestamp || before.isDeleted === true || next.isDeleted === true) return held.versions;
+  const was = before.text ?? '';
+  if (was === '' || was === (next.text ?? '')) return held.versions;
+  const versions = parseJson<string[]>(held.versions) ?? [];
+  return versions[versions.length - 1] === was ? held.versions : JSON.stringify([...versions, was]);
 }

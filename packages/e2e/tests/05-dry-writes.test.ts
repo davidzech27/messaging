@@ -121,6 +121,8 @@ describe('§3 dry-run writes: read-your-writes, local only', () => {
     const mine = (await r.api.messages(chatId)).items.findLast((m) => m.sender.isMe && m.kind === 'text')!;
     const res = await r.api.edit(chatId, mine.id, 'edited in dry-run');
     expect(res).toMatchObject({ id: mine.id, text: 'edited in dry-run', edited: true, localOnly: true, delivery: 'sent' });
+    // What it said before is kept: Beeper gives only the current wording, so core remembers.
+    expect(res.history).toEqual([...mine.history, mine.text]);
     expect(res.sortKey).toBe(mine.sortKey);
     await verifyMessage(chatId, mine.id, { text: 'edited in dry-run', edited: true, localOnly: true }, 'edit');
   });

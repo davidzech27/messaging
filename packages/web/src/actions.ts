@@ -30,6 +30,7 @@ function fail(err: unknown): void {
 function foresee(chat: Chat, patch: ChatPatch): Chat {
   const next = { ...chat };
   if (patch.unread === false) Object.assign(next, { unread: false, unreadCount: 0 });
+  if (patch.unread === true) next.unread = true;
   if (patch.draft !== undefined) next.draft = patch.draft || null;
   return next;
 }
@@ -57,6 +58,15 @@ export function saveDraft(chatId: string, text: string): void {
   const chat = chats.get().get(chatId);
   const draft = text.trim() ? text : null;
   if (chat && chat.draft !== draft) void patchChat(chat, { draft });
+}
+
+/**
+ * `u`: an unread chat becomes read, a read one unread. Marking read is, in live
+ * mode, a read receipt: with sending, the only two things here that cause one.
+ */
+export function toggleUnread(chat: Chat): void {
+  acted(chat.id);
+  void patchChat(chat, { unread: !chat.unread });
 }
 
 export function openInBeeper(chat: Chat): void {
@@ -121,6 +131,7 @@ export function send(chat: Chat, text: string, reply: Message | null): void {
     replyToText: reply ? oneLine(reply.text) : null,
     reactions: [],
     edited: false,
+    history: [],
     deleted: false,
     delivery: 'queued',
     error: null,
@@ -210,7 +221,8 @@ export function saveEdit(message: Message, text: string): void {
   acted(message.chatId, message.id);
   void change(
     message,
-    (m) => ({ text, edited: m.edited || m.delivery !== 'queued' }),
+    // What a sent message said before stays on record; one still waiting to leave is simply reworded.
+    (m) => (m.delivery === 'queued' ? { text } : { text, edited: true, history: [...m.history, m.text] }),
     (m) => api.edit(m.chatId, m.id, text),
   );
 }
@@ -237,7 +249,7 @@ export function remove(message: Message): void {
   acted(message.chatId, message.id);
   void change(
     message,
-    (m) => (cancels(m) ? null : { deleted: true, text: '', attachments: [] }),
+    (m) => (cancels(m) ? null : { deleted: true, text: '', attachments: [], links: [], reactions: [], history: [], edited: false }),
     (m) => api.remove(m.chatId, m.id),
   );
 }

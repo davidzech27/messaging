@@ -388,8 +388,11 @@ export class MockCore {
     if (!chat.can.edit || !message.sender.isMe) return fail(422, 'unsupported', 'this message cannot be edited');
     if (typeof text !== 'string' || text.trim() === '') return fail(400, 'bad_request', 'text must not be empty');
     this.touchMessage(message);
+    if (message.delivery !== 'queued') {
+      if (message.text !== text) message.history = [...message.history, message.text];
+      message.edited = true;
+    }
     message.text = text;
-    if (message.delivery !== 'queued') message.edited = true;
     this.commitMessage(message);
     this.refreshPreview(chat);
     this.commitChat(chat);
@@ -409,7 +412,7 @@ export class MockCore {
     }
     if (!chat.can.delete) return fail(422, 'unsupported', `${chat.network} chat does not allow deleting`);
     this.touchMessage(message);
-    Object.assign(message, { deleted: true, text: '', attachments: [], links: [] });
+    Object.assign(message, { deleted: true, edited: false, text: '', attachments: [], links: [], reactions: [], history: [] });
     this.commitMessage(message);
     this.refreshPreview(chat);
     this.commitChat(chat);

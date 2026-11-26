@@ -43,6 +43,7 @@ export function message(over: Partial<Message> = {}): Message {
     replyToText: null,
     reactions: [],
     edited: false,
+    history: [],
     deleted: false,
     delivery: null,
     error: null,

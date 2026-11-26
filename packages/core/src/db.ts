@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS messages (
   send_started_at INTEGER,
   proj TEXT,
   rev INTEGER NOT NULL DEFAULT 0,
+  -- JSON array: what the message said before each edit core saw, oldest first.
+  versions TEXT,
   PRIMARY KEY (chat_id, id)
 );
 CREATE INDEX IF NOT EXISTS messages_thread ON messages(chat_id, sort_key);
@@ -108,6 +110,9 @@ export function openDb(path: string): Db {
   sql.run('PRAGMA synchronous = NORMAL');
   sql.run('PRAGMA busy_timeout = 3000');
   sql.run(SCHEMA);
+  // Databases made before edit history was kept.
+  const columns = sql.query<{ name: string }, []>('PRAGMA table_info(messages)').all();
+  if (!columns.some((c) => c.name === 'versions')) sql.run('ALTER TABLE messages ADD COLUMN versions TEXT');
   let fts = true;
   try {
     sql.run(`CREATE VIRTUAL TABLE IF NOT EXISTS msg_fts USING fts5(text, tokenize = 'unicode61 remove_diacritics 2')`);

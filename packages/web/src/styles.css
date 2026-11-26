@@ -9,6 +9,8 @@
   --muted: #8a8a8e;
   /* Their bubbles and reaction chips. */
   --tint: #e9e9eb;
+  /* The same grey, see-through: their bubbles in a focused thread, as Messages has them. */
+  --tint-over: rgba(118, 118, 128, 0.17);
   /* The list, after Instagram: the focused row and the search field, the second line of a row, the dividing lines. */
   --row: #f4f5f7;
   --dim: #6c7179;
@@ -20,13 +22,18 @@
    */
   --hair: 0.5px;
   /* Laid over a focused bubble, as Messages darkens the one you are acting on. */
-  --veil: rgba(0, 0, 0, 0.25);
-  --veil-mine: rgba(16, 16, 110, 0.44);
+  --veil: rgba(0, 0, 0, 0.22);
+  --veil-mine: rgba(17, 17, 113, 0.4);
   /* Outlines (quotes, the message box), and the line that ties a reply to what it answers: opaque, so overlapping pieces do not show. */
   --edge: #d4d4d9;
   /* The message box's placeholder, as Messages has it: fainter than muted text. */
   --faint: #c2c2c7;
-  --rail: #dedee2;
+  /* Messages' own grey for that line, and its blues for a quote of one of your messages. */
+  --rail: #ebebeb;
+  --quote-ink: #5d93f8;
+  --quote-edge: #a3c9fa;
+  /* Instagram's grey for the magnifier. */
+  --glyph: #8e8e8e;
   --blue: #0a7aff;
   --mine: linear-gradient(#3f9dff, #1470f5);
   --accent: #ff3b30;
@@ -46,14 +53,18 @@
     --ink: #f2f2f4;
     --muted: #8e8e93;
     --tint: #3b3b3d;
+    --tint-over: rgba(150, 150, 158, 0.4);
     --row: #2a2a2c;
     --dim: #a8a8ad;
     --line: #323234;
-    --veil: rgba(255, 255, 255, 0.25);
-    --veil-mine: rgba(8, 8, 80, 0.5);
+    --veil: rgba(255, 255, 255, 0.22);
+    --veil-mine: rgba(9, 9, 84, 0.45);
     --edge: #3c3c3d;
     --faint: #565657;
-    --rail: #48484b;
+    --rail: #3b3b3d;
+    --quote-ink: #4f95f5;
+    --quote-edge: #1f4f86;
+    --glyph: #a8a8a8;
     --blue: #0a84ff;
     --mine: linear-gradient(#2f8fff, #0a6cf0);
     --accent: #ff453a;
@@ -64,6 +75,13 @@
   box-sizing: border-box;
   margin: 0;
   scrollbar-width: none;
+  /* Nothing rubber-bands past its ends: not the page, not the list, not the transcript. */
+  overscroll-behavior: none;
+}
+html,
+body {
+  height: 100%;
+  overflow: hidden;
 }
 body {
   background: var(--bg);
@@ -108,6 +126,10 @@ body {
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+/* A quote runs to three lines, as in Messages. */
+.quote bdi {
+  -webkit-line-clamp: 3;
+}
 
 /* ───────────── The list ───────────── */
 /* Instagram's, measure for measure: 72px rows, 56px pictures, 24px in from the edges, 14px names over 12px lines. */
@@ -119,16 +141,18 @@ body {
   border-right: var(--hair) solid var(--line);
 }
 /*
- * Search, as Instagram has it: a pill, with a magnifier while it is idle and a
- * way back while it is in use. The two glyphs are drawn here; they are the only
- * ones in the app. The same field, in place of the strip above the thread,
- * searches within the chat.
+ * Search, Instagram's, measure for measure: a 40px pill; idle, its 16px
+ * magnifier 16px in and the words 16px after that; in use, its 24px way back
+ * where the pill began, 8px, and the pill, the words 16px in. The two glyphs
+ * are Instagram's own shapes and the only ones in the app. The same field, in
+ * place of the strip above the thread, searches within the chat.
  */
 .finder {
   flex: none;
   position: relative;
   display: flex;
   align-items: center;
+  column-gap: 8px;
   margin: 8px 16px 9px;
 }
 .finder > input {
@@ -145,57 +169,35 @@ body {
   color: var(--dim);
 }
 .finder > .find {
-  padding-left: 44px;
+  padding-left: 48px;
 }
-.finder:not(.active)::before,
-.finder:not(.active)::after {
-  content: '';
+.glyph {
+  flex: none;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lens {
   position: absolute;
-  pointer-events: none;
-}
-.finder:not(.active)::before {
   left: 16px;
   top: calc(50% - 8px);
-  width: 13px;
-  height: 13px;
-  border: 1.5px solid var(--dim);
-  border-radius: 50%;
-}
-.finder:not(.active)::after {
-  left: 27px;
-  top: calc(50% + 3.5px);
-  width: 6px;
-  height: 1.5px;
-  border-radius: 1px;
-  background: var(--dim);
-  transform: rotate(45deg);
-  transform-origin: left center;
-}
-.finder.active {
-  margin-left: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--glyph);
+  pointer-events: none;
 }
 .back {
   flex: none;
-  position: relative;
-  width: 52px;
-  height: 40px;
-}
-.back::before {
-  content: '';
-  position: absolute;
-  left: 27px;
-  top: calc(50% - 6px);
-  width: 11px;
-  height: 11px;
-  border-left: 2px solid var(--ink);
-  border-bottom: 2px solid var(--ink);
-  border-bottom-left-radius: 1px;
-  transform: rotate(45deg);
+  width: 24px;
+  height: 24px;
 }
 /* In place of the strip above the thread, and exactly its height. */
 .head.finder {
   margin: 0;
-  padding: 8px 20px 8px 0;
+  padding: 8px 20px;
 }
 .note {
   padding: 0 32px 8px;
@@ -329,6 +331,9 @@ body {
 .over .runs {
   margin: auto 0;
 }
+.over .msg:not(.me):not(.notice):not(.jumbo) > .body {
+  background: var(--tint-over);
+}
 
 /* A series: consecutive messages from one sender. */
 .runs section {
@@ -354,8 +359,8 @@ body {
 }
 
 /*
- * One message. Rows: the quote it answers, the reply count beside the line down
- * from the quote, the bubble, and what is said under it.
+ * One message. Rows: the quote it answers, the gap under the quote, the bubble,
+ * and what is said under it.
  */
 .line {
   display: grid;
@@ -380,7 +385,6 @@ body {
 .line.me > .msg,
 .line.me > .meta,
 .quote.mine,
-.count.mine,
 .at > time {
   position: relative;
   /* Stated, because a transition cannot start from `auto`. */
@@ -389,8 +393,7 @@ body {
 }
 .times .line.me > .msg,
 .times .line.me > .meta,
-.times .quote.mine,
-.times .count.mine {
+.times .quote.mine {
   left: calc(-1 * var(--times));
 }
 /* A window onto the column, at the right end of the bubble's row; the time waits just outside it. */
@@ -509,7 +512,7 @@ body {
   color: inherit;
 }
 .msg.notice .text {
-  padding: 4px 0;
+  padding: 4px 10px;
 }
 .msg.jumbo .text {
   padding: 2px 0;
@@ -549,6 +552,111 @@ body {
 .domain {
   display: block;
   opacity: 0.6;
+}
+
+/*
+ * An edited message's earlier wordings (`E`, or a click on Edited), as Messages
+ * shows them: bubbles of their own above it, oldest first, paler.
+ */
+.msg.versions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  row-gap: 2px;
+}
+.msg.me.versions {
+  align-items: flex-end;
+}
+.was {
+  border-radius: var(--round);
+  background: var(--tint);
+  opacity: 0.45;
+  overflow-wrap: anywhere;
+}
+.msg.me > .was {
+  background: var(--mine) fixed;
+  color: #fff;
+}
+.edits {
+  color: var(--blue);
+  font-weight: 600;
+}
+/*
+ * Choosing a reaction (`+`): six of them in a frosted pill over the message, on
+ * its side. The one the arrows are on has a disc behind it; ones already given
+ * are ringed. The field that takes the keys (and any emoji typed) is out of sight.
+ */
+.picker {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% + 6px);
+  left: 0;
+  display: flex;
+  column-gap: 2px;
+  padding: 4px 6px;
+  border: var(--hair) solid var(--line);
+  border-radius: 21px;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(16px) saturate(1.6);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
+  color: var(--ink);
+}
+.msg.me > .picker {
+  left: auto;
+  right: 0;
+}
+.picker > span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 20px;
+  line-height: 1;
+}
+.picker > .at {
+  background: var(--tint);
+}
+.picker > .mine {
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+.picker > input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/*
+ * Unsending: Backspace held on one of your messages fills a ring beside it over
+ * one second (UNSEND_HOLD_MS in keys.ts); full, the message is unsent.
+ */
+.ring {
+  position: absolute;
+  right: calc(100% + 8px);
+  top: calc(50% - 10px);
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke-width: 2.5;
+  transform: rotate(-90deg);
+}
+.ring > .track {
+  stroke: var(--rail);
+}
+.ring > .fill {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-dasharray: 56.55;
+  stroke-dashoffset: 56.55;
+  animation: ring 1s linear forwards;
+}
+@keyframes ring {
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
 /* Reactions: a chip hanging off the bubble's bottom left corner. */
@@ -592,61 +700,63 @@ body {
 }
 
 /*
- * A reply, iMessage's way. Above it, the message it answers: small, outlined, on
- * that message's side, in that side's colour. A line ties the two. It always runs
- * down the left of the pane: it meets what is on the left from above or below,
- * and turns toward what is on the right with a short arm, level with its middle.
+ * A reply, iMessage's way, measured from Messages. Above it, the message it
+ * answers: small, outlined, three lines at most, on that message's side and in
+ * that side's colour. A line ties the two: up from the reply, 14px in from the
+ * bubbles' edge, round a 20px corner, and a short arm toward the quote, level
+ * with its middle. It is 3px thick with round ends. Under a reply on the left
+ * it stops 7px short of the bubble; to a reply on the right it runs on down
+ * and turns in again at the reply's middle. A quote on the left stands clear
+ * of the arm that points at it.
  */
+.line {
+  --gap: 12px;
+}
 .line.lead {
+  grid-template-rows: auto var(--gap);
   margin-top: 22px;
 }
 .line.lead:first-child {
   margin-top: 14px;
 }
+/* From the same sender, but not part of the replies above it. */
+.line.apart {
+  margin-top: 10px;
+}
 .quote {
   grid-area: 1 / 1;
   justify-self: start;
-  max-width: min(60%, 420px);
-  padding: 3px 9px;
+  max-width: 65%;
+  margin-left: 46px;
+  padding: 3px 8px 4px;
   border: 1px solid var(--edge);
-  border-radius: 12px;
+  border-radius: 10px;
   color: var(--muted);
-  font-size: 11px;
-  line-height: 15px;
+  font-size: 10px;
+  line-height: 11px;
 }
 .quote.mine {
   justify-self: end;
-  border-color: color-mix(in srgb, var(--blue) 40%, var(--bg));
-  color: var(--blue);
-}
-.count {
-  grid-area: 2 / 1;
-  justify-self: stretch;
-  min-height: 18px;
-  padding: 0 0 0 24px;
-  line-height: 16px;
-}
-.count:has(.replies) {
-  padding-top: 5px;
-  padding-bottom: 6px;
-}
-.count.mine {
-  padding-left: 0;
-  padding-right: 11px;
-  text-align: right;
+  margin-left: 0;
+  border-color: var(--quote-edge);
+  color: var(--quote-ink);
 }
 
-/* Every piece of the line is a 44px box at the left edge; the line is 14px in. */
+/* Every piece of the line is a box at the left edge of the bubbles. */
 .rail {
-  --arm: 30px;
-  --turn: 14px;
+  --w: 3px;
+  /* The line's left edge: its middle is 14px in. */
+  --in: 12.5px;
+  --arm: 28px;
+  --turn: 20px;
+  --stop: 7px;
   /* How far the gap to the message above is. */
   --up: 2px;
   grid-column: 1;
   justify-self: start;
   align-self: stretch;
   position: relative;
-  width: calc(14px + var(--arm));
+  width: calc(var(--in) + var(--arm));
   pointer-events: none;
 }
 .rail::before,
@@ -655,74 +765,79 @@ body {
   position: absolute;
 }
 .rail::before {
-  left: 14px;
+  left: var(--in);
   right: 0;
   top: 0;
   bottom: 0;
-  border-left: 2px solid var(--rail);
+  border-left: var(--w) solid var(--rail);
 }
 /* The free end of an arm is round. */
 .rail.arm::after,
 .rail.start::after,
-.rail.end::after {
-  right: -1px;
-  width: 2px;
-  height: 2px;
+.rail.end::after,
+.rail.branch::after {
+  right: calc(var(--w) / -2);
+  width: var(--w);
+  height: var(--w);
   border-radius: 50%;
   background: var(--rail);
 }
-/* Beside a quote on the right: from its middle, round the corner, down. */
+/* Beside the quote: from its middle, round the corner, down through the gap under it. */
 .rail.arm {
   grid-row: 1;
 }
 .rail.arm::before,
 .rail.start::before {
-  top: calc(50% - 1px);
-  border-top: 2px solid var(--rail);
+  top: calc(50% - var(--w) / 2);
+  border-top: var(--w) solid var(--rail);
   border-top-left-radius: var(--turn);
 }
 .rail.arm::after,
 .rail.start::after {
-  top: calc(50% - 1px);
+  top: calc(50% - var(--w) / 2);
+}
+/* To a reply on the right it meets the piece coming up from the reply halfway down the gap, so each corner has its own room. */
+.rail.arm::before {
+  bottom: calc(var(--gap) / -2);
+}
+/* To a reply on the left it stops short, and that end is round too. */
+.rail.arm.stop::before {
+  bottom: calc(var(--stop) + var(--w) / 2 - var(--gap));
+}
+.rail.cap {
+  grid-row: 2;
+}
+.rail.cap::before {
+  top: auto;
+  right: auto;
+  bottom: var(--stop);
+  width: var(--w);
+  height: var(--w);
+  border: 0;
+  border-radius: 50%;
+  background: var(--rail);
 }
 /* One arm off a line that carries straight on. */
 .rail.branch {
   grid-row: 3;
 }
 .rail.branch::before {
-  top: calc(50% - 1px);
+  top: calc(50% - var(--w) / 2);
   bottom: auto;
-  height: 2px;
+  height: var(--w);
   border: 0;
   background: var(--rail);
 }
 .rail.branch::after {
-  top: calc(50% - 1px);
-  right: -1px;
-  width: 2px;
-  height: 2px;
-  border-radius: 50%;
-  background: var(--rail);
-}
-.line.chips > .rail.branch::before,
-.line.chips > .rail.branch::after {
-  top: calc(50% - 12px);
-}
-/* Under the quote. Below a quote on the left it starts a little way down, with a round end. */
-.rail.down {
-  grid-row: 2;
-}
-.rail.down.gap::before {
-  top: 6px;
-  right: auto;
-  width: 2px;
-  border: 0;
-  border-radius: 1px 1px 0 0;
-  background: var(--rail);
+  top: calc(50% - var(--w) / 2);
 }
 /* Beside the bubble of a message on the right whose reply comes next, and under any such message. */
 .rail.start {
   grid-row: 3;
+}
+.rail.start::before {
+  /* On into the space below, so the corner has room to be its full size. */
+  bottom: -4px;
 }
 .rail.pass {
   grid-row: 4;
@@ -740,16 +855,29 @@ body {
   top: calc(-1 * var(--up));
 }
 .rail.end::before {
-  bottom: calc(50% - 1px);
-  border-bottom: 2px solid var(--rail);
+  bottom: calc(50% - var(--w) / 2);
+  border-bottom: var(--w) solid var(--rail);
   border-bottom-left-radius: var(--turn);
 }
 .rail.end::after {
-  bottom: calc(50% - 1px);
+  bottom: calc(50% - var(--w) / 2);
 }
+/* Down to a reply on the left: short of its bubble, with a round end. */
 .rail.tick::before {
   bottom: auto;
-  height: var(--up);
+  height: calc(var(--up) - var(--stop) - var(--w) / 2);
+}
+.rail.tick::after {
+  left: var(--in);
+  top: calc(-1 * var(--stop) - var(--w));
+  width: var(--w);
+  height: var(--w);
+  border-radius: 50%;
+  background: var(--rail);
+}
+/* Under a quote, the line to a reply on the right comes down through the gap. */
+.line.lead > .rail {
+  --up: calc(var(--gap) / 2);
 }
 /* A reply joined to the message just above it stands a little apart from it. */
 .line.answer {
@@ -774,11 +902,13 @@ body {
 /* Reactions hang below the bubble inside its row, which moves the bubble's middle up. */
 .line.chips > .rail.end::before,
 .line.chips > .rail.end::after {
-  bottom: calc(50% + 10px);
+  bottom: calc(50% + 11px - var(--w) / 2);
 }
 .line.chips > .rail.start::before,
-.line.chips > .rail.start::after {
-  top: calc(50% - 12px);
+.line.chips > .rail.start::after,
+.line.chips > .rail.branch::before,
+.line.chips > .rail.branch::after {
+  top: calc(50% - 11px - var(--w) / 2);
 }
 /* What is said under a bubble on the left steps aside for the line. */
 .line.railed:not(.me) > .meta {
