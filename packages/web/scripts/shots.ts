@@ -1462,6 +1462,38 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
       );
     }),
   );
+  await expect('between two bubbles on the left the line is as clear of the one above as of the one below, round at both ends', () =>
+    page.evaluate(() => {
+      const lines = [...document.querySelectorAll('.runs .line')];
+      const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.6;
+      // With a name between them, and without.
+      return ['pears are fine', 'unless someone objects to pears'].every((words) => {
+        const line = lines.find((l) => l.querySelector('.msg .text')?.textContent === words)!;
+        let above = line.previousElementSibling ?? line.parentElement!.previousElementSibling!.lastElementChild!;
+        if (!above.classList.contains('line')) above = above.previousElementSibling ?? above.parentElement!.previousElementSibling!.lastElementChild!;
+        const upper = above.querySelector('.msg')!.getBoundingClientRect();
+        const lower = line.querySelector('.msg')!.getBoundingClientRect();
+        const nib = line.querySelector('.rail.nib')!;
+        const tick = line.querySelector('.rail.tick.from-left')!;
+        const top = nib.getBoundingClientRect().top + parseFloat(getComputedStyle(nib, '::before').top);
+        const cap = getComputedStyle(tick, '::after');
+        const end = tick.getBoundingClientRect().top + parseFloat(cap.top) + parseFloat(cap.height);
+        const stroke = getComputedStyle(tick, '::before');
+        return (
+          line.classList.contains('beneath') &&
+          near(top - upper.bottom, 7.5) &&
+          near(lower.top - end, 7.5) &&
+          // A line, not a dot: at least 8px of it between its round ends, and the ends meet it.
+          parseFloat(stroke.height) >= 8 &&
+          near(tick.getBoundingClientRect().top + parseFloat(stroke.top), top + 1.5) &&
+          getComputedStyle(nib, '::before').borderTopLeftRadius === '50%' &&
+          cap.borderTopLeftRadius === '50%' &&
+          // And its words are as dark as any other bubble's.
+          getComputedStyle(line.querySelector('.msg .text')!).color === getComputedStyle(lines.find((l) => l.querySelector('.msg .text')?.textContent === 'dessert is on me')!.querySelector('.msg .text')!).color
+        );
+      });
+    }),
+  );
   await shot('replies-group');
 
   // The owner's second reference from Messages: one thread running down a chat of two, turn and turn about.

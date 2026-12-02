@@ -277,6 +277,8 @@ interface Around {
   answer: boolean;
   /** A joined reply on the other side of the pane from the message it is joined to. */
   cross: boolean;
+  /** A joined reply on the left under a message on the left: the line between them is clear of both. */
+  under: boolean;
   /** For the first message of a thread: its reply count, said under its bubble, unless its replies all follow it directly. */
   count: { n: number; root: string } | null;
   /** The message above, though from the same sender, belongs to a thread this one is not in: they stand apart. */
@@ -287,7 +289,7 @@ interface Around {
 }
 
 const NO_RAIL: Rail = { arm: 'none', down: 'none', start: false, pass: false, row: 'none', bridge: false, fromLeft: false };
-const ALONE: Around = { lead: null, rail: NO_RAIL, answer: false, cross: false, count: null, apart: false, above: false, below: false };
+const ALONE: Around = { lead: null, rail: NO_RAIL, answer: false, cross: false, under: false, count: null, apart: false, above: false, below: false };
 
 interface RunsProps {
   messages: readonly Message[];
@@ -362,7 +364,9 @@ function Runs(props: RunsProps) {
           a.cross = mine(m) !== mine(before!);
           a.rail.row = mine(m) ? 'end' : 'tick';
           a.rail.bridge = true;
-          a.rail.fromLeft = mine(m) && !mine(before!);
+          // Under a bubble on the left the line starts clear of it, whichever side it is going to.
+          a.rail.fromLeft = !mine(before!);
+          a.under = !mine(m) && !mine(before!);
           join(m, before!, root);
           open = { root: root ?? null, last: a };
           return;
@@ -521,6 +525,7 @@ function MessageRow(props: RowProps) {
           left: props.around.lead !== null && !props.around.lead.mine,
           counted: (props.around.lead?.count ?? 0) > 1,
           cross: props.around.cross,
+          beneath: props.around.under,
           answer: props.around.answer,
           apart: props.around.apart,
           named: props.around.answer && props.named,

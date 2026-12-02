@@ -944,6 +944,10 @@ body {
   bottom: auto;
   height: calc(var(--up) - var(--stop) - var(--w) / 2);
 }
+/* Between two bubbles on the left it is as clear of the one above as of the one below. */
+.rail.tick.from-left::before {
+  height: calc(var(--up) - 2 * var(--stop) - var(--w));
+}
 .rail.tick::after {
   left: var(--in);
   top: calc(-1 * var(--stop) - var(--w));
@@ -972,6 +976,16 @@ body {
 }
 .line.answer.cross > .rail {
   --up: 10px;
+}
+/* Two bubbles on the left with no name between them stand far enough apart for the line to be a line. */
+.line.answer.beneath {
+  margin-top: 24px;
+}
+.line.answer.beneath:first-child {
+  margin-top: 16px;
+}
+.line.answer.beneath > .rail {
+  --up: 26px;
 }
 /* With the sender's name in between, the name is the gap, and it steps aside for the line. */
 .line.answer.named {

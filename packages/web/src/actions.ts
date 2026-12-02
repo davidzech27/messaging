@@ -80,7 +80,28 @@ export function openInBeeper(chat: Chat): void {
  * Optimistic change to a held message. `paint` sees the message as it is now, not
  * as it was when the user picked it, and returns what to show (null = the row disappears).
  */
-async function change(
+function change(
+  target: Message,
+  paint: (message: Message) => Partial<Message> | null,
+  call: (message: Message) => Promise<Message | null>,
+): Promise<void> {
+  // Changes to one message go one at a time, each seeing what the one before it left.
+  // Otherwise core's answer to an earlier change lands on top of a later one's paint,
+  // and the next key decides from that (a reaction given twice instead of taken back).
+  const key = `${target.chatId}\n${target.id}`;
+  const before = writing.get(key);
+  const run = before ? before.then(() => changeNow(target, paint, call)) : changeNow(target, paint, call);
+  writing.set(key, run);
+  void run.then(() => {
+    if (writing.get(key) === run) writing.delete(key);
+  });
+  return run;
+}
+
+/** The change in flight for each message, by chat and id. */
+const writing = new Map<string, Promise<void>>();
+
+async function changeNow(
   { chatId, id }: Message,
   paint: (message: Message) => Partial<Message> | null,
   call: (message: Message) => Promise<Message | null>,

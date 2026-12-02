@@ -226,7 +226,9 @@ buttons yet.
     earlier reply), with nothing between them but perhaps the sender's name, a
     reply needs no quote: the line ties the two bubbles themselves. Across the
     pane they are 10px apart, like any two series, and the line runs beside
-    the one on the right; on the same side they are 18px apart. In a group the
+    the one on the right; on the same side they are 18px apart (26px for two
+    on the left with no name between, so the line, clear of both, is still a
+    line). In a group the
     name stays, stepping aside for the line. A message whose replies all
     follow it this way shows no reply count. So a thread taken in turns reads
     as in Messages: one quote, one count, then bubbles left and right with the
@@ -388,7 +390,9 @@ Things the owner asked to be reminded of. Raise them when the area comes up.
   this "not ideal" and wants to think about it again.
 - **Two bubbles on the left joined directly** (a reply straight under what it
   answers, both from other people, as in a group) is the one reply shape not in
-  any reference he sent: the short line between them is a guess. Everything
+  any reference he sent. By his word (Dec 2) the line between them is as clear
+  of the bubble above as of the one below, 7.5px each, round at both ends; the
+  name beside it stays stepped aside. The rest of that shape is still a guess. Everything
   else about the line is measured (references of Nov 25: quote right with reply
   left; quote left with a thread taken in turns; and the earlier iOS one).
 - **Your own unsent messages** now leave `You unsent a message`, as in the

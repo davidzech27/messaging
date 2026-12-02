@@ -318,6 +318,7 @@ const SPECS: Spec[] = [
       [2, 105, 'I can fetch the bread, I am next door to the bakery anyway', { replyToId: '$29.8', replyToText: 'and bread if you pass the bakery' }],
       [3, 104, 'dessert is on me'],
       [3, 103, 'unless someone objects to pears', { replyToId: '$29.11', replyToText: 'dessert is on me' }],
+      [1, 102, 'pears are fine', { replyToId: '$29.11', replyToText: 'dessert is on me' }],
     ],
   },
 
