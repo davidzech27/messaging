@@ -217,11 +217,12 @@ empties a DM's identity until it is linked again or `split: false`. `GET
 `label:xxx` narrows to chats carrying that label.
 
 **Merged chats.** Beeper can group one person's chats across networks into a
-merged chat. core hides the member chats and presents the merged chat as one
-conversation: its thread is the union of the members' messages, every Message's
-`chatId` is the merged chat's id, and `Message.network` says which network each
-came from. Sends go to the merged id. web never needs to know merging exists.
-Rule: `Message.chatId` is always the id of a chat that can appear in a list.
+merged chat. core presents each member as its own chat, with its own thread,
+flags and sends (a send goes to the member it was written on), and never
+presents the merged chat itself, which holds nothing. The members share a
+`merge:` key in `Chat.identity`, so web shows them as one person with a tab per
+network. `Message.network` is no longer set. Rule: `Message.chatId` is always
+the id of a chat that can appear in a list.
 
 ## 6. Search
 

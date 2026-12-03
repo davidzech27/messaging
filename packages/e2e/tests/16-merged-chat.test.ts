@@ -1,10 +1,9 @@
 /**
- * Scenario 16: merged chats. CONTRACT §5 "Merged chats": "core hides the member
- * chats and presents the merged chat as one conversation: its thread is the
- * union of the members' messages, every Message's chatId is the merged chat's
- * id, and Message.network says which network each came from. Sends go to the
- * merged id. ... Rule: Message.chatId is always the id of a chat that can
- * appear in a list."
+ * Scenario 16: chats Beeper has merged. CONTRACT §5 "Merged chats": each member
+ * is presented as its own chat, with its own thread; the merged chat itself,
+ * which holds nothing, is never presented; the members share a `merge:`
+ * identity key, which is what makes them one person's platforms in the UI.
+ * Rule: Message.chatId is always the id of a chat that can appear in a list.
  */
 import { describe, expect, test } from 'bun:test';
 import { SEED } from '@bxs/fake-beeper';
@@ -16,131 +15,116 @@ const MEMBERS = [C.mergedWhatsApp, C.mergedIMessage];
 const NETWORK_OF: Record<string, string> = { [C.mergedWhatsApp]: 'WhatsApp', [C.mergedIMessage]: 'iMessage' };
 
 describe('§5 Merged chats', () => {
-  test('"core hides the member chats": one "Dana Whitlock" in the lists, network joined with " + ", members in no view and no search', async () => {
+  test('each member is presented as itself, the merged chat is not; the members share an identity key no other chat has', async () => {
     const r = await rig();
     const all = (await Promise.all((['inbox', 'archive', 'low'] as const).map((v) => r.api.allChats(v)))).flat();
     const danas = all.filter((c) => c.title === 'Dana Whitlock');
-    expect(danas).toHaveLength(1);
-    const merged = danas[0]!;
-    expect(merged.id).toBe(await r.chatId(C.merged));
-    expect(merged.network.split(' + ').sort()).toEqual(['WhatsApp', 'iMessage'].sort());
-    expect(merged).toMatchObject({ kind: 'dm', view: 'inbox' });
-    for (const member of MEMBERS) expect(all.some((c) => c.id === member)).toBe(false);
+    expect(danas.map((c) => c.network).sort()).toEqual(['WhatsApp', 'iMessage'].sort());
+    expect(all.some((c) => c.id === C.merged)).toBe(false);
+    for (const c of danas) expect(c).toMatchObject({ kind: 'dm', view: 'inbox' });
+
+    const shared = danas[0]!.identity.filter((k) => k.startsWith('merge:'));
+    expect(shared).toHaveLength(1);
+    expect(danas[1]!.identity).toContain(shared[0]!);
+    expect(all.filter((c) => c.identity.includes(shared[0]!))).toHaveLength(2);
 
     const found = await r.api.search('dana');
-    expect(found.chats.filter((c) => c.title === 'Dana Whitlock').map((c) => c.id)).toEqual([merged.id]);
-    for (const member of MEMBERS) expect(found.chats.some((c) => c.id === member)).toBe(false);
+    expect(found.chats.filter((c) => c.title === 'Dana Whitlock').map((c) => c.id).sort()).toEqual(danas.map((c) => c.id).sort());
 
-    // Its place in the list is that of its most recent member message.
-    const beeperMerged = await r.fake.chat(C.merged);
-    expect(merged.lastActivity).toBe(Date.parse(beeperMerged.lastActivity!));
-    expect(merged.preview!.ts).toBe(merged.lastActivity);
+    // Each sits in the list where its own most recent message puts it.
+    for (const member of MEMBERS) {
+      const c = danas.find((x) => x.network === NETWORK_OF[member])!;
+      expect(c.id).toBe(await r.chatId(member));
+      expect(c.lastActivity).toBe(Date.parse((await r.fake.chat(member)).lastActivity!));
+    }
   });
 
-  test('"its thread is the union of the members\' messages", time-ordered; every chatId is the merged id; Message.network names the source', async () => {
+  test("a member's thread is that member's messages alone, under its own id, with no network label", async () => {
     const r = await rig();
-    const id = await r.chatId(C.merged);
-    const thread = await r.api.thread(id, 20);
-    const union = [...(await r.fake.messages(C.mergedWhatsApp)), ...(await r.fake.messages(C.mergedIMessage))].sort(
-      (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp),
-    );
-    expect(union).toHaveLength(55);
-    expect(thread.map((m) => m.text)).toEqual(union.map((m) => m.text!));
-    expect(thread.map((m) => m.ts)).toEqual(union.map((m) => Date.parse(m.timestamp)));
-    expect(thread.map((m) => m.network)).toEqual(union.map((m) => NETWORK_OF[m.chatID]!));
-    expect(thread.every((m) => m.chatId === id)).toBe(true);
-    expect(thread.map((m) => m.sender.isMe)).toEqual(union.map((m) => m.isSender === true));
-    expect(new Set(thread.map((m) => m.id)).size).toBe(thread.length);
-    // The seed interleaves the two networks many times; the union must really interleave.
-    let switches = 0;
-    for (let i = 1; i < thread.length; i++) if (thread[i]!.network !== thread[i - 1]!.network) switches++;
-    expect(switches).toBeGreaterThan(5);
-    // Paging the union with other page sizes yields the same thread.
-    expect((await r.api.thread(id, 7)).map((m) => m.id)).toEqual(thread.map((m) => m.id));
-    expect((await r.api.messages(id, { limit: 200 })).items.map((m) => m.id)).toEqual(thread.map((m) => m.id));
+    for (const member of MEMBERS) {
+      const id = await r.chatId(member);
+      const thread = await r.api.thread(id, 200);
+      const theirs = await r.fake.messages(member);
+      expect(thread.length).toBeGreaterThan(0);
+      expect(thread).toHaveLength(theirs.length);
+      for (const m of thread) expect(m).toMatchObject({ chatId: id, network: null });
+    }
   });
 
-  test('"Message.network ... otherwise null": threads of ordinary chats carry no network label', async () => {
+  test('an inbound message on a member shows on that member alone (events and reads)', async () => {
     const r = await rig();
-    const thread = (await r.api.messages(await r.chatId(C.plain))).items;
-    expect(thread.length).toBeGreaterThan(0);
-    expect(thread.every((m) => m.network === null)).toBe(true);
-  });
-
-  test('an inbound message on EITHER member surfaces under the merged id (events and reads), labelled with its network', async () => {
-    const r = await rig();
-    const id = await r.chatId(C.merged);
     const stream = await r.listen();
     for (const member of MEMBERS) {
+      const id = await r.chatId(member);
+      const other = await r.chatId(MEMBERS.find((m) => m !== member)!);
       const mark = stream.mark();
       const before = await r.api.chat(id);
       const text = uniqueText(`inbound via ${NETWORK_OF[member]}`);
       await r.fake.inbound({ chatID: member, text });
-      const m = await stream.message('inbound under the merged id', id, (x) => x.text === text, { since: mark });
-      expect(m.event.message).toMatchObject({ chatId: id, network: NETWORK_OF[member], sender: { name: 'Dana Whitlock', isMe: false } });
-      const c = await stream.chat('merged chat updated', id, (x) => x.preview?.text === text, { since: mark });
+      const m = await stream.message('inbound on the member', id, (x) => x.text === text, { since: mark });
+      expect(m.event.message).toMatchObject({ chatId: id, network: null, sender: { name: 'Dana Whitlock', isMe: false } });
+      const c = await stream.chat('member updated', id, (x) => x.preview?.text === text, { since: mark });
       expect(m.index).toBeLessThan(c.index);
       expect(c.event.chat).toMatchObject({ unreadCount: before.unreadCount + 1, unread: true });
       expect((await r.api.messages(id, { limit: 1 })).items[0]).toMatchObject({ text, chatId: id });
+      expect((await rowsWithText(r, other, text))).toHaveLength(0);
     }
     await settle(3);
-    // Nothing ever mentioned a member chat.
+    // Nothing ever mentioned the merged chat.
     const chatIds = new Set([
       ...stream.ofType('message.upserted').map((e) => e.message.chatId),
       ...stream.ofType('chat.upserted').map((e) => e.chat.id),
-      ...stream.ofType('chat.removed').map((e) => e.chatId),
     ]);
-    for (const member of MEMBERS) expect(chatIds.has(member)).toBe(false);
-    expect((await r.api.chats({ view: 'inbox', limit: 1 })).items[0]!.id).toBe(id);
+    expect(chatIds.has(C.merged)).toBe(false);
   });
 
-  test('a dry send to the merged chat lands in the merged thread, local only', async () => {
+  test('a dry send on a member lands in that member\'s thread, local only', async () => {
     const r = await rig();
-    const id = await r.chatId(C.merged);
-    const text = uniqueText('dry to merged');
+    const id = await r.chatId(C.mergedWhatsApp);
+    const text = uniqueText('dry to a member');
     const msg = await sendText(r, id, text);
     expect(await awaitDelivery(r, id, msg.id, 'sent')).toMatchObject({ chatId: id, localOnly: true });
     expect((await r.api.messages(id, { limit: 1 })).items[0]!.id).toBe(msg.id);
+    expect(await rowsWithText(r, await r.chatId(C.mergedIMessage), text)).toHaveLength(0);
     expect(await r.fake.mutating()).toEqual([]);
   });
 
-  test('"Sends go to the merged id": a live send is POSTed to the merged chat, once; one row, labelled with the network Beeper routed it to', async () => {
+  test('a live send goes to the member it was written on, once; one row, there and nowhere else', async () => {
     for (const echoMode of ['final-only', 'pending-then-final'] as const) {
       await withRig({ mode: 'live', fake: { echoMode, sendDelayMs: 150 } }, async (r) => {
-        const id = await r.chatId(C.merged);
-        const text = uniqueText(`live to merged (${echoMode})`);
+        const id = await r.chatId(C.mergedIMessage);
+        const text = uniqueText(`live to a member (${echoMode})`);
         const msg = await sendText(r, id, text);
         const sent = await awaitDelivery(r, id, msg.id, 'sent', 8000);
         await settle(4);
 
         const sends = await r.fake.sendCalls();
-        expect(sends.map((c) => c.path)).toEqual([`/v1/chats/${C.merged}/messages`]);
+        expect(sends.map((c) => c.path)).toEqual([`/v1/chats/${C.mergedIMessage}/messages`]);
         const delivered = await r.fake.delivered(text);
-        expect(delivered).toHaveLength(1);
-        expect(MEMBERS).toContain(delivered[0]!.chatID);
+        expect(delivered.map((d) => d.chatID)).toEqual([C.mergedIMessage]);
 
         const rows = await rowsWithText(r, id, text);
         expect(rows.map((m) => m.id)).toEqual([msg.id]);
-        expect(rows[0]).toMatchObject({ chatId: id, delivery: 'sent', localOnly: false, network: NETWORK_OF[delivered[0]!.chatID] });
+        expect(rows[0]).toMatchObject({ chatId: id, delivery: 'sent', localOnly: false });
         expect(sent.chatId).toBe(id);
-        expect((await r.api.messages(id, { limit: 1 })).items[0]!.id).toBe(msg.id);
+        expect(await rowsWithText(r, await r.chatId(C.mergedWhatsApp), text)).toHaveLength(0);
         expect((await r.api.chat(id)).preview).toMatchObject({ text, isMe: true });
       });
     }
   });
 
-  test('live writes on the merged chat reach Beeper: archive, then an inbound on a member brings it back', async () => {
+  test('live writes on a member reach Beeper as that member: archive, then an inbound on it brings it back', async () => {
     await withRig({ mode: 'live' }, async (r) => {
-      const id = await r.chatId(C.merged);
+      const id = await r.chatId(C.mergedIMessage);
       expect(await r.api.patchChat(id, { archived: true })).toMatchObject({ archived: true, view: 'archive' });
-      await eventually('Beeper archived the merged chat', async () => expect((await r.fake.chat(C.merged)).isArchived).toBe(true));
+      await eventually('Beeper archived the member', async () => expect((await r.fake.chat(C.mergedIMessage)).isArchived).toBe(true));
       await settle(2);
       expect((await r.api.allChats('archive')).some((c) => c.id === id)).toBe(true);
-      const text = uniqueText('merged wake up');
+      // The other platform is its own chat: it stays where it was.
+      expect(await r.api.chat(await r.chatId(C.mergedWhatsApp))).toMatchObject({ archived: false, view: 'inbox' });
+      const text = uniqueText('member wake up');
       await r.fake.inbound({ chatID: C.mergedIMessage, text });
       await eventually('back in the inbox', async () => expect(await r.api.chat(id)).toMatchObject({ archived: false, view: 'inbox', preview: { text } }));
-      await settle(2);
-      expect(await r.api.chat(id)).toMatchObject({ archived: false, view: 'inbox' });
     });
   });
 });

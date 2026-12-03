@@ -179,7 +179,7 @@ const notice = obj({ level: literal('error', 'info'), text: nonEmptyStr, chatId:
 export interface CheckContext {
   /** 'http://127.0.0.1:<port>' of the core under test; attachment urls must be same-origin. */
   origin: string;
-  /** Chat ids that must never surface (members of a merged chat). */
+  /** Chat ids that must never surface (a chat Beeper made by merging others). */
   hiddenChatIds: ReadonlySet<string>;
 }
 
@@ -223,7 +223,7 @@ function messageInvariants(m: Message, p: string, out: string[], ctx: CheckConte
     }
     if (!ok) out.push(`${p}.attachments[${i}].url: ${show(a.url)} is not same-origin with core`);
   }
-  if (ctx.hiddenChatIds.has(m.chatId)) out.push(`${p}.chatId: ${show(m.chatId)} is a merged member; chatId must be a chat that can appear in a list`);
+  if (ctx.hiddenChatIds.has(m.chatId)) out.push(`${p}.chatId: ${show(m.chatId)} is a merged chat; chatId must be a chat that can appear in a list`);
 }
 
 // ───────────────────────── the rev rule ─────────────────────────
@@ -275,7 +275,7 @@ export class ContractChecker {
     chatInvariants(c, p, out);
     if (participants === 'null' && c.participants !== null) out.push(`${p}.participants: must be null in list responses and events`);
     if (participants === 'array' && c.participants === null) out.push(`${p}.participants: must be populated by GET /api/chats/:id`);
-    if (this.ctx.hiddenChatIds.has(c.id)) out.push(`${p}.id: ${show(c.id)} is a merged member and must never be presented`);
+    if (this.ctx.hiddenChatIds.has(c.id)) out.push(`${p}.id: ${show(c.id)} is a merged chat and must never be presented`);
     track(this.scope, 'chat', c.id, c.rev, c, where);
   }
 
@@ -385,7 +385,7 @@ export class ContractChecker {
         case 'message.removed': {
           obj({ type: any, seq: count, chatId: nonEmptyStr, messageId: nonEmptyStr })(v, 'message.removed', out);
           const chatId = (v as { chatId?: unknown }).chatId;
-          if (typeof chatId === 'string' && this.ctx.hiddenChatIds.has(chatId)) out.push(`message.removed.chatId: ${show(chatId)} is a merged member`);
+          if (typeof chatId === 'string' && this.ctx.hiddenChatIds.has(chatId)) out.push(`message.removed.chatId: ${show(chatId)} is a merged chat`);
           break;
         }
         case 'notice':

@@ -214,7 +214,8 @@ export class Rig {
     this.core = await CoreProcess.start(full, this.opts.entry, this.opts.startTimeoutMs);
     this.seedIds = null;
     this.base = this.core.url;
-    const hidden = this.opts.seed === 'empty' ? [] : [SEED.chats.mergedWhatsApp, SEED.chats.mergedIMessage];
+    // The chat Beeper made by merging two others holds nothing of its own and is never presented; its members are.
+    const hidden = this.opts.seed === 'empty' ? [] : [SEED.chats.merged];
     this.checker = new ContractChecker({ origin: this.base, hiddenChatIds: new Set(hidden) }, `core#${++coreCounter}`);
     this.api = new Api(this.base, this.checker);
   }
@@ -254,21 +255,21 @@ export class Rig {
     const id = (await this.seedIds).get(beeperChatId);
     if (id === undefined) {
       const c = await this.fake.chat(beeperChatId);
-      throw new Error(`core does not present the seeded chat "${c.title}" (${c.merge ? 'merged' : c.network}) in any view`);
+      throw new Error(`core does not present the seeded chat "${c.title}" (${c.merge ? 'a merged chat, never presented' : c.network}) in any view`);
     }
     return id;
   }
 
   private async matchSeedChats(): Promise<Map<string, string>> {
-    const label = (title: string, network: string, merged: boolean) => `${title}\n${merged ? '(merged)' : network}`;
+    const label = (title: string, network: string) => `${title}\n${network}`;
     const presented = new Map<string, string>();
     for (const view of ['inbox', 'archive', 'low'] as const) {
-      for (const c of await this.api.allChats(view)) presented.set(label(c.title, c.network, c.network.includes(' + ')), c.id);
+      for (const c of await this.api.allChats(view)) presented.set(label(c.title, c.network), c.id);
     }
     const ids = new Map<string, string>();
     for (const c of (await this.fake.state()).chats) {
-      if (c.mergedIntoChatID) continue;
-      const id = presented.get(label(c.title, c.network, c.merge !== undefined));
+      if (c.merge) continue;
+      const id = presented.get(label(c.title, c.network));
       if (id !== undefined) ids.set(c.id, id);
     }
     return ids;

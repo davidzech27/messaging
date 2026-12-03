@@ -202,18 +202,30 @@ export class Store {
     this.mergeCache = null;
   }
 
-  /** The chat a given Beeper chat is presented as: the merged chat for members, else itself. */
+  /**
+   * The chat a given Beeper chat is presented as: itself. Each chat is its own
+   * conversation; the chats Beeper has merged are tied together only by a key
+   * in their identity (see `mergedInto`), which is how they come to be one
+   * person's platforms. The merged chat itself is never presented.
+   */
   listId(chatId: string): string {
-    return this.merges().parent.get(chatId) ?? chatId;
+    return chatId;
   }
+
+  /** The merged chat this chat is a member of, if Beeper has merged it with others. */
+  mergedInto(chatId: string): string | null {
+    return this.merges().parent.get(chatId) ?? null;
+  }
+
+  /** The chats a merged chat is made of. A chat with any is a merged chat: it holds no messages and is never listed. */
 
   members(listId: string): string[] {
     return this.merges().members.get(listId) ?? [];
   }
 
-  /** Every Beeper chat whose messages make up this conversation. The list id comes first. */
+  /** Every Beeper chat whose messages make up this conversation: the chat itself. */
   sources(listId: string): string[] {
-    return [listId, ...this.members(listId)];
+    return [listId];
   }
 
   // ── messages ──

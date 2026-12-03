@@ -48,9 +48,9 @@ export class Projector {
   chats(unit: Unit): void {
     const listIds = new Set<string>();
     for (const id of unit.dirtyChats) {
-      const listId = this.store.listId(id);
-      if (listId !== id) this.unlist(unit, id);
-      listIds.add(listId);
+      listIds.add(id);
+      // What a merged chat says of its members is part of what they are known by.
+      for (const member of this.store.members(id)) listIds.add(member);
     }
     unit.dirtyChats.clear();
     for (const id of listIds) this.chat(unit, id);
@@ -92,7 +92,8 @@ export class Projector {
     const { store } = this;
     const row = store.chat(id);
     if (!row) return;
-    if (row.removed) return this.unlist(unit, id);
+    // A chat Beeper made by merging others holds nothing of its own: its members are listed, it is not.
+    if (row.removed || store.members(id).length > 0) return this.unlist(unit, id);
     const { body, searchText } = projectChat(store, this.ops, unit, row);
     const json = JSON.stringify(body);
     if (json === row.proj) return;
@@ -103,7 +104,7 @@ export class Projector {
     unit.events.push({ type: 'chat.upserted', seq, chat: { ...body, rev: seq } });
   }
 
-  /** The chat stops being a list entry: deleted, or folded into a merged chat. */
+  /** The chat stops being a list entry: deleted, or found to be a merged chat. */
   private unlist(unit: Unit, id: string): void {
     const row = this.store.chat(id);
     if (!row || row.proj === null) return;

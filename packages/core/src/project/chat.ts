@@ -22,13 +22,9 @@ interface Raws {
   members: BChat[];
 }
 
-function rawsOf(store: Store, row: ChatRow): Raws {
-  const members: BChat[] = [];
-  for (const id of store.members(row.id)) {
-    const member = parseJson<BChat>(store.chat(id)?.raw);
-    if (member) members.push(member);
-  }
-  return { own: parseJson<BChat>(row.raw) ?? { id: row.id }, members };
+function rawsOf(_store: Store, row: ChatRow): Raws {
+  // A listed chat is one Beeper chat. (`members` is from when a merged chat was presented as the union of its members.)
+  return { own: parseJson<BChat>(row.raw) ?? { id: row.id }, members: [] };
 }
 
 /**
@@ -261,6 +257,7 @@ export function projectChat(store: Store, ops: Ops, unit: Unit | null, row: Chat
   const kind = (own.type ?? members[0]?.type) === 'group' ? 'group' : 'dm';
   const picture = avatarSource(store, row);
   const other = kind === 'dm' ? counterpart(raws) : null;
+  const merged = store.mergedInto(row.id);
 
   const body: ChatBody = {
     id: row.id,
@@ -270,7 +267,8 @@ export function projectChat(store: Store, ops: Ops, unit: Unit | null, row: Chat
     avatar: picture ? avatarUrl(row.id, picture) : null,
     handle: other?.username || other?.phoneNumber || other?.email || null,
     // Split off by the user: alone. Linked by the user: one more key, of core's making.
-    identity: kind !== 'dm' || row.split ? [] : [...identityOf(raws), ...(row.link ? [`link:${row.link}`] : [])],
+    // Merged by Beeper with other chats: they share a key, so they are one person's platforms.
+    identity: kind !== 'dm' || row.split ? [] : [...identityOf(raws), ...(merged ? [`merge:${merged}`] : []), ...(row.link ? [`link:${row.link}`] : [])],
     view,
     lastActivity,
     preview: previewOf(newest),

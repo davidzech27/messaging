@@ -13,19 +13,19 @@ const C = SEED.chats;
 const VIEWS: View[] = ['inbox', 'archive', 'low'];
 
 /** How a chat is recognised on both sides without assuming anything about ids. */
-const label = (title: string, network: string, merged: boolean) => `${title} · ${merged ? 'merged' : network}`;
+const label = (title: string, network: string) => `${title} · ${network}`;
 
 describe('§5 views after the initial sync', () => {
   test('§5 "view mirrors Beeper\'s own split: archive if archived; else low if lowPriority; else inbox", for every seeded chat', async () => {
     const { api, fake } = await rig();
     const expected: Record<View, string[]> = { inbox: [], archive: [], low: [] };
     for (const c of (await fake.state()).chats) {
-      if (c.mergedIntoChatID) continue; // members of a merged chat are hidden
-      expected[c.isArchived ? 'archive' : c.isLowPriority ? 'low' : 'inbox'].push(label(c.title, c.network, c.merge !== undefined));
+      if (c.merge) continue; // a merged chat is not presented; its members are, each as itself
+      expected[c.isArchived ? 'archive' : c.isLowPriority ? 'low' : 'inbox'].push(label(c.title, c.network));
     }
     for (const view of VIEWS) {
       const got = await api.allChats(view);
-      expect(got.map((c) => label(c.title, c.network, c.network.includes(' + '))).sort()).toEqual(expected[view].sort());
+      expect(got.map((c) => label(c.title, c.network)).sort()).toEqual(expected[view].sort());
       expect(got.every((c) => c.view === view)).toBe(true);
     }
     expect(expected.archive).toHaveLength(SEED.counts.archived);
@@ -115,9 +115,9 @@ describe('Chat fields mirror Beeper', () => {
     const r = await rig();
     const state = await r.fake.state();
     const all = (await Promise.all(VIEWS.map((v) => r.api.allChats(v)))).flat();
-    expect(all).toHaveLength(state.chats.filter((c) => !c.mergedIntoChatID).length);
+    expect(all).toHaveLength(state.chats.filter((c) => !c.merge).length);
     for (const b of state.chats) {
-      if (b.mergedIntoChatID) continue;
+      if (b.merge) continue;
       const id = await r.chatId(b.id);
       const c = all.find((x) => x.id === id)!;
       const where = `${b.title} (${b.network})`;
@@ -134,7 +134,7 @@ describe('Chat fields mirror Beeper', () => {
       expect(c.localOnly, where).toBe(false);
       expect(c.participants, where).toBeNull();
       expect(c.rev, where).toBeGreaterThan(0);
-      if (!b.merge) expect(c.network, where).toBe(b.network);
+      expect(c.network, where).toBe(b.network);
     }
   });
 

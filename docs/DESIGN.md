@@ -164,10 +164,12 @@ one (the grey of a focused bubble): a letter makes it text again and edits it,
 Backspace erases it, a space moves past it. Backspace at the very start of the
 text goes back onto the last chip.
 
-- Not yet: chats Beeper itself has merged are still one tab whose thread mixes
-  the networks; splitting those into tabs is a change in core. A person's
-  other chat only joins the row once the list has paged it in. Only the last
-  chip in the search bar can be focused.
+- Chats Beeper itself has merged are that person's platforms too: core lists
+  each member as its own chat and ties them with a `merge:` identity key.
+- Not yet: a person's other chat only joins the row once the list has paged it
+  in. Only the last chip in the search bar can be focused. Unverified against
+  a real Beeper: whether a merged person's member chats carry their own
+  archive and unread state, and whether Beeper accepts a send to a member.
 
 ## Hard rules
 

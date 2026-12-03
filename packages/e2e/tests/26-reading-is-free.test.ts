@@ -41,7 +41,7 @@ describe('§5 Reading is free (live mode)', () => {
         await r.api.messages(chatId);
         await r.api.thread(chatId, 25); // older pages are fetched from Beeper on demand
       }
-      await r.api.thread(await r.chatId(C.merged), 20);
+      await r.api.thread(await r.chatId(C.mergedWhatsApp), 20);
       await r.api.thread(await r.chatId(C.long), 100);
       for (const q of ['thursday', 'esme', 'book club', 'tidewater', SEED.search.messageWord]) await r.api.search(q);
       // And then just sit there with the stream open.
