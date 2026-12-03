@@ -39,6 +39,10 @@ export interface BReaction {
   id?: string;
   participantID: string;
   reactionKey: string;
+  /** True if the key is an emoji. */
+  emoji?: boolean;
+  /** The reaction's picture, for a custom emoji. */
+  imgURL?: string | null;
 }
 
 export interface BSendStatus {

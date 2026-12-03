@@ -23,7 +23,7 @@ import { Avatar } from './Avatar.tsx';
 import { Back } from './Glyph.tsx';
 import { atBottom, followBottom, isComposing, revealMessage, revealSeries } from './dom.ts';
 import { MessageBox } from './MessageBox.tsx';
-import { ReactionPicker } from './Reactions.tsx';
+import { Glyph, ReactionPicker } from './Reactions.tsx';
 import { chatSearch, editsShown, focusedMessage, now, pinned, reacting, revealBy, threadRoot, times, unsending, type ChatSearch } from './state.ts';
 
 const NONE: readonly Message[] = [];
@@ -598,6 +598,7 @@ function MessageRow(props: RowProps) {
             below: props.around.below,
             focused: focused(),
             versions: edits().length > 0,
+            reacting: reacting.get() === props.message.id,
           },
         ]}
         onClick={() => (props.onPick ? props.onPick(props.message.id) : focusMessage(props.message.id, 'message'))}
@@ -640,7 +641,12 @@ function MessageRow(props: RowProps) {
         <Show when={props.message.reactions.length > 0}>
           <div class="chipset">
             <For each={props.message.reactions} keyed={(r) => r.key}>
-              {(r) => <span class={['chip', { mine: r().mine }]}>{r().count > 1 ? `${r().key} ${r().count}` : r().key}</span>}
+              {(r) => (
+                <span class={['chip', { mine: r().mine }]}>
+                  <Glyph reaction={r()} />
+                  {r().count > 1 ? ` ${r().count}` : ''}
+                </span>
+              )}
             </For>
           </div>
         </Show>

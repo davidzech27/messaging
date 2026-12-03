@@ -142,7 +142,8 @@ describe('Message fields mirror Beeper', () => {
 
     const question = byText('Which book are we reading next month?');
     expect(question).toMatchObject({ kind: 'text', sender: { name: 'Thessaly Moon', isMe: false }, delivery: null, edited: false, deleted: false, network: null });
-    expect([...question.reactions].sort((a, b) => a.key.localeCompare(b.key))).toEqual(
+    const bare = (rs: Message['reactions']) => rs.map(({ key, count, mine }) => ({ key, count, mine }));
+    expect(bare([...question.reactions].sort((a, b) => a.key.localeCompare(b.key)))).toEqual(
       [
         { key: '👍', count: 3, mine: true },
         { key: '❤️', count: 1, mine: false },
@@ -166,7 +167,16 @@ describe('Message fields mirror Beeper', () => {
     expect(cover.kind).toBe('media');
     expect(cover.attachments).toHaveLength(1);
     expect(cover.attachments[0]).toMatchObject({ kind: 'image', name: 'octopus-book-cover.png', mime: 'image/png', width: 800, height: 1200 });
-    expect(cover.reactions).toEqual([{ key: '🐙', count: 1, mine: false }]);
+    expect(bare(cover.reactions)).toEqual([{ key: '🐙', count: 1, mine: false }]);
+    // Who reacted is named: the others by their display names, never the user, and no picture for an ordinary emoji.
+    const names = new Set(thread.map((m) => m.sender.name));
+    const thumbs = question.reactions.find((x) => x.key === '👍')!;
+    expect(thumbs.by).toHaveLength(2);
+    for (const x of [...question.reactions, ...cover.reactions]) {
+      expect(x.image).toBeNull();
+      expect(x.by).toHaveLength(x.count - (x.mine ? 1 : 0));
+      for (const name of x.by) expect(names.has(name)).toBe(true);
+    }
   });
 
   test('Message.seen: false when the network says so; true for a timestamp or a per-user map', async () => {

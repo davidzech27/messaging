@@ -182,12 +182,32 @@ buttons yet.
   wording, so the history is what core itself saw replaced: edits made here,
   and edits that arrived while core held the earlier wording. A message first
   seen after it was edited says `Edited` in grey and has nothing to show.
-- *Choosing a reaction* (`+`): six of them in a frosted pill over the message,
-  on its side. On iMessage they are its own six (❤️ 👍 👎 😂 ‼️ ❓); elsewhere
-  the six used most recently (kept in this browser), starting from 👍 ❤️ 😂 😮
-  😢 🙏. `1` to `6` or a click picks one; the arrows or `h`/`l` move and Enter
-  picks; any emoji typed is used as it is. Picking one already given takes it
-  back. Esc puts them away.
+- *Reacting* (`f`, a left-hand key so the right hand is free for `h j k l`).
+  Two bubbles open around the message, on its side, in the stuff the reaction
+  chips are made of (the received-bubble grey with a rim of the page; no
+  outline, blur or shadow):
+  - *above,* the six to give. On iMessage they are its own six (❤️ 👍 👎 😂 ‼️
+    ❓); elsewhere the six used most recently (kept in this browser), starting
+    from 👍 ❤️ 😂 😮 😢 🙏;
+  - *below,* if the message has any, the reactions already on it and who gave
+    each: `😂 Ines, Luca` `👀 Ines, You`. Others by name, then `You`; a number
+    stands in for anyone whose name is not known. The chips are put away while
+    this is open.
+  The selection starts on the leftmost of the six and is a lighter disc;
+  anything you have given is on blue, as Messages marks yours. `h` `l` (or the
+  arrows) move along a bubble, `k` `j` go between the two. Giving a reaction
+  you have already given takes it back; picking one in the lower bubble gives
+  that same reaction from you, which is also how a network's custom emoji is
+  used (there is no browsing them).
+  - *Held:* press `f`, move, let go: what the selection is on is given. Any
+    key other than the movement keys calls it off, and letting go then gives
+    nothing. Under 200ms is not a hold (`HOLD_MS`).
+  - *Tapped:* the bubbles stay open. Enter gives what is selected, `1` to `6`
+    give one of the six directly, any emoji typed is used as it is, Esc or a
+    second `f` closes.
+  A custom emoji (Slack's, say) is drawn as its picture, in chips and in the
+  lower bubble, wherever Beeper supplies one; otherwise its key is shown as
+  text.
 - *A reply* is drawn iMessage's way, measured from the owner's screenshots of
   Messages on the Mac and on iOS.
   - *The quote.* Above the first of a group of consecutive replies sits the
@@ -371,7 +391,7 @@ Focus is always in exactly one of three places.
 | `h` | one step out: of the thread, staying on the message (a jump point: Ctrl+O goes back in); otherwise to the chat row, as Esc |
 | `t` | message times: tap to keep them on, hold to peek |
 | `r` | reply: to the thread the message is part of (it opens); to the message itself if it is in none (the quote above the box) |
-| `+` | react: six choices over the message; `1`-`6`, arrows and Enter, or type any emoji |
+| `f` | react. Tap: the choices open (`h j k l` move, Enter gives, `1`-`6`, or type any emoji). Hold: move, and letting go gives |
 | `e` | edit your own message in the message box (Enter saves, Esc cancels) |
 | `E` | what an edited message said before, above it; again to put it away |
 | `u` | mark the chat read or unread |
@@ -388,6 +408,11 @@ Things the owner asked to be reminded of. Raise them when the area comes up.
 - **Esc and threads.** Esc currently steps out one level at a time (thread's
   message box, thread, the message it was opened from, chat row). He called
   this "not ideal" and wants to think about it again.
+- **iMessage tapbacks through Beeper** are unverified: Beeper may name them
+  with its own keys (`heart`, `like`, ...) rather than the six emoji offered
+  here, in which case received ones show as words and given ones may not be
+  the native tapback. One look at a real tapback's data settles it; core's
+  port also knows `allowedReactions` per chat, which is not used yet.
 - **Two bubbles on the left joined directly** (a reply straight under what it
   answers, both from other people, as in a group) is the one reply shape not in
   any reference he sent. By his word (Dec 2) the line between them is as clear

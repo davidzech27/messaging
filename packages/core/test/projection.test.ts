@@ -52,10 +52,11 @@ describe('projection: overlays over the mirror', () => {
     const path = msgPath('a', m!.id);
     expect((await rig.call('PATCH', path, { text: 'mine, edited' })).body).toMatchObject({ text: 'mine, edited', edited: true, localOnly: true });
     const reacted = (await rig.call('PUT', `${path}/reactions/${encodeURIComponent('👍')}`, {})).body;
-    expect(reacted.reactions).toEqual([{ key: '👍', count: 2, mine: true }]);
+    // The other person is named; the user never is (`mine` says that). No picture for an ordinary emoji.
+    expect(reacted.reactions).toEqual([{ key: '👍', count: 2, mine: true, by: ['Other a'], image: null }]);
     // Idempotent.
     expect((await rig.call('PUT', `${path}/reactions/${encodeURIComponent('👍')}`, {})).body.rev).toBe(reacted.rev);
-    expect((await rig.call('DELETE', `${path}/reactions/${encodeURIComponent('👍')}`)).body.reactions).toEqual([{ key: '👍', count: 1, mine: false }]);
+    expect((await rig.call('DELETE', `${path}/reactions/${encodeURIComponent('👍')}`)).body.reactions).toEqual([{ key: '👍', count: 1, mine: false, by: ['Other a'], image: null }]);
 
     const count = rig.events.length;
     await rig.core.sync.fetchNewest('a');
@@ -64,6 +65,29 @@ describe('projection: overlays over the mirror', () => {
 
     expect((await rig.call('DELETE', path)).body).toMatchObject({ deleted: true, text: '', reactions: [], edited: false });
     expect((await rig.chat('a')).preview).toBeNull();
+  });
+
+  test('a reaction names who gave it; a custom emoji carries a picture url, an ordinary emoji does not', async () => {
+    const rig = await makeRig({
+      seed: (b) => {
+        b.addChat('a');
+        b.addMessage('a', 'hi', {
+          senderID: '@other:a',
+          reactions: [
+            { participantID: '@other:a', reactionKey: 'party-parrot', emoji: false, imgURL: 'mxc://x/parrot' },
+            { participantID: '@other:a', reactionKey: '👍', emoji: true },
+            { participantID: ME, reactionKey: '👍', emoji: true },
+          ],
+        });
+      },
+    });
+    const [m] = await rig.thread('a');
+    expect(m!.reactions).toEqual([
+      { key: 'party-parrot', count: 1, mine: false, by: ['Other a'], image: `/api/chats/a/messages/${encodeURIComponent(m!.id)}/reactions/party-parrot` },
+      { key: '👍', count: 2, mine: true, by: ['Other a'], image: null },
+    ]);
+    // The picture is fetched through core, like every other picture; a key with none is not found.
+    expect((await rig.call('GET', `/api/chats/a/messages/${encodeURIComponent(m!.id)}/reactions/${encodeURIComponent('👍')}`)).status).toBe(404);
   });
 
   test('a commit that touches a message and its chat emits the message event first', async () => {

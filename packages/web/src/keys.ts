@@ -29,7 +29,7 @@ import {
 import { chats, getMessage, threads } from './store.ts';
 import { loadThread } from './sync.ts';
 import { isComposing } from './ui/dom.ts';
-import { openReactions, reactionKey } from './ui/Reactions.tsx';
+import { reactionBlur, reactionDown, reactionKey, reactionUp } from './ui/Reactions.tsx';
 import {
   chatSearch,
   editing,
@@ -80,6 +80,7 @@ function letGo(): void {
 
 function onKeyUp(e: KeyboardEvent): void {
   if (e.key === 'Backspace') letGo();
+  if (e.key.toLowerCase() === 'f') reactionUp();
   if (e.key.toLowerCase() !== 't' || timesDown === null) return;
   if (performance.now() - timesDown >= PEEK_MS) times.set(false);
   timesDown = null;
@@ -88,6 +89,7 @@ function onKeyUp(e: KeyboardEvent): void {
 /** The window lost the keyboard mid-press: the key-up will never come, so a peek ends here. */
 function onBlur(): void {
   letGo();
+  reactionBlur();
   if (timesDown !== null) times.set(false);
   timesDown = null;
 }
@@ -323,11 +325,11 @@ function transcriptKey(key: string, chat: Chat): boolean {
       // The earlier wordings of an edited message, shown above it; again to put them away.
       if (message.history.length > 0) editsShown.set(editsShown.get() === message.id ? null : message.id);
       return true;
-    case '+':
+    case 'f':
       if (!actionable) return true;
       if (!chat.can.react) return say(`can't react on ${chat.network}`, true), true;
-      // The choices appear over the message and take the keys from here (ui/Reactions.tsx).
-      openReactions(message.id);
+      // The choices appear around the message and take the keys from here; a tap leaves them open, a hold gives on release (ui/Reactions.tsx).
+      reactionDown(message.id);
       return true;
     case '/':
       // Inside the chat: search its messages.

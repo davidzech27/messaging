@@ -158,6 +158,13 @@ tombstone, and for a message core first saw after its edits.
 
 **Reactions**: `PUT` adds the user's reaction with that key, `DELETE` removes
 it. Both idempotent, both return the Message. `422` if `chat.can.react` is false.
+The key is an emoji or whatever key the network uses for a custom emoji.
+
+Each `Reaction` on a Message says who gave it: `mine` for the user, and `by`,
+the display names of the others (it can fall short of `count` when a name is
+not known). A custom emoji has `image`: `GET` on the same path
+(`.../reactions/{key}`) returns its picture, proxied from Beeper like every other
+picture; `404` for a key with none.
 
 **Retry**: `POST retry` on a `failed` message puts it back to `queued` with
 `sendAt` = now. `409` otherwise.

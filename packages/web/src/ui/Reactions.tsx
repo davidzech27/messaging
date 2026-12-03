@@ -1,8 +1,8 @@
-import { For, onSettled, untrack } from 'solid-js';
-import type { Message } from '@bxs/contract';
+import { For, onSettled, Show, untrack } from 'solid-js';
+import type { Message, Reaction } from '@bxs/contract';
 import { toggleReaction } from '../actions.ts';
 import { cell } from '../cell.ts';
-import { emojiOnly } from '../model.ts';
+import { emojiOnly, safeImage } from '../model.ts';
 import { chats, getMessage } from '../store.ts';
 import { isComposing } from './dom.ts';
 import { reacting, shownChatId } from './state.ts';
@@ -39,14 +39,17 @@ function remember(network: string, key: string): void {
   }
 }
 
-/** Which of the six the arrows are on. */
-const at = cell(0);
+/** How long `f` is down before it counts as held: shorter is a tap, which only opens the choices. */
+const HOLD_MS = 200;
 
-/** `+`: the choices open over this message. */
-export function openReactions(messageId: string): void {
-  at.set(0);
-  reacting.set(messageId);
-}
+/**
+ * Where the selection is: among the six to give, above the message ('give'),
+ * or among the reactions already on it, below ('given').
+ */
+const at = cell<{ row: 'give' | 'given'; i: number }>({ row: 'give', i: 0 });
+
+/** When `f` went down, for as long as it is still down and nothing has called the hold off. */
+let heldSince: number | null = null;
 
 /** The message being reacted to, and the network whose choices it gets. */
 function target(): { message: Message; network: string } | null {
@@ -56,52 +59,153 @@ function target(): { message: Message; network: string } | null {
   return message ? { message, network: message.network ?? chats.get().get(message.chatId)?.network ?? '' } : null;
 }
 
+function close(): void {
+  heldSince = null;
+  reacting.set(null);
+}
+
 function pick(key: string): void {
   const to = target();
-  reacting.set(null);
+  close();
   if (!to) return;
-  remember(to.network, key);
+  // Only what the six are drawn from is remembered: emoji, not a network's own keys.
+  if (emojiOnly(key)) remember(to.network, key);
   toggleReaction(to.message, key);
 }
 
+/** What the selection is on: one of the six, or one of the reactions already there. */
+function selected(to: { message: Message; network: string }): string | undefined {
+  const { row, i } = at.get();
+  return row === 'give' ? reactionChoices(to.network)[i] : to.message.reactions[i]?.key;
+}
+
 /**
- * A key pressed while a reaction is being chosen: 1 to 6 pick one, the arrows
- * (or h and l) move and Enter picks, Esc puts the choices away. True if the key
- * was taken. It does not wait for the choices to be on screen, so `+` `2` typed
- * in one breath does what it says.
+ * `f` goes down on a message. The choices open above it and, if it has any, the
+ * reactions already on it (and who gave them) below, with the selection on the
+ * leftmost choice. What happens next depends on how long `f` stays down:
+ *  - let go at once (a tap), they stay open: `h` `l` move along a row, `k` `j`
+ *    go between the two rows, Enter gives what is selected, `1` to `6` give one
+ *    of the six directly, any emoji typed is used as it is, Esc closes;
+ *  - held, the same keys move the selection and letting go gives what it is on.
+ *    Any other key calls it off, and letting go then does nothing.
+ * Giving a reaction you have already given takes it back.
+ */
+export function reactionDown(messageId: string): void {
+  at.set({ row: 'give', i: 0 });
+  heldSince = performance.now();
+  reacting.set(messageId);
+}
+
+/** `f` comes up. */
+export function reactionUp(): void {
+  const since = heldSince;
+  heldSince = null;
+  if (since === null || performance.now() - since < HOLD_MS) return;
+  const to = target();
+  const key = to ? selected(to) : undefined;
+  if (key !== undefined) pick(key);
+  else close();
+}
+
+/** The window lost the keyboard: the key-up will never come, so a hold ends with nothing given. */
+export function reactionBlur(): void {
+  if (heldSince !== null) close();
+}
+
+/**
+ * A key pressed while a reaction is being chosen. True if it was taken. It does
+ * not wait for the choices to be on screen, so keys typed in one breath are not lost.
  */
 export function reactionKey(key: string): boolean {
   const to = target();
   if (!to) {
-    reacting.set(null);
+    close();
     return false;
   }
+  const holding = heldSince !== null;
   const choices = reactionChoices(to.network);
+  const given = to.message.reactions;
+  const { row, i } = at.get();
+  const last = (row === 'give' ? choices.length : given.length) - 1;
   const n = Number(key);
-  if (key === 'Escape') reacting.set(null);
-  else if (key === 'Enter') pick(choices[at.get()]!);
-  else if (key === 'ArrowLeft' || key === 'h') at.set(Math.max(0, at.get() - 1));
-  else if (key === 'ArrowRight' || key === 'l') at.set(Math.min(choices.length - 1, at.get() + 1));
-  else if (n >= 1 && n <= choices.length) pick(choices[n - 1]!);
-  else return false;
-  return true;
+  switch (key) {
+    case 'f':
+      // Held, the key repeats; tapped again, it puts the choices away.
+      if (!holding) close();
+      return true;
+    case 'h':
+    case 'ArrowLeft':
+      at.set({ row, i: Math.max(0, i - 1) });
+      return true;
+    case 'l':
+    case 'ArrowRight':
+      at.set({ row, i: Math.min(last, i + 1) });
+      return true;
+    case 'k':
+    case 'ArrowUp':
+      if (row === 'given') at.set({ row: 'give', i: Math.min(i, choices.length - 1) });
+      return true;
+    case 'j':
+    case 'ArrowDown':
+      if (row === 'give' && given.length > 0) at.set({ row: 'given', i: Math.min(i, given.length - 1) });
+      return true;
+    case 'Escape':
+      close();
+      return true;
+    case 'Enter': {
+      const pickNow = selected(to);
+      if (pickNow !== undefined) pick(pickNow);
+      return true;
+    }
+  }
+  if (n >= 1 && n <= choices.length) {
+    pick(choices[n - 1]!);
+    return true;
+  }
+  // Held, anything else calls it off. Tapped open, anything else is for the field: an emoji being typed.
+  if (holding) close();
+  return holding;
+}
+
+/** A reaction as it is drawn: its picture if it has one (a custom emoji), else its key. */
+export function Glyph(props: { reaction: Pick<Reaction, 'key' | 'image'> }) {
+  const src = (): string | null => (props.reaction.image ? safeImage(props.reaction.image, location.href) : null);
+  return (
+    <Show when={src()} fallback={<>{props.reaction.key}</>}>
+      {(url) => <img class="emoji" src={url()} alt={props.reaction.key} title={props.reaction.key} />}
+    </Show>
+  );
+}
+
+/** Who gave a reaction: the others by name, then you; a number for anyone whose name is not known. */
+function names(r: Reaction): string {
+  const known = [...r.by, ...(r.mine ? ['You'] : [])];
+  const unnamed = r.count - known.length;
+  return [...known, ...(unnamed > 0 ? [known.length > 0 ? `+${unnamed}` : String(unnamed)] : [])].join(', ');
 }
 
 /**
- * The six reactions over a message (`+`). A click picks one too, and any emoji
- * typed is used as it is. Picking one you have already given takes it back.
+ * The two bubbles of a reaction being chosen (see `reactionDown`): the six to
+ * give, above the message, and the reactions already on it with who gave each,
+ * below. A click gives one too.
  */
 export function ReactionPicker(props: { message: Message; network: string }) {
   let input!: HTMLInputElement;
+  let above!: HTMLDivElement;
+  let below: HTMLDivElement | undefined;
   const choices = untrack(() => reactionChoices(props.network));
   /** False once this is on its way out: whatever its field reports after that is stale. */
   let open = true;
   onSettled(() => {
     input.focus({ preventScroll: true });
+    // Both bubbles in view, the lower one first so that the choices win if there is not room for both.
+    below?.scrollIntoView({ block: 'nearest' });
+    above.scrollIntoView({ block: 'nearest' });
     return () => {
       open = false;
     };
   });
+  const here = (): boolean => open && reacting.get() === props.message.id;
   const onKeyDown = (e: KeyboardEvent): void => {
     if (isComposing(e) || e.metaKey || e.ctrlKey || e.altKey || !reactionKey(e.key)) return;
     e.preventDefault();
@@ -111,18 +215,41 @@ export function ReactionPicker(props: { message: Message; network: string }) {
   const onInput = (): void => {
     const typed = input.value.trim();
     input.value = '';
-    if (open && reacting.get() === props.message.id && emojiOnly(typed)) pick(typed);
+    if (here() && emojiOnly(typed)) pick(typed);
   };
+  const mine = (key: string): boolean => props.message.reactions.some((r) => r.key === key && r.mine);
   return (
-    <div class="picker" onClick={(e) => e.stopPropagation()}>
-      <input ref={input} onKeyDown={onKeyDown} onInput={onInput} onBlur={() => open && reacting.get() === props.message.id && reacting.set(null)} />
-      <For each={choices} keyed={false}>
-        {(key, i) => (
-          <span class={{ at: i === at.get(), mine: props.message.reactions.some((r) => r.key === key() && r.mine) }} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(key())}>
-            {key()}
-          </span>
-        )}
-      </For>
-    </div>
+    <>
+      <div ref={above} class="picker give" onClick={(e) => e.stopPropagation()}>
+        <input ref={input} onKeyDown={onKeyDown} onInput={onInput} onBlur={() => here() && close()} />
+        <For each={choices} keyed={false}>
+          {(key, i) => (
+            <span
+              class={{ sel: at.get().row === 'give' && at.get().i === i, mine: mine(key()) }}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(key())}
+            >
+              {key()}
+            </span>
+          )}
+        </For>
+      </div>
+      <Show when={props.message.reactions.length > 0}>
+        <div ref={below} class="picker given" onClick={(e) => e.stopPropagation()}>
+          <For each={props.message.reactions} keyed={false}>
+            {(r, i) => (
+              <span
+                class={{ sel: at.get().row === 'given' && at.get().i === i, mine: r().mine }}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(r().key)}
+              >
+                <Glyph reaction={r()} />
+                <small>{names(r())}</small>
+              </span>
+            )}
+          </For>
+        </div>
+      </Show>
+    </>
   );
 }

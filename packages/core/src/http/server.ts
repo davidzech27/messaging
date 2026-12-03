@@ -4,7 +4,7 @@ import type { Core } from '../core.ts';
 import { readChat } from '../project/index.ts';
 import type { ChatRow } from '../store.ts';
 import { bad, errorText, notFound, parseJson, sleep } from '../util.ts';
-import { serveAttachment, serveAvatar, serveLinkImage } from './assets.ts';
+import { serveAttachment, serveAvatar, serveLinkImage, serveReactionImage } from './assets.ts';
 import { error, fromError, json } from './respond.ts';
 import { rejectReason } from './security.ts';
 import { EventStreams } from './sse.ts';
@@ -144,6 +144,9 @@ export class Http {
     if (seg.length === 5 && e === 'retry' && method === 'POST') return json(core.messages.retry(this.chat(chatId), messageId));
     if (seg.length === 6 && e === 'reactions' && f !== undefined && (method === 'PUT' || method === 'DELETE')) {
       return json(core.messages.react(this.chat(chatId), messageId, f, method === 'PUT'));
+    }
+    if (seg.length === 6 && e === 'reactions' && f !== undefined && method === 'GET') {
+      return serveReactionImage(core, this.chat(chatId), messageId, f);
     }
     if (seg.length === 6 && e === 'attachments' && f !== undefined && method === 'GET' && /^\d{1,3}$/.test(f)) {
       return serveAttachment(core, this.chat(chatId), messageId, Number(f), request);

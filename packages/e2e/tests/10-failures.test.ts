@@ -165,7 +165,7 @@ describe('§3 Failure: other writes ("core reverts the overlay ... and emits a n
       const stream = await r.listen();
       const mark = stream.mark();
 
-      expect((await r.api.react(chatId, theirs.id, '🙃')).reactions).toEqual([{ key: '🙃', count: 1, mine: true }]);
+      expect((await r.api.react(chatId, theirs.id, '🙃')).reactions).toEqual([{ key: '🙃', count: 1, mine: true, by: [], image: null }]);
       expect(await r.api.edit(chatId, mine.id, 'this edit will bounce')).toMatchObject({ text: 'this edit will bounce', edited: true });
 
       await eventually(

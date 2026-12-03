@@ -92,21 +92,21 @@ describe('§3 dry-run writes: read-your-writes, local only', () => {
     expect(res).toMatchObject({ id: target.id, reactions: [{ key: '🔥', count: 1, mine: true }], localOnly: true });
     expect(res.rev).toBeGreaterThan(target.rev);
     const again = await r.api.react(chatId, target.id, '🔥');
-    expect(again.reactions).toEqual([{ key: '🔥', count: 1, mine: true }]);
-    await verifyMessage(chatId, target.id, { reactions: [{ key: '🔥', count: 1, mine: true }], localOnly: true }, 'react add');
+    expect(again.reactions).toEqual([{ key: '🔥', count: 1, mine: true, by: [], image: null }]);
+    await verifyMessage(chatId, target.id, { reactions: [{ key: '🔥', count: 1, mine: true, by: [], image: null }], localOnly: true }, 'react add');
   });
 
   test('§4 Reactions: DELETE removes the user\'s reaction (idempotent), others\' reactions stay', async () => {
     const r = await rig();
     const chatId = await r.chatId(C.bigGroup);
     const target = (await r.api.thread(chatId)).find((m) => m.text === 'Which book are we reading next month?')!;
-    expect(target.reactions.find((x) => x.key === '👍')).toEqual({ key: '👍', count: 3, mine: true });
+    expect(target.reactions.find((x) => x.key === '👍')).toMatchObject({ key: '👍', count: 3, mine: true });
     const res = await r.api.unreact(chatId, target.id, '👍');
     const expected = [
       { key: '👍', count: 2, mine: false },
       { key: '❤️', count: 1, mine: false },
     ];
-    const sorted = (m: Message) => [...m.reactions].sort((a, b) => a.key.localeCompare(b.key));
+    const sorted = (m: Message) => m.reactions.map(({ key, count, mine }) => ({ key, count, mine })).sort((a, b) => a.key.localeCompare(b.key));
     expect(sorted(res)).toEqual([...expected].sort((a, b) => a.key.localeCompare(b.key)));
     expect(res.localOnly).toBe(true);
     expect(sorted(await r.api.unreact(chatId, target.id, '👍'))).toEqual(sorted(res));

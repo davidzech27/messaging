@@ -394,28 +394,87 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('k', 'ArrowUp', 'j');
   await expect('arrows and j/k move through messages', async () => (await text('.msg.focused')).startsWith('not me'));
   await shot('transcript');
-  await press('+');
-  await expect('+ offers six reactions over the message, and takes the keys', async () =>
-    (await count('.msg.focused > .picker > span')) === 6 && (await text('.picker')) === '👍❤️😂😮😢🙏' && (await focused()) === 'INPUT',
+  await press('f');
+  await expect('a tap on f offers six reactions above the message, the first selected, and they take the keys', async () =>
+    (await count('.msg.focused > .picker.give > span')) === 6 &&
+    (await text('.picker.give')) === '👍❤️😂😮😢🙏' &&
+    (await text('.picker.give > .sel')) === '👍' &&
+    // Nothing is on the message yet, so there is nothing to show under it.
+    (await count('.picker.given')) === 0 &&
+    (await focused()) === 'INPUT',
+  );
+  await expect('the bubble is made of what the reaction chips are made of: the received grey, with a rim of the page', () =>
+    page.evaluate(() => {
+      const picker = getComputedStyle(document.querySelector('.picker.give')!);
+      const theirs = getComputedStyle(document.querySelector('.msg:not(.me):not(.notice):not(.focused) > .body')!).backgroundColor;
+      return picker.backgroundColor === theirs && picker.borderTopWidth === '0px' && picker.backdropFilter === 'none' && /0px 0px 0px 2px/.test(picker.boxShadow);
+    }),
   );
   await shot('react');
   await press('Escape');
   await expect('Esc puts them away and reacts with nothing', async () => (await count('.picker')) === 0 && (await count('.msg.focused .chip')) === 0 && (await focused()) === 'BODY');
-  await press('+', 'ArrowRight', 'l', 'h', 'Enter');
+  await press('f', 'ArrowRight', 'l', 'h', 'Enter');
   await expect('the arrows (or h and l) move, Enter picks', async () => (await text('.msg.focused .chip')) === '❤️' && (await count('.picker')) === 0);
-  await press('+', '3');
+  await press('f', '3');
   await expect('1 to 6 pick at once', async () => (await text('.msg.focused .chipset')).includes('😂'));
-  await press('+');
+  await press('f');
   await type('🎉');
   await expect('any emoji typed is the reaction', async () => (await text('.msg.focused .chipset')).includes('🎉') && (await count('.picker')) === 0);
-  await press('+');
-  await expect('what was used most recently comes first next time', async () => (await text('.picker')).startsWith('🎉😂❤️'));
+  await press('f');
+  await expect('what was used most recently comes first next time', async () => (await text('.picker.give')).startsWith('🎉😂❤️'));
   await press('2');
   await expect('picking one already given takes it back', async () => !(await text('.msg.focused .chipset')).includes('😂'));
-  await press('+', '2', '+', '3');
+  await press('f', '2', 'f', '3');
   await expect('all taken back', async () => (await count('.msg.focused .chip')) === 0);
-  await press('+', 'Enter');
+  await press('f', 'Enter');
   await expect('reacted', async () => (await count('.msg.focused .chip')) === 1);
+
+  // Under the message, while the choices are open: what is already on it, and who gave each.
+  const given = await text('.msg.focused .chip');
+  await press('f');
+  await expect('under the message, the reactions already on it and who gave them; yours are on blue; the chips are put away meanwhile', async () =>
+    (await text('.picker.given')) === `${given}You` &&
+    (await page.evaluate(() => {
+      const blue = getComputedStyle(document.querySelector('.dot')!).backgroundColor;
+      const mine = document.querySelector('.picker.given > .mine')!;
+      const msg = document.querySelector('.msg.focused')!.getBoundingClientRect();
+      return (
+        getComputedStyle(mine).backgroundColor === blue &&
+        getComputedStyle(document.querySelector('.picker.give > .mine')!).backgroundColor === blue &&
+        getComputedStyle(document.querySelector('.msg.focused > .chipset')!).visibility === 'hidden' &&
+        document.querySelector('.picker.given')!.getBoundingClientRect().top >= msg.bottom &&
+        document.querySelector('.picker.give')!.getBoundingClientRect().bottom <= msg.top
+      );
+    })),
+  );
+  await press('j');
+  await expect('j goes down to them', async () => (await count('.picker.given > .sel')) === 1 && (await count('.picker.give > .sel')) === 0);
+  await shot('react-given');
+  await press('k');
+  await expect('k goes back up to the choices', async () => (await count('.picker.give > .sel')) === 1 && (await count('.picker.given > .sel')) === 0);
+  await press('j', 'Enter');
+  await expect('Enter on one of yours there takes it back', async () => (await count('.msg.focused .chip')) === 0 && (await count('.picker')) === 0);
+
+  // Held: h and l move, letting go gives what the selection is on.
+  await page.keyboard.down('f');
+  await page.waitForTimeout(300);
+  await expect('held, the choices are open with the leftmost selected', async () => (await page.evaluate(() => document.querySelector('.picker.give > span')?.classList.contains('sel') ?? false)));
+  const second = await page.evaluate(() => document.querySelectorAll('.picker.give > span')[1]!.textContent!);
+  await press('l');
+  await shot('react-held');
+  await page.keyboard.up('f');
+  await expect('letting go gives the one the selection is on', async () => (await text('.msg.focused .chipset')) === second && (await count('.picker')) === 0 && (await focused()) === 'BODY');
+  await page.keyboard.down('f');
+  await page.waitForTimeout(300);
+  await press('l', 'x');
+  await page.keyboard.up('f');
+  await page.waitForTimeout(150);
+  await expect('any other key calls a hold off: letting go then gives nothing', async () => (await text('.msg.focused .chipset')) === second && (await count('.picker')) === 0);
+  await press('f');
+  await page.waitForTimeout(450);
+  await expect('a tap leaves the choices open', async () => (await count('.picker.give')) === 1 && (await text('.msg.focused .chipset')) === second);
+  await press('f');
+  await expect('and a second tap puts them away', async () => (await count('.picker')) === 0 && (await count('.msg.focused .chip')) === 1);
   await press('r');
   await expect('r quotes the message above the message box', async () =>
     (await focused()) === 'TEXTAREA' && (await text('.box .quote')) === 'not me',
@@ -536,7 +595,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('a message from someone else is focused', async () => (await text('.msg.focused')).startsWith('So I finally read'));
   const untouched = await text('.msg.focused');
   await page.evaluate(() => window.__mock.failNext(500, "Couldn't react: WhatsApp disconnected"));
-  await press('+', 'Enter');
+  await press('f', 'Enter');
   await expect('refused reaction is taken back, with the reason in the accent', async () =>
     (await status()) === "Couldn't react: WhatsApp disconnected" &&
     (await text('.msg.focused')) === untouched &&
@@ -983,7 +1042,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('after a send, Ctrl+O returns to that chat, caret in its message box', async () =>
     (await row()).startsWith('Flat 4B') && (await focused()) === 'TEXTAREA',
   );
-  await press('Escape', 'K', 'K', '+', 'Enter', 'Escape', 'j', 'j', 'Control+o');
+  await press('Escape', 'K', 'K', 'f', 'Enter', 'Escape', 'j', 'j', 'Control+o');
   await expect('after a reaction, Ctrl+O returns to the message reacted to', async () =>
     (await row()).startsWith('Flat 4B') && (await count('.msg.focused .chip')) > 0,
   );
@@ -991,10 +1050,10 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
 
   // Within one chat every action is its own stop; messages merely passed over are not.
   const focusedText = (): Promise<string> => page.evaluate(() => document.querySelector('.msg.focused .text')?.textContent ?? '');
-  await press('K', 'K', 'K', '+', 'Enter');
+  await press('K', 'K', 'K', 'f', 'Enter');
   await expect('reacted two series up from the newest', async () => (await status()) === 'dry' && (await focusedText()) !== '');
   const stopOne = await focusedText();
-  await press('K', 'K', 'K', '+', 'Enter');
+  await press('K', 'K', 'K', 'f', 'Enter');
   await expect('passed two more series, reacted in the third', async () => (await status()) === 'dry' && (await focusedText()) !== stopOne);
   const stopTwo = await focusedText();
   await press('Escape', 'r');
@@ -1462,6 +1521,22 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
       );
     }),
   );
+  // Who reacted, and a custom emoji: a picture, usable by picking it where someone else gave it.
+  await focusOn('seven works for me');
+  await expect('a custom emoji is drawn as its picture', async () => (await count('.msg.focused .chip img.emoji')) === 1);
+  await press('f', 'j');
+  await expect('the others who reacted are named', async () =>
+    (await text('.picker.given > .sel')) === '👍Petra Novak, Milo Brandt' && (await text('.picker.given > span:nth-child(2)')) === 'Yusuf Adeyemi' && (await count('.picker.given img.emoji')) === 1,
+  );
+  await shot('react-who');
+  const custom = (await sent('PUT')).length;
+  await press('l', 'Enter');
+  await expect('picking a reaction someone else gave gives it from you too, custom emoji included', async () =>
+    (await sent('PUT')).length === custom + 1 && (await text('.msg.focused .chipset')).replace(/\s+/g, ' ').trim() === '👍 2 2',
+  );
+  await press('f', 'j', 'l');
+  await expect('and then you are named with them', async () => (await text('.picker.given > .sel')) === 'Yusuf Adeyemi, You');
+  await press('Enter', 'Escape');
   await expect('between two bubbles on the left the line is as clear of the one above as of the one below, round at both ends', () =>
     page.evaluate(() => {
       const lines = [...document.querySelectorAll('.runs .line')];

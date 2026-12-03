@@ -255,9 +255,11 @@ export function toggleReaction(message: Message, key: string): void {
   void change(
     message,
     (m) => {
-      const others = m.reactions.filter((r) => r.key !== key);
-      const count = (m.reactions.find((r) => r.key === key)?.count ?? 0) + (isMine(m) ? -1 : 1);
-      return { reactions: count > 0 ? [...others, { key, count, mine: !isMine(m) }] : others };
+      // In place: a reaction keeps its position, its picture and whoever else gave it.
+      const step = isMine(m) ? -1 : 1;
+      const had = m.reactions.some((r) => r.key === key);
+      const next = m.reactions.map((r) => (r.key === key ? { ...r, count: r.count + step, mine: step > 0 } : r)).filter((r) => r.count > 0);
+      return { reactions: had ? next : [...next, { key, count: 1, mine: true, by: [], image: null }] };
     },
     (m) => (isMine(m) ? api.unreact(m.chatId, m.id, key) : api.react(m.chatId, m.id, key)),
   );

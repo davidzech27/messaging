@@ -91,6 +91,13 @@ export function serveLinkImage(core: Core, chat: ChatRow, messageId: string, ind
   return servePicture(core, raw?.isDeleted ? null : raw?.links?.[index]?.img);
 }
 
+/** GET Reaction.image: the picture of a custom emoji someone reacted with. */
+export function serveReactionImage(core: Core, chat: ChatRow, messageId: string, key: string): Promise<Response> {
+  const raw = parseJson<BMessage>(core.store.threadMessage(chat.id, messageId)?.raw);
+  const reaction = raw?.isDeleted ? undefined : raw?.reactions?.find((r) => r.reactionKey === key && typeof r.imgURL === 'string' && r.imgURL !== '');
+  return servePicture(core, reaction?.imgURL);
+}
+
 /** GET Attachment.url: proxies Beeper so the browser only ever talks to core. Reads are not gated. */
 export async function serveAttachment(core: Core, chat: ChatRow, messageId: string, index: number, request: Request): Promise<Response> {
   const row = core.store.threadMessage(chat.id, messageId);

@@ -425,7 +425,7 @@ export class MockCore {
     if (add !== (held?.mine ?? false)) {
       this.touchMessage(message);
       if (held) Object.assign(held, { count: held.count + (add ? 1 : -1), mine: add });
-      else message.reactions.push({ key, count: 1, mine: true });
+      else message.reactions.push({ key, count: 1, mine: true, by: [], image: null });
       message.reactions = message.reactions.filter((r) => r.count > 0);
       this.commitMessage(message);
     }

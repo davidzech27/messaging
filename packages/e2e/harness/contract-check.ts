@@ -123,7 +123,7 @@ const attachment = obj({
   height: nullable(num),
   url: nullable(nonEmptyStr),
 });
-const reaction = obj({ key: nonEmptyStr, count, mine: bool });
+const reaction = obj({ key: nonEmptyStr, count, mine: bool, by: arr(nonEmptyStr), image: nullable(nonEmptyStr) });
 const linkPreview = obj({ url: nonEmptyStr, title: nonEmptyStr, summary: nullable(nonEmptyStr), domain: nonEmptyStr, image: nullable(nonEmptyStr) });
 
 const message = obj({
@@ -203,7 +203,11 @@ function messageInvariants(m: Message, p: string, out: string[], ctx: CheckConte
   if (m.seen && !m.sender.isMe) out.push(`${p}.seen: true on a message that is not the user's own`);
   const keys = m.reactions.map((r) => r.key);
   if (new Set(keys).size !== keys.length) out.push(`${p}.reactions: duplicate keys ${show(keys)}`);
-  for (const r of m.reactions) if (r.count < 1) out.push(`${p}.reactions: ${show(r.key)} has count ${r.count}`);
+  for (const r of m.reactions) {
+    if (r.count < 1) out.push(`${p}.reactions: ${show(r.key)} has count ${r.count}`);
+    // `by` names the others only: with the user it can never be more people than the count.
+    else if (r.by.length + (r.mine ? 1 : 0) > r.count) out.push(`${p}.reactions: ${show(r.key)} names ${r.by.length} others for a count of ${r.count}`);
+  }
   for (const [i, a] of m.attachments.entries()) {
     if (a.url === null) continue;
     let ok = false;

@@ -1,5 +1,5 @@
 /** Fictional conversations covering every shape the UI has to render. */
-import type { Attachment, Chat, ChatCan, Message, Participant, View } from '@bxs/contract';
+import type { Attachment, Chat, ChatCan, Message, Participant, Reaction, View } from '@bxs/contract';
 import { oneLine } from '../model.ts';
 
 export interface SeededChat {
@@ -9,7 +9,9 @@ export interface SeededChat {
 }
 
 /** [who, minutes ago, text, extra]. who 0 is the user, 1.. are the others in order. */
-type Line = [who: number, minutesAgo: number, text: string, extra?: Partial<Message>];
+/** A reaction in a spec need not say who gave it: the chat's other people are filled in, in order. */
+type SeedReaction = Pick<Reaction, 'key' | 'count' | 'mine'> & Partial<Reaction>;
+type Line = [who: number, minutesAgo: number, text: string, extra?: Partial<Omit<Message, 'reactions'>> & { reactions?: SeedReaction[] }];
 
 interface Spec {
   title: string;
@@ -309,7 +311,7 @@ const SPECS: Spec[] = [
       [3, 3 * H + 28, 'and what time do we start?'],
       [2, 3 * H + 20, 'I can do the roast', { replyToId: '$29.0', replyToText: 'who is cooking on the 28th?' }],
       [2, 3 * H + 19, 'something with mushrooms on the side', { replyToId: '$29.0', replyToText: 'who is cooking on the 28th?' }],
-      [0, 3 * H + 10, 'seven works for me', { replyToId: '$29.1', replyToText: 'and what time do we start?', reactions: [{ key: '👍', count: 2, mine: false }] }],
+      [0, 3 * H + 10, 'seven works for me', { replyToId: '$29.1', replyToText: 'and what time do we start?', reactions: [{ key: '👍', count: 2, mine: false }, { key: 'party-parrot', count: 1, mine: false, by: ['Yusuf Adeyemi'], image: swatch('party-parrot', 1, 1) }] }],
       [0, 3 * H + 9, 'I will get the wine', { replyToId: '$29.0', replyToText: 'who is cooking on the 28th?' }],
       [3, 3 * H + 5, 'seven it is', { replyToId: '$29.4', replyToText: 'seven works for me' }],
       [1, 3 * H, 'red, please', { replyToId: '$29.5', replyToText: 'I will get the wine' }],
@@ -379,6 +381,11 @@ export function seed(now: number): SeededChat[] {
         text,
         delivery: isMe ? 'sent' : null,
         ...extra,
+        reactions: (extra?.reactions ?? []).map((r) => ({
+          by: others.slice(0, r.count - (r.mine ? 1 : 0)),
+          image: null,
+          ...r,
+        })),
       };
     });
     const last = [...messages].reverse().find((m) => !m.deleted && m.kind !== 'notice');

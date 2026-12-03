@@ -22,6 +22,10 @@ export function attachmentUrl(listId: string, messageId: string, index: number):
   return `/api/chats/${encodeURIComponent(listId)}/messages/${encodeURIComponent(messageId)}/attachments/${index}`;
 }
 
+export function reactionImageUrl(listId: string, messageId: string, key: string): string {
+  return `/api/chats/${encodeURIComponent(listId)}/messages/${encodeURIComponent(messageId)}/reactions/${encodeURIComponent(key)}`;
+}
+
 export function linkImageUrl(listId: string, messageId: string, index: number): string {
   return `/api/chats/${encodeURIComponent(listId)}/messages/${encodeURIComponent(messageId)}/links/${index}`;
 }
@@ -58,13 +62,22 @@ function deliveryOf(status: string | undefined): Delivery {
   return 'sent';
 }
 
-function reactionsOf(raw: BMessage | null, isSelf: (id: string) => boolean, overlays: OpRow[]): Reaction[] {
+/** `nameOf` gives a participant's display name ('' if not known); `imageOf` the url core serves a key's picture at. */
+function reactionsOf(
+  raw: BMessage | null,
+  isSelf: (id: string) => boolean,
+  overlays: OpRow[],
+  nameOf: (id: string) => string,
+  imageOf: (key: string) => string,
+): Reaction[] {
   // key -> participants, in first-seen order
   const byKey = new Map<string, Set<string>>();
+  const pictured = new Set<string>();
   for (const r of raw?.reactions ?? []) {
     if (typeof r?.reactionKey !== 'string') continue;
     const who = isSelf(r.participantID) ? ME : String(r.participantID);
     byKey.set(r.reactionKey, (byKey.get(r.reactionKey) ?? new Set()).add(who));
+    if (typeof r.imgURL === 'string' && r.imgURL !== '') pictured.add(r.reactionKey);
   }
   for (const op of overlays) {
     if (op.kind !== 'react') continue;
@@ -73,7 +86,11 @@ function reactionsOf(raw: BMessage | null, isSelf: (id: string) => boolean, over
     else byKey.get(key)?.delete(ME);
   }
   const out: Reaction[] = [];
-  for (const [key, who] of byKey) if (who.size > 0) out.push({ key, count: who.size, mine: who.has(ME) });
+  for (const [key, who] of byKey) {
+    if (who.size === 0) continue;
+    const by = [...who].filter((id) => id !== ME).map(nameOf).filter((name) => name !== '');
+    out.push({ key, count: who.size, mine: who.has(ME), by, image: pictured.has(key) ? imageOf(key) : null });
+  }
   return out;
 }
 
@@ -170,7 +187,15 @@ export function projectMessage(ctx: MessageContext, unit: Unit, row: MessageRow)
     links: deleted ? [] : linksOf(raw, listId, row.id),
     replyToId: reply.id,
     replyToText: reply.text,
-    reactions: deleted ? [] : reactionsOf(raw, ctx.isSelf, overlays),
+    reactions: deleted
+      ? []
+      : reactionsOf(
+          raw,
+          ctx.isSelf,
+          overlays,
+          (id) => senderName(store, row.chat_id, id),
+          (key) => reactionImageUrl(listId, row.id, key),
+        ),
     edited: edited && !deleted,
     history: edited && !deleted ? historyOf(row, mirrored, text) : [],
     deleted,

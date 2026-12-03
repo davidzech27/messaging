@@ -33,7 +33,7 @@ const MAX_UNDO_MS = 60_000;
 
 /** Everything except HTTP: the store, the Beeper connection, the outbox, and the operations the routes call. */
 /** Bump whenever the shape of a projected Chat or Message changes. */
-const PROJECTION_SHAPE = '4';
+const PROJECTION_SHAPE = '5';
 
 export class Core {
   readonly store: Store;

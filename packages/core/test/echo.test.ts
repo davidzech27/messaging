@@ -87,7 +87,7 @@ describe('the echo of our own send never becomes a second message', () => {
     const remoteId = rig.core.store.localMessage(message.id)?.remote_id;
     const path = `/api/chats/a/messages/${encodeURIComponent(message.id)}`;
     expect((await rig.call('PATCH', path, { text: 'fixed' })).body).toMatchObject({ id: message.id, text: 'fixed', edited: true });
-    expect((await rig.call('PUT', `${path}/reactions/ok`, {})).body.reactions).toEqual([{ key: 'ok', count: 1, mine: true }]);
+    expect((await rig.call('PUT', `${path}/reactions/ok`, {})).body.reactions).toEqual([{ key: 'ok', count: 1, mine: true, by: [], image: null }]);
     await waitFor('both written', () => rig.beeper.writes.length === 3);
     expect(rig.beeper.writes.slice(1)).toEqual([
       { name: 'editMessage', chatId: 'a', args: [remoteId, 'fixed'] },
