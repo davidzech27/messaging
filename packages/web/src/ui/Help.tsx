@@ -8,6 +8,7 @@ const KEYS: ReadonlyArray<readonly [place: string, keys: ReadonlyArray<readonly 
       ['K', 'into the messages: top of the newest series'],
       ['J', 'into the messages: the newest message'],
       ['l', 'into the messages: the newest message'],
+      ['H L', "the person's previous, next platform (also from among the messages)"],
       ['r', 'message box'],
       ['u', 'read, unread'],
       ['/ ⌘K', 'find a chat by who is in it. >live >dry >reset'],

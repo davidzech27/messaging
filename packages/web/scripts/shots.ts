@@ -267,8 +267,9 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('unread name is heavier', () =>
     page.evaluate(() => getComputedStyle(document.querySelector('.row .strong')!).fontWeight === '600'),
   );
-  await expect('the network is the message box placeholder, and never in the list', async () =>
-    (await page.locator('textarea').getAttribute('placeholder')) === 'WhatsApp' && !(await text('.list')).includes('WhatsApp'),
+  await expect('the network is the message box placeholder, and in the list only where two rows share a name', async () =>
+    (await page.locator('textarea').getAttribute('placeholder')) === 'WhatsApp' &&
+    (await page.evaluate(() => [...document.querySelectorAll('.list .row')].every((r) => r.textContent!.startsWith('Alex') || !r.textContent!.includes('WhatsApp')))),
   );
   await expect('thread is anchored to the bottom', pinned);
   await shot('list');
@@ -1660,16 +1661,74 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('Escape');
   await expect('an edited message says so under the bubble', async () => (await text('.meta')) === 'Edited');
 
-  // ── Two chats with one name say which network each is ──
+  // ── Two chats with one first name are two people, and say which network each is ──
   await page.evaluate(() => (document.querySelector('.list')!.scrollTop = 1e6));
   await expect('rows that share a name carry their network; others do not', () =>
     page.evaluate(() => {
       const rows = [...document.querySelectorAll('.list .row')];
-      const twins = rows.filter((r) => r.textContent!.startsWith('Marcus Bell')).map((r) => r.querySelector('.name')!.textContent);
-      return twins.sort().join('|') === 'Marcus Bell Instagram|Marcus Bell Signal' && rows[0]!.querySelector('.name .muted') === null;
+      const twins = rows.filter((r) => r.textContent!.startsWith('Alex')).map((r) => r.querySelector('.name')!.textContent);
+      return twins.sort().join('|') === 'Alex Telegram|Alex WhatsApp' && rows[0]!.querySelector('.name .muted') === null;
     }),
   );
   await page.evaluate(() => (document.querySelector('.list')!.scrollTop = 0));
+
+  // ── A person reached on two networks is one row, with a tab for each platform ──
+  const tabOn = (): Promise<string> => text('.tabs > .tab.on');
+  await expect('someone on one network has no pill', async () => (await count('.tabs')) === 0);
+  await press('/');
+  await type('marcus bell');
+  await expect('a full name on two networks is one person: one row, which does not say a network', async () =>
+    (await page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => r.textContent!.startsWith('Marcus Bell')).map((r) => r.querySelector('.name')!.textContent).join('|'))) === 'Marcus Bell',
+  );
+  await press('Enter');
+  await expect('a pill floats over the top of the thread: a tab per platform, the most recently active first and showing', async () =>
+    (await page.evaluate(() => [...document.querySelectorAll('.tabs > .tab')].map((t) => t.textContent).join('|'))) === 'Signal|Instagram' &&
+    (await tabOn()) === 'Signal' &&
+    (await thread()).includes('still have that drill?') &&
+    !(await thread()).includes('is this still your account?') &&
+    (await page.evaluate(() => {
+      const pill = document.querySelector('.tabs')!.getBoundingClientRect();
+      const pane = document.querySelector('.pane')!.getBoundingClientRect();
+      const on = getComputedStyle(document.querySelector('.tab.on')!);
+      const blue = getComputedStyle(document.querySelector('.dot')!).backgroundColor;
+      return Math.abs(pill.left + pill.width / 2 - (pane.left + pane.width / 2)) < 1 && pill.top - pane.top === 10 && on.backgroundImage.startsWith('linear-gradient') && on.backgroundColor !== blue;
+    })),
+  );
+  await shot('person-tabs');
+  await press('L');
+  await expect('Shift+L goes to the next platform: its messages alone, and the header says how they are reached there', async () =>
+    (await tabOn()) === 'Instagram' && (await thread()).includes('is this still your account?') && !(await thread()).includes('still have that drill?') && (await text('.head .who')).includes('Instagram'),
+  );
+  await expect('the row is the same row, still focused, and speaks for every platform: the newest message of any', async () =>
+    (await row()).startsWith('Marcus Bell') && (await row()).includes('yes, come by whenever'),
+  );
+  await press('L');
+  await expect('there is nothing past the last platform', async () => (await tabOn()) === 'Instagram');
+  await press('j', 'k');
+  await expect('the platform a person was left on is the one they come back on', async () => (await row()).startsWith('Marcus Bell') && (await tabOn()) === 'Instagram');
+  await press('l');
+  await expect('l goes in among the messages', async () => (await focusedText()).startsWith('is this still your account?'));
+  await press('H');
+  await expect('Shift+H from among the messages goes to the previous platform, and stays among the messages', async () =>
+    (await tabOn()) === 'Signal' && (await focusedText()).startsWith('yes, come by whenever'),
+  );
+  await press('/');
+  await type('account');
+  await press('Enter');
+  await expect('search within the chat covers every platform; on something it found, the pill says which platform that is', async () =>
+    (await tabOn()) === 'Instagram' && (await text('.over .msg.focused .text')) === 'is this still your account?',
+  );
+  await shot('person-find');
+  await press('Escape');
+  await expect('back in the field, the pill is back on the platform showing', async () => (await tabOn()) === 'Signal');
+  await press('Enter', 'Enter');
+  await expect('Enter on what was found goes to it, on its platform', async () => (await tabOn()) === 'Instagram' && (await focusedText()).startsWith('is this still your account?'));
+  await page.mouse.click(...(await page.evaluate(() => {
+    const r = [...document.querySelectorAll('.tabs > .tab')].find((t) => t.textContent === 'Signal')!.getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2] as [number, number];
+  })));
+  await expect('a click on a tab shows that platform', async () => (await tabOn()) === 'Signal' && (await thread()).includes('still have that drill?'));
+  await press('Escape', 'Escape');
 
   // ── An empty inbox is empty, and search still reaches the rest ──
   await page.goto(url.replace('?mock', '?mock=empty'));

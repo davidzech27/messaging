@@ -25,6 +25,7 @@ import {
   openSearch,
   replyInThread,
   toggleHelp,
+  moveTab,
 } from './nav.ts';
 import { chats, getMessage, threads } from './store.ts';
 import { loadThread } from './sync.ts';
@@ -142,6 +143,11 @@ function dispatch(key: string): boolean {
   if (help.get()) {
     if (key !== '?' && key !== 'Escape') return false;
     toggleHelp();
+    return true;
+  }
+  // A person's platforms, from the row or from among the messages.
+  if (key === 'H' || key === 'L') {
+    moveTab(key === 'H' ? -1 : 1);
     return true;
   }
   const chatId = shownChatId();

@@ -201,6 +201,13 @@ facts and stays out of the way; the owner will design that layer later.
 - Lists are ordered by `lastActivity` descending, ties by `id` ascending.
   Pinned chats are NOT floated; `pinned` is just a field.
 
+**People.** `Chat.identity` lists what the other person in a DM is known by, as
+opaque keys: `phone:` (last ten digits), `email:` (lower case), and `name:` (the
+folded full name, only when it is two words or more). Two DMs sharing any key
+are the same person on two networks; web shows them as one row with a tab per
+chat. It is a property of the chat alone, so it changes only when that chat
+does. Empty for groups.
+
 **Merged chats.** Beeper can group one person's chats across networks into a
 merged chat. core hides the member chats and presents the merged chat as one
 conversation: its thread is the union of the members' messages, every Message's

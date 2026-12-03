@@ -100,6 +100,39 @@ Framework: SolidJS 2.0.
   places focus can be are the chat row, the message box and the transcript; in
   the last two a thread may be focused as well.
 
+## People
+
+A row in the list is a person, not a chat. DMs that share an identity key (a
+phone number, an email, or a full name of two words or more; see
+`Chat.identity`) are one person reached on several networks, and are one row.
+First names alone never join two chats: they stay two rows, each saying its
+network.
+
+- **The row** speaks for all of the person's platforms: the newest message of
+  any, the time of that, and unread if any is. It sits where the most recently
+  active of them would.
+- **The pill.** Over the top of the thread, centred, floats a pill with a tab
+  per platform, the most recently active first. The one showing is in the grey
+  of a focused bubble; a tab with something unread has the unread dot. Someone
+  on one network has no pill. Platforms are named in words (icons: see To
+  revisit).
+- **A tab is one chat.** The thread shows that platform's messages alone, the
+  header says how the person is reached there, and everything done (send,
+  react, `u`, read receipts) touches that platform only.
+- **Shift+H / Shift+L** go to the previous / next platform, from the row or
+  from among the messages (then focus stays among the messages, on the newest
+  there). A click on a tab does the same.
+- **Remembered.** Each person keeps the platform they were left on (kept in
+  this browser); the first time it is the most recently active.
+- **Search within the chat** covers every platform of the person. On something
+  it found, the pill says which platform that message is on, without switching;
+  back in the field (Esc) the pill is back where it was; Enter on it goes
+  there, switching platform if need be.
+- Not yet: linking and splitting by hand, a profile tab with notes and labels
+  (asked Dec 2, being decided). Chats Beeper itself has merged are still one
+  tab whose thread mixes the networks; splitting those into tabs is a change in
+  core. A person's other chat only joins the row once the list has paged it in.
+
 ## Hard rules
 
 - The whole window is used: the chat list on the left (397px, narrowing with
@@ -393,6 +426,7 @@ Focus is always in exactly one of three places.
 | `h` | one step out: of the thread, staying on the message (a jump point: Ctrl+O goes back in); otherwise to the chat row, as Esc |
 | `t` | message times: tap to keep them on, hold to peek |
 | `r` | reply: to the thread the message is part of (it opens); to the message itself if it is in none (the quote above the box) |
+| `H` `L` | the person's previous, next platform (from the row too) |
 | `f` | react. Tap: the choices open (`h` `l` move, `k` goes up to who reacted, `j` back down, Enter gives, `1`-`6`, or type any emoji). Hold: move, and letting go gives |
 | `e` | edit your own message in the message box (Enter saves, Esc cancels) |
 | `E` | what an edited message said before, above it; again to put it away |

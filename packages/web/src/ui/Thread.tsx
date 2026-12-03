@@ -14,8 +14,9 @@ import {
   threadsOf,
   toRuns,
   type Threads,
+  tabLabel,
 } from '../model.ts';
-import { closeChatSearch, enterThread, focusChatHit, focusMessage } from '../nav.ts';
+import { closeChatSearch, enterThread, focusChatHit, focusMessage, showTab } from '../nav.ts';
 import { chats, status, threads } from '../store.ts';
 import { loadThread } from '../sync.ts';
 import { clock, separator } from '../time.ts';
@@ -24,7 +25,7 @@ import { Back } from './Glyph.tsx';
 import { atBottom, followBottom, isComposing, revealMessage, revealSeries } from './dom.ts';
 import { MessageBox } from './MessageBox.tsx';
 import { Glyph, ReactionPicker } from './Reactions.tsx';
-import { chatSearch, editsShown, focusedMessage, now, pinned, reacting, revealBy, threadRoot, times, unsending, type ChatSearch } from './state.ts';
+import { chatSearch, editsShown, focusedMessage, now, pinned, reacting, revealBy, tabsOf, threadRoot, times, unsending, type ChatSearch } from './state.ts';
 
 const NONE: readonly Message[] = [];
 const TYPE_AHEAD_MS = 60;
@@ -68,11 +69,12 @@ export function Thread(props: { chatId: string }) {
   };
 
   return (
-    <main class={['thread', { times: times.get(), threaded: focusedThread() !== null || finding() }]}>
+    <main class={['thread', { times: times.get(), threaded: focusedThread() !== null || finding(), tabbed: tabsOf(chatId).length > 1 }]}>
       <Show when={find()} fallback={<Show when={chat()}>{(c) => <Head chat={c()} />}</Show>}>
         <FindBar chatId={chatId} />
       </Show>
       <div class="pane">
+        <Tabs chatId={chatId} />
         <div ref={transcript} class="transcript" onScroll={onScroll}>
           <Runs
             messages={messages()}
@@ -106,6 +108,34 @@ function Head(props: { chat: Chat }) {
         <bdi class="muted small">{reachLine(props.chat)}</bdi>
       </div>
     </header>
+  );
+}
+
+/**
+ * The platforms of the person on screen, in a pill floating over the top of the
+ * thread: one tab per chat of theirs, the most recently active first, the one
+ * showing in the grey of a focused bubble, a dot on any with something unread.
+ * Only for someone reached on more than one. While search within the chat is on
+ * something it found, the pill says which platform that message is on.
+ */
+function Tabs(props: { chatId: string }) {
+  const group = createMemo(() => tabsOf(props.chatId));
+  const on = (): string => {
+    const s = chatSearch.get();
+    return (s && s.at >= 0 ? s.hits[s.at]?.chatId : undefined) ?? props.chatId;
+  };
+  return (
+    <Show when={group().length > 1}>
+      <nav class="tabs">
+        <For each={group()} keyed={(c) => c.id}>
+          {(c) => (
+            <span class={{ tab: true, on: c().id === on(), unread: c().unread }} onMouseDown={(e) => e.preventDefault()} onClick={() => showTab(c().id)}>
+              {tabLabel(c(), group())}
+            </span>
+          )}
+        </For>
+      </nav>
+    </Show>
   );
 }
 
@@ -159,11 +189,14 @@ function FindBar(props: { chatId: string }) {
     timer = setTimeout(() => void lookup(query, mine), TYPE_AHEAD_MS);
   };
   const lookup = (query: string, mine: number): Promise<void> =>
-    api.search(query.trim(), props.chatId).then(
-      (found) => {
+    // Every platform the person is on is searched, not only the one showing.
+    Promise.all((tabsOf(props.chatId).length > 0 ? tabsOf(props.chatId).map((c) => c.id) : [props.chatId]).map((id) => api.search(query.trim(), id))).then(
+      (all) => {
         if (mine !== asked) return;
-        // As a transcript reads: oldest first.
-        const hits = found.messages.map((hit) => hit.message).sort(compareMessages);
+        // As a transcript reads: oldest first. Across platforms that is by time; within one, by its own order.
+        const hits = all
+          .flatMap((found) => found.messages.map((hit) => hit.message))
+          .sort((a, b) => (a.chatId === b.chatId ? compareMessages(a, b) : a.ts - b.ts || compareMessages(a, b)));
         answered = mine;
         update({ hits, at: -1 });
       },

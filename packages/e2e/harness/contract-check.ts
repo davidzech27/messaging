@@ -98,6 +98,7 @@ const chat = obj({
   network: str,
   avatar: nullable(nonEmptyStr),
   handle: nullable(nonEmptyStr),
+  identity: arr(nonEmptyStr),
   view: literal('inbox', 'archive', 'low'),
   lastActivity: ms,
   preview: nullable(chatPreview),

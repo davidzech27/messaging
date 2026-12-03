@@ -356,6 +356,9 @@ const SPECS: Spec[] = [
       [1, 68 * D - 9, 'eight or ten, at a guess', { replyToId: '$39.0', replyToText: 'like "leave the dead horse alone"' }],
     ],
   },
+  // Two people with one first name: a single name is not enough to call them one person, so they stay two rows.
+  { title: 'Alex', network: 'WhatsApp', lines: [[1, 610 * D, 'new number, save it']] },
+  { title: 'Alex', network: 'Telegram', lines: [[1, 620 * D, 'are you on here?']] },
 ];
 
 /** Core's derivation of `view` (CONTRACT §5). */
@@ -401,6 +404,7 @@ export function seed(now: number): SeededChat[] {
       // Every third chat has no picture, so the initials are seen too.
       avatar: n % 3 === 2 ? null : swatch(spec.title, 1, 1),
       handle: spec.members ? null : spec.title.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '') || null,
+      identity: !spec.members && spec.title.trim().includes(' ') ? [`name:${spec.title.toLowerCase()}`] : [],
       view: 'inbox',
       lastActivity: messages[messages.length - 1]!.ts,
       preview: last

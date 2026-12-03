@@ -11,7 +11,7 @@ import { ago } from '../time.ts';
 import { isComposing } from './dom.ts';
 import { Back, Lens } from './Glyph.tsx';
 import { Row } from './Row.tsx';
-import { inbox, now, search, searchRows } from './state.ts';
+import { inbox, now, search, searchRows, tabsOf } from './state.ts';
 
 const NEAR_END_PX = 600;
 const TYPE_AHEAD_MS = 60;
@@ -79,15 +79,25 @@ export function List(props: { shown: string | null }) {
   );
 }
 
+/**
+ * A row is a person: with chats on several networks it speaks for all of them
+ * (the newest message of any, unread if any is), and the pill over the thread
+ * says which one is showing.
+ */
 function ChatRow(props: { chat: Chat; network?: boolean; focused: boolean; onFocusChat(): void }) {
+  const all = createMemo(() => {
+    const group = tabsOf(props.chat.id);
+    return group.length > 0 ? group : [props.chat];
+  });
+  const newest = (): Chat => all()[0]!;
   return (
     <Row
       name={props.chat.title}
-      avatar={props.chat.avatar}
-      network={props.network ? props.chat.network : null}
-      unread={props.chat.unread}
-      preview={previewLine(props.chat)}
-      ago={ago(props.chat.lastActivity, now.get())}
+      avatar={props.chat.avatar ?? all().find((c) => c.avatar)?.avatar ?? null}
+      network={props.network && all().length === 1 ? props.chat.network : null}
+      unread={all().some((c) => c.unread)}
+      preview={previewLine(newest())}
+      ago={ago(newest().lastActivity, now.get())}
       focused={props.focused}
       onFocusChat={props.onFocusChat}
     />
@@ -211,7 +221,10 @@ function SearchField() {
 
 /** What search found: chats, best first. */
 function Results() {
-  const found = createMemo(() => (search.get()?.results?.chats ?? []).map((hit) => chats.get().get(hit.id) ?? hit));
+  const found = createMemo(() => {
+    const s = search.get();
+    return s?.results ? searchRows(s).chats : [];
+  });
   const at = createMemo(() => search.get()?.at ?? 0);
   /** Names that more than one result has: those rows also say their network. */
   const shared = createMemo(() => {

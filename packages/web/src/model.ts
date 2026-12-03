@@ -41,6 +41,57 @@ export function listFor(chats: Iterable<Chat>, view: View, floor: ListKey | null
   return out.sort(compareChats);
 }
 
+// ───────────────────────────── People ─────────────────────────────
+
+/**
+ * One person can be reached on several networks: DMs that share any identity
+ * key (see Chat.identity) are that person's chats. Returns, for every chat id,
+ * the chats of its person, the most recently active first. A group, or a DM
+ * nothing is known about, is alone in its list.
+ */
+export function peopleOf(chats: Iterable<Chat>): Map<string, Chat[]> {
+  const all = [...chats];
+  const parent = new Map<string, string>();
+  const root = (id: string): string => {
+    let at = id;
+    while (parent.get(at) !== at) at = parent.get(at)!;
+    parent.set(id, at);
+    return at;
+  };
+  const byKey = new Map<string, string>();
+  for (const chat of all) {
+    parent.set(chat.id, chat.id);
+    if (chat.kind !== 'dm') continue;
+    for (const key of chat.identity) {
+      const other = byKey.get(key);
+      if (other === undefined) byKey.set(key, chat.id);
+      else parent.set(root(chat.id), root(other));
+    }
+  }
+  const groups = new Map<string, Chat[]>();
+  for (const chat of all) {
+    const at = root(chat.id);
+    groups.set(at, [...(groups.get(at) ?? []), chat]);
+  }
+  const out = new Map<string, Chat[]>();
+  for (const group of groups.values()) {
+    group.sort(compareChats);
+    for (const chat of group) out.set(chat.id, group);
+  }
+  return out;
+}
+
+/** A name for a person that does not depend on which of their chats is asked about, or on their order. */
+export function personKey(group: readonly Chat[]): string {
+  return group.reduce((least, c) => (c.id < least ? c.id : least), group[0]?.id ?? '');
+}
+
+/** What a platform's tab says: the network; with how the person is reached there, when two tabs are on one network. */
+export function tabLabel(chat: Chat, group: readonly Chat[]): string {
+  const twice = group.some((c) => c.id !== chat.id && c.network === chat.network);
+  return twice && chat.handle ? `${chat.network} · ${chat.handle}` : chat.network;
+}
+
 // ───────────────────────────── Threads ─────────────────────────────
 
 export function compareMessages(a: Message, b: Message): number {

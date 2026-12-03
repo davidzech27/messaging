@@ -1,7 +1,7 @@
 /** What is focused and what the status line says. Plain state; no framework, no network. */
 import type { Chat, Message, SearchResponse } from '@bxs/contract';
 import { cell } from '../cell.ts';
-import { listFor } from '../model.ts';
+import { listFor, peopleOf, personKey } from '../model.ts';
 import { chats, paging } from '../store.ts';
 
 /** Ticks twice a minute so relative times stay true. */
@@ -9,9 +9,73 @@ export const now = cell(Date.now());
 /** The key list, shown in place of the thread. */
 export const help = cell(false);
 
-/** The list: the inbox, as far as it has been paged in. */
+// ───────────────────────────── People ─────────────────────────────
+// A row is a person. Someone reached on several networks has a chat on each (a
+// "platform"), and their row shows one of them at a time: the one last looked at,
+// else the one most recently active.
+
+let people: { of: ReadonlyMap<string, Chat>; by: Map<string, Chat[]> } | null = null;
+
+/** The chats of this chat's person, the most recently active first. Just the chat itself for most. */
+export function tabsOf(chatId: string): Chat[] {
+  const all = chats.get();
+  if (people?.of !== all) people = { of: all, by: peopleOf(all.values()) };
+  return people.by.get(chatId) ?? [];
+}
+
+const TABS = 'bxs.tabs';
+function heldTabs(): ReadonlyMap<string, string> {
+  try {
+    const held: unknown = JSON.parse(localStorage.getItem(TABS) ?? '{}');
+    return new Map(Object.entries(held && typeof held === 'object' ? held : {}).filter((e): e is [string, string] => typeof e[1] === 'string'));
+  } catch {
+    return new Map();
+  }
+}
+/** Which platform each person was left on, by person (see personKey). */
+const tabs = cell<ReadonlyMap<string, string>>(heldTabs());
+
+/** This chat is now the one its person shows. Nothing to note for someone with one chat. */
+export function rememberTab(chatId: string): void {
+  const group = tabsOf(chatId);
+  const key = personKey(group);
+  if (group.length < 2 || tabs.get().get(key) === chatId) return;
+  const next = new Map(tabs.get()).set(key, chatId);
+  tabs.set(next);
+  try {
+    localStorage.setItem(TABS, JSON.stringify(Object.fromEntries(next)));
+  } catch {
+    // No storage: remembered until the page goes.
+  }
+}
+
+/** The chat a person's row shows: the platform they were left on, else the most recently active. */
+function showing(group: readonly Chat[]): Chat {
+  const held = tabs.get().get(personKey(group));
+  return group.find((c) => c.id === held) ?? group[0]!;
+}
+
+/** One row per person: at the place of their most recent chat, showing the platform they were left on. */
+function perPerson(listed: readonly Chat[]): Chat[] {
+  const seen = new Set<string>();
+  const out: Chat[] = [];
+  for (const chat of listed) {
+    const group = tabsOf(chat.id);
+    if (group.length < 2) {
+      out.push(chat);
+      continue;
+    }
+    const key = personKey(group);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(showing(group));
+  }
+  return out;
+}
+
+/** The list: the inbox, as far as it has been paged in, one row per person. */
 export function inbox(): Chat[] {
-  return listFor(chats.get().values(), 'inbox', paging.get().floor);
+  return perPerson(listFor(chats.get().values(), 'inbox', paging.get().floor));
 }
 
 // ───────────────────────────── Focus ─────────────────────────────
@@ -41,7 +105,9 @@ export const search = cell<Search | null>(null);
 
 /** The rows search shows. */
 export function searchRows(s: Search): SearchResponse {
-  return s.results ?? { chats: inbox(), messages: [] };
+  if (!s.results) return { chats: inbox(), messages: [] };
+  // What was found, as it is held now, and one row per person here too.
+  return { chats: perPerson(s.results.chats.map((hit) => chats.get().get(hit.id) ?? hit)), messages: s.results.messages };
 }
 
 function resultChatId(s: Search): string | null {

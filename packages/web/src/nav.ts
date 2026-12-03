@@ -17,6 +17,7 @@ import {
   pinned,
   prompt,
   reacting,
+  rememberTab,
   replyTo,
   revealBy,
   rowIds,
@@ -25,6 +26,7 @@ import {
   focusedChatId,
   focusedMessage,
   shownChatId,
+  tabsOf,
   threadRoot,
 } from './ui/state.ts';
 
@@ -92,6 +94,32 @@ export function focusChat(chatId: string): void {
   if (from !== null && from !== chatId && !jumping) leave(from);
   const at = inbox().findIndex((c) => c.id === chatId);
   cursor.set({ id: chatId, index: at >= 0 ? at : cursor.get().index });
+  // Whichever of a person's platforms is focused is the one their row shows from now on.
+  rememberTab(chatId);
+}
+
+/**
+ * Shift+H / Shift+L: to the person's previous or next platform (their chats, the
+ * most recently active first). From among the messages, focus stays among the
+ * messages, on the newest there; otherwise it is on the row.
+ */
+export function moveTab(delta: -1 | 1): void {
+  const from = shownChatId();
+  if (from === null || search.get() || chatSearch.get() || help.get()) return;
+  const group = tabsOf(from);
+  const to = group[group.findIndex((c) => c.id === from) + delta];
+  if (to) showTab(to.id);
+}
+
+/** To this platform of the person on screen. */
+export function showTab(chatId: string): void {
+  if (chatId === shownChatId()) return;
+  const among = focusedMessage.get() !== null;
+  closeChatSearch();
+  focusChat(chatId);
+  focusRow();
+  const newest = among ? shownMessages(threads.get().get(chatId)?.messages ?? []).at(-1) : undefined;
+  if (newest) focusMessage(newest.id, 'series');
 }
 
 // ───────────────────────────── Jumps (Ctrl+O / Ctrl+I) ─────────────────────────────
@@ -405,8 +433,13 @@ export async function chooseChatHit(): Promise<void> {
   chatSearch.set(null);
   jumps.push({ chatId: s.chatId, fixed: true, ...s.from });
   threadRoot.set(null);
-  const reached = await loadThreadUntil(s.chatId, hit.id);
-  if (shownChatId() !== s.chatId) return;
+  // Found on another of the person's platforms: that is where it is, so that is where to go.
+  if (hit.chatId !== s.chatId) {
+    focusChat(hit.chatId);
+    focusRow();
+  }
+  const reached = await loadThreadUntil(hit.chatId, hit.id);
+  if (shownChatId() !== hit.chatId) return;
   if (reached) focusMessage(hit.id, 'series');
   else say("can't reach that message", true);
 }

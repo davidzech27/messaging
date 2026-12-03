@@ -9,6 +9,7 @@ export function chat(over: Partial<Chat> = {}): Chat {
     network: 'WhatsApp',
     avatar: null,
     handle: null,
+    identity: [],
     view: 'inbox',
     lastActivity: 1000,
     preview: null,

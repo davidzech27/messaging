@@ -75,6 +75,13 @@ export interface Chat {
   avatar: string | null;
   /** In a DM, how the other person is reached: their username, else phone number, else email. null for groups or when unknown. */
   handle: string | null;
+  /**
+   * What the other person in a DM is known by, as opaque keys: their phone
+   * numbers and emails, and their full name when it is two words or more. Two
+   * DMs that share any key are the same person on two networks, and the UI shows
+   * them as one row. Empty for groups, and when nothing is known.
+   */
+  identity: string[];
   view: View;
   /** Sort key for lists: most recent first. */
   lastActivity: Ms;

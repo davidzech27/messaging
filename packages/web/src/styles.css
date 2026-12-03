@@ -733,6 +733,57 @@ body {
   line-height: 13px;
   text-overflow: ellipsis;
 }
+/*
+ * A person's platforms: a pill floating over the top of the thread, one tab per
+ * chat of theirs. The one showing is in the grey of a focused bubble; a tab with
+ * something unread has the unread dot. Made of what the status pill is made of.
+ */
+.tabs {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  column-gap: 2px;
+  max-width: calc(100% - 40px);
+  padding: 3px;
+  border: var(--hair) solid var(--line);
+  border-radius: 17px;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(16px) saturate(1.6);
+  white-space: nowrap;
+  user-select: none;
+}
+.tab {
+  display: flex;
+  align-items: center;
+  column-gap: 6px;
+  padding: 4px 12px;
+  border-radius: 13px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  cursor: default;
+}
+.tab.on {
+  background: linear-gradient(var(--veil), var(--veil)), var(--tint);
+  color: var(--ink);
+}
+.tab.unread::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+/* Room under the pill, so the oldest message is not behind it. */
+.tabbed .transcript {
+  padding-top: 52px;
+}
+
 /* A custom emoji: a picture the size of the letters around it. */
 img.emoji {
   width: 1.15em;

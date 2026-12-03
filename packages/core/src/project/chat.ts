@@ -154,6 +154,27 @@ function counterpart({ own, members }: Raws): BUser | null {
   return null;
 }
 
+/**
+ * Chat.identity: what the other person in a DM is known by. A phone number is
+ * its last ten digits (so a country code written or left out is the same
+ * number), an email is lower case, and a name counts only when it is two words
+ * or more (first names collide too often to mean the same person).
+ */
+function identityOf({ own, members }: Raws): string[] {
+  const keys = new Set<string>();
+  for (const chat of [own, ...members]) {
+    const other = chat.participants?.items?.find((u) => typeof u?.id === 'string' && u.isSelf !== true);
+    if (!other) continue;
+    const digits = (other.phoneNumber ?? '').replace(/\D/g, '');
+    if (digits.length >= 7) keys.add(`phone:${digits.slice(-10)}`);
+    const email = (other.email ?? '').trim().toLowerCase();
+    if (email.includes('@')) keys.add(`email:${email}`);
+    const name = fold(other.fullName ?? '').trim().replace(/\s+/g, ' ');
+    if (name.split(' ').length >= 2 && /\p{L}/u.test(name)) keys.add(`name:${name}`);
+  }
+  return [...keys].sort();
+}
+
 /** Where the chat's picture comes from: the chat's own, a merged member's, or in a DM the other person's. */
 export function avatarSource(store: Store, row: ChatRow): string | null {
   const raws = rawsOf(store, row);
@@ -248,6 +269,7 @@ export function projectChat(store: Store, ops: Ops, unit: Unit | null, row: Chat
     network: networks.length > 0 ? networks.join(' + ') : (own.network ?? ''),
     avatar: picture ? avatarUrl(row.id, picture) : null,
     handle: other?.username || other?.phoneNumber || other?.email || null,
+    identity: kind === 'dm' ? identityOf(raws) : [],
     view,
     lastActivity,
     preview: previewOf(newest),

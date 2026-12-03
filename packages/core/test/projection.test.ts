@@ -91,6 +91,24 @@ describe('projection: overlays over the mirror', () => {
     expect((await rig.call('GET', `/api/chats/a/messages/${encodeURIComponent(m!.id)}/reactions/${encodeURIComponent('👍')}`)).status).toBe(404);
   });
 
+  test("a DM carries what its person is known by: phone (last ten digits), email, and a name of two words or more; a group carries nothing", async () => {
+    const people = (other: object) => ({ participants: { items: [{ id: ME, fullName: 'Me', isSelf: true }, { id: '@o:x', ...other }], total: 2, hasMore: false } });
+    const rig = await makeRig({
+      seed: (b) => {
+        b.addChat('a', people({ fullName: 'Marcus  Bell', phoneNumber: '+1 (415) 555-0100', email: 'Marcus@Example.com' }));
+        b.addChat('b', people({ fullName: 'marcus bell', phoneNumber: '4155550100' }));
+        b.addChat('c', people({ fullName: 'Alex', username: 'alex' }));
+        b.addChat('g', { type: 'group', ...people({ fullName: 'Marcus Bell' }) });
+      },
+    });
+    const identity = async (id: string) => (await rig.call('GET', `/api/chats/${id}`)).body.identity;
+    expect(await identity('a')).toEqual(['email:marcus@example.com', 'name:marcus bell', 'phone:4155550100']);
+    expect(await identity('b')).toEqual(['name:marcus bell', 'phone:4155550100']);
+    // A first name alone is not enough to call two chats one person.
+    expect(await identity('c')).toEqual([]);
+    expect(await identity('g')).toEqual([]);
+  });
+
   test('whoever reacted has a picture when the chat knows one for them, served by core', async () => {
     const png = 'data:image/png;base64,iVBORw0KGgo=';
     const rig = await makeRig({
