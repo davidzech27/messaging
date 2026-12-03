@@ -39,6 +39,29 @@ describe('§5 Merged chats', () => {
     }
   });
 
+  test('a page or a search that holds one member comes with the other in `people`', async () => {
+    const r = await rig();
+    const [wa, im] = [await r.chatId(C.mergedWhatsApp), await r.chatId(C.mergedIMessage)];
+    // Page through the inbox one chat at a time: wherever one member is alone on a page, the other is alongside.
+    let cursor: string | null = null;
+    let seen = 0;
+    for (let i = 0; i < 200; i++) {
+      const page = await r.api.chats({ view: 'inbox', limit: 1, ...(cursor ? { cursor } : {}) });
+      const [only] = page.items;
+      if (only && (only.id === wa || only.id === im)) {
+        expect(page.people.map((c) => c.id)).toContain(only.id === wa ? im : wa);
+        seen++;
+      }
+      cursor = page.nextCursor;
+      if (!cursor) break;
+    }
+    expect(seen).toBe(2);
+    const found = await r.api.search('dana');
+    const ids = [...found.chats, ...found.people].map((c) => c.id);
+    expect(ids).toContain(wa);
+    expect(ids).toContain(im);
+  });
+
   test("a member's thread is that member's messages alone, under its own id, with no network label", async () => {
     const r = await rig();
     for (const member of MEMBERS) {

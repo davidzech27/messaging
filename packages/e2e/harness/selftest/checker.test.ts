@@ -83,9 +83,9 @@ describe('accepts what the contract describes', () => {
     c.message(message({ id: 'local:abcdefgh', sender: { id: 'me', name: 'Me', isMe: true }, delivery: 'queued', sendAt: 1_764_000_000_500, rev: 10 }), 't');
     c.message(message({ id: 'm3', deleted: true, text: '', rev: 11 }), 't');
     c.message(message({ id: 'm4', kind: 'media', attachments: [{ kind: 'image', name: 'a.png', mime: 'image/png', bytes: 3, width: 1, height: 1, url: '/api/assets/abc' }] }), 't');
-    c.chatsPage({ items: [chat()], nextCursor: null, seq: 12 }, 't');
+    c.chatsPage({ items: [chat()], nextCursor: null, seq: 12, people: [] }, 't');
     c.messagesPage({ items: [message(), message({ id: 'm2', sortKey: '0002' })], hasMore: false, seq: 12 }, 't');
-    c.search({ chats: [chat()], messages: [{ message: message(), chat: { id: 'c1', title: 'Juniper Hale', network: 'WhatsApp' } }] }, 't');
+    c.search({ chats: [chat()], messages: [{ message: message(), chat: { id: 'c1', title: 'Juniper Hale', network: 'WhatsApp' } }], people: [] }, 't');
     c.status(status(), 't');
     c.error({ error: { code: 'not_found', message: 'no' } }, 't', 404);
     c.event({ type: 'hello', status: status() }, 't');
@@ -122,7 +122,9 @@ describe('catches drift', () => {
     ['more names than the count allows', (c) => c.message(message({ reactions: [{ key: '👍', count: 1, mine: false, by: [{ name: 'A', avatar: null, isMe: false }, { name: 'A', avatar: null, isMe: false }], image: null }] }), 't'), 'Message.reactions: "👍" names 2 people for a count of 1'],
     ['a reaction of the user that does not name them', (c) => c.message(message({ reactions: [{ key: '👍', count: 1, mine: true, by: [{ name: 'A', avatar: null, isMe: false }], image: null }] }), 't'), 'is mine but names the user 0 times'],
     ['duplicate reaction keys', (c) => c.message(message({ reactions: [{ key: '👍', count: 1, mine: false, by: [{ name: 'A', avatar: null, isMe: false }], image: null }, { key: '👍', count: 1, mine: true, by: [{ name: 'Me', avatar: null, isMe: true }], image: null }] }), 't'), 'Message.reactions: duplicate keys'],
-    ['a page whose item is newer than its seq', (c) => c.chatsPage({ items: [chat({ rev: 99 })], nextCursor: null, seq: 12 }, 't'), "rev 99 exceeds the page's seq 12"],
+    ["someone's other chat that is also listed", (c) => c.chatsPage({ items: [chat({ identity: ['name:a b'] })], nextCursor: null, seq: 12, people: [chat({ identity: ['name:a b'] })] }, 't'), 'is also listed, or is there twice'],
+    ['a chat sent along that is nobody\'s other chat', (c) => c.chatsPage({ items: [chat()], nextCursor: null, seq: 12, people: [chat({ id: 'other', identity: ['name:x y'] })] }, 't'), "is nobody's other chat"],
+    ['a page whose item is newer than its seq', (c) => c.chatsPage({ items: [chat({ rev: 99 })], nextCursor: null, seq: 12, people: [] }, 't'), "rev 99 exceeds the page's seq 12"],
     ['a thread page out of order', (c) => c.messagesPage({ items: [message({ sortKey: '2' }), message({ id: 'm2', sortKey: '1' })], hasMore: false, seq: 12 }, 't'), 'not strictly ascending by sortKey'],
     ['an undo window out of range', (c) => c.status({ ...status(), settings: { undoSendMs: 60_001 } }, 't'), 'expected an integer in 0–60000'],
     ['the wrong error code for the HTTP status', (c) => c.error({ error: { code: 'bad_request', message: 'x' } }, 't', 404), 'with HTTP 404 (expected not_found)'],

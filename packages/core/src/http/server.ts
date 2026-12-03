@@ -96,7 +96,9 @@ export class Http {
     if (at(1, 'search') && method === 'GET') {
       const chat = url.searchParams.get('chat');
       // Within one chat: its list id, as everywhere. An unknown chat is a 404 like any other.
-      return json(core.search.run(url.searchParams.get('q') ?? '', intParam(url, 'limit', 20, 50), chat ? this.chat(chat).id : null));
+      const found = core.search.run(url.searchParams.get('q') ?? '', intParam(url, 'limit', 20, 50), chat ? this.chat(chat).id : null);
+      // Whoever was found comes with their other chats.
+      return json({ ...found, people: core.people.alongside(found.chats.map((c) => c.id)) });
     }
     if (a !== 'chats') throw notFound('route');
     if (at(1, 'chats') && method === 'GET') return json(this.listChats(url));
@@ -111,6 +113,9 @@ export class Http {
       }
     }
     if (at(3, 'chats', '*', 'avatar') && method === 'GET') return serveAvatar(core, this.chat(chatId));
+    if (at(3, 'chats', '*', 'person') && method === 'GET') {
+      return json({ chats: core.people.of(this.chat(chatId).id).flatMap((id) => { const row = core.store.listedChat(id); return row ? [readChat(row)] : []; }) });
+    }
     if (at(5, 'chats', '*', 'participants', '*', 'avatar') && method === 'GET') return serveParticipantAvatar(core, this.chat(chatId), messageId!);
     if (at(3, 'chats', '*', 'open-in-beeper') && method === 'POST') {
       const row = this.chat(chatId);
@@ -178,6 +183,7 @@ export class Http {
       items: page.map(readChat),
       nextCursor: rows.length > limit ? encodeCursor(page[page.length - 1] as ChatRow) : null,
       seq: store.seq,
+      people: this.core.people.alongside(page.map((row) => row.id)),
     };
   }
 

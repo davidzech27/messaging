@@ -159,8 +159,8 @@ describe('§6 Search: messages', () => {
 
   test('"Empty q returns empty lists"; so does a q of only spaces', async () => {
     const r = await rig();
-    expect(await r.api.search('')).toEqual({ chats: [], messages: [] });
-    expect(await r.api.search('   ')).toEqual({ chats: [], messages: [] });
+    expect(await r.api.search('')).toEqual({ chats: [], messages: [], people: [] });
+    expect(await r.api.search('   ')).toEqual({ chats: [], messages: [], people: [] });
   });
 
   test('"reads are not gated": searching sends nothing to Beeper that changes anything', async () => {

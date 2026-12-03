@@ -144,9 +144,9 @@ export const search = cell<Search | null>(null);
 
 /** The rows search shows. */
 export function searchRows(s: Search): SearchResponse {
-  if (!s.results) return { chats: inbox(), messages: [] };
+  if (!s.results) return { chats: inbox(), messages: [], people: [] };
   // What was found, as it is held now, and one row per person here too.
-  return { chats: perPerson(s.results.chats.map((hit) => chats.get().get(hit.id) ?? hit)), messages: s.results.messages };
+  return { chats: perPerson(s.results.chats.map((hit) => chats.get().get(hit.id) ?? hit)), messages: s.results.messages, people: [] };
 }
 
 function resultChatId(s: Search): string | null {

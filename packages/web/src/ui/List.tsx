@@ -17,7 +17,7 @@ import { inbox, merging, now, search, searchRows, tabsOf } from './state.ts';
 const NEAR_END_PX = 600;
 const TYPE_AHEAD_MS = 60;
 const NEAR_END_ROWS = 10;
-const NOTHING: SearchResponse = { chats: [], messages: [] };
+const NOTHING: SearchResponse = { chats: [], messages: [], people: [] };
 
 /**
  * The search field, and under it the inbox, one row per chat. While searching the
@@ -150,8 +150,8 @@ function SearchField() {
   // ── Labels: `label:work` written into the bar becomes a chip, and narrows who is found ──
   /** The labels written so far, as chips at the start of the bar. */
   const [chips, setChips] = live<string[]>([]);
-  /** The caret is right after the last chip: it is the focused one. A letter then edits it, Backspace erases it, a space moves past it. */
-  const [onChip, setOnChip] = live(false);
+  /** The chip the caret is on (right after the last one, or moved onto another with the arrows or a click): the focused one. A letter then edits it, Backspace erases it, a space moves past it. Null: the caret is in the text. */
+  const [chipAt, setChipAt] = live<number | null>(null);
   /** A label being typed (`label:wo`, the caret at its end): what has been typed of it. Null when none is. */
   const [partial, setPartial] = live<string | null>(null);
   const [known, setKnown] = createSignal<string[]>([]);
@@ -161,9 +161,9 @@ function SearchField() {
   const indent = (): void => {
     input.style.paddingLeft = chips().length > 0 && chipsEl ? `${chipsEl.offsetWidth + 22}px` : '';
   };
-  const setLabels = (next: string[], focused: boolean): void => {
+  const setLabels = (next: string[], focus: number | null): void => {
     setChips(next);
-    setOnChip(focused && next.length > 0);
+    setChipAt(focus === null || next.length === 0 ? null : Math.max(0, Math.min(focus, next.length - 1)));
     queueMicrotask(() => requestAnimationFrame(indent));
   };
   const TYPING = /(^|\s)label:(\S*)$/i;
@@ -173,7 +173,7 @@ function SearchField() {
   const complete = (label: string, focused: boolean): void => {
     input.value = input.value.replace(TYPING, '$1');
     setPartial(null);
-    if (label !== '' && !chips().includes(label)) setLabels([...chips(), label], focused && input.value === '');
+    if (label !== '' && !chips().includes(label)) setLabels([...chips(), label], focused && input.value === '' ? chips().length : null);
     onInput();
   };
 
@@ -183,11 +183,10 @@ function SearchField() {
     if (written) {
       input.value = input.value.slice(0, written.index) + written[1];
       const label = asLabel(written[2]!);
-      if (label !== '' && !chips().includes(label)) setLabels([...chips(), label], false);
+      if (label !== '' && !chips().includes(label)) setLabels([...chips(), label], null);
     }
     const typing = input.selectionStart === input.value.length ? TYPING.exec(input.value) : null;
     setPartial(typing ? typing[2]!.toLowerCase() : null);
-    if (input.value !== '') setOnChip(false);
     const q = query();
     const mine = ++asked;
     armed = null;
@@ -210,27 +209,35 @@ function SearchField() {
     }
     if (chips().length === 0 || e.metaKey || e.ctrlKey || e.altKey) return false;
     const atStart = input.selectionStart === 0 && input.selectionEnd === 0;
-    if (!onChip()) {
-      // Back onto the chip: the caret is right after it again.
-      if (atStart && (e.key === 'Backspace' || e.key === 'ArrowLeft')) return setOnChip(true), true;
+    const at = chipAt();
+    if (at === null) {
+      // Back onto the last chip: the caret is right after it again.
+      if (atStart && (e.key === 'Backspace' || e.key === 'ArrowLeft')) return setChipAt(chips().length - 1), true;
       return false;
     }
-    const last = chips().at(-1)!;
+    const label = chips()[at]!;
+    const rest = chips().filter((_, i) => i !== at);
     if (e.key === 'Backspace') {
-      setLabels(chips().slice(0, -1), true);
+      // Erased: the caret is right after the one before, or on the one that is now first.
+      setLabels(rest, at > 0 ? at - 1 : 0);
       onInput();
-    } else if (e.key === ' ' || e.key === 'ArrowRight') {
-      setOnChip(false);
+    } else if (e.key === 'ArrowLeft') {
+      setChipAt(Math.max(at - 1, 0));
+    } else if (e.key === 'ArrowRight') {
+      // Past the last chip is the text.
+      setChipAt(at < chips().length - 1 ? at + 1 : null);
+    } else if (e.key === ' ') {
+      setChipAt(null);
     } else if (e.key.length === 1) {
       // A letter: the chip is text again, with the letter added, and is being edited.
-      const rest = input.value;
-      setLabels(chips().slice(0, -1), false);
-      input.value = `label:${last}${e.key}${rest === '' ? '' : ` ${rest}`}`;
-      const caret = `label:${last}${e.key}`.length;
+      const after = input.value;
+      setLabels(rest, null);
+      input.value = `label:${label}${e.key}${after === '' ? '' : ` ${after}`}`;
+      const caret = `label:${label}${e.key}`.length;
       input.setSelectionRange(caret, caret);
       onInput();
       // With text after it the caret is not at the end, but it is this label that is being typed.
-      setPartial(`${last}${e.key}`.toLowerCase());
+      setPartial(`${label}${e.key}`.toLowerCase());
     } else return false;
     return true;
   };
@@ -239,7 +246,8 @@ function SearchField() {
     api.search(q.trim()).then(
       (found) => {
         if (mine !== asked) return;
-        applyChats(found.chats);
+        // Whoever was found comes with their other chats, so each row is the whole person.
+        applyChats([...found.chats, ...found.people]);
         answered = mine;
         show(found, 0);
       },
@@ -315,7 +323,19 @@ function SearchField() {
         <Show when={chips().length > 0}>
           <span ref={chipsEl} class="chips">
             <For each={chips()} keyed={false}>
-              {(label, i) => <span class={{ tag: true, focused: onChip() && i === chips().length - 1 }}>{label()}</span>}
+              {(label, i) => (
+                <span
+                  class={{ tag: true, focused: chipAt() === i }}
+                  onMouseDown={(e) => {
+                    // The caret goes onto the chip; the keys stay with the bar.
+                    e.preventDefault();
+                    input.focus();
+                    setChipAt(i);
+                  }}
+                >
+                  {label()}
+                </span>
+              )}
             </For>
           </span>
         </Show>
@@ -326,9 +346,13 @@ function SearchField() {
           dir="auto"
           spellcheck={false}
           autocapitalize="off"
-          onInput={onInput}
+          onInput={() => {
+            // Text arriving any other way than a key the chips took (a paste, say) is typed into the text.
+            setChipAt(null);
+            onInput();
+          }}
           onKeyDown={onKeyDown}
-          onMouseDown={() => setOnChip(false)}
+          onMouseDown={() => setChipAt(null)}
         />
       </div>
       <Show when={offered().length > 0}>

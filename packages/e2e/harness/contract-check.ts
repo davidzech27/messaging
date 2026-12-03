@@ -300,15 +300,30 @@ export class ContractChecker {
     this.run(where, (out) => this.messageIn(v, 'Message', out, where));
   }
 
+  /** `people`: chats of the same people as the listed ones, never one of them, each sharing an identity key with someone. */
+  private peopleIn(listed: Chat[], people: Chat[], p: string, out: string[], where: string): void {
+    const ids = new Set(listed.map((c) => c?.id));
+    // How many of these chats carry each key: someone's other chat shares at least one key with another of them.
+    const carried = new Map<string, number>();
+    for (const c of [...listed, ...people]) for (const k of new Set(c?.identity ?? [])) carried.set(k, (carried.get(k) ?? 0) + 1);
+    people.forEach((c, i) => {
+      this.chatIn(c, `${p}.people[${i}]`, out, 'null', where);
+      if (ids.has(c?.id)) out.push(`${p}.people[${i}]: ${show(c.id)} is also listed, or is there twice`);
+      ids.add(c?.id);
+      if (c?.kind !== 'dm' || !(c.identity ?? []).some((k) => (carried.get(k) ?? 0) > 1)) out.push(`${p}.people[${i}]: ${show(c?.id)} is nobody's other chat`);
+    });
+  }
+
   chatsPage(v: unknown, where: string): void {
     this.run(where, (out) => {
-      obj({ items: arr(() => {}), nextCursor: nullable(nonEmptyStr), seq: count })(v, 'ChatsPage', out);
+      obj({ items: arr(() => {}), nextCursor: nullable(nonEmptyStr), seq: count, people: arr(() => {}) })(v, 'ChatsPage', out);
       if (out.length) return;
       const page = v as ChatsPage;
       page.items.forEach((c, i) => {
         this.chatIn(c, `ChatsPage.items[${i}]`, out, 'null', where);
         if (typeof c?.rev === 'number' && c.rev > page.seq) out.push(`ChatsPage.items[${i}].rev ${c.rev} exceeds the page's seq ${page.seq}`);
       });
+      this.peopleIn(page.items, page.people, 'ChatsPage', out, where);
     });
   }
 
@@ -329,10 +344,11 @@ export class ContractChecker {
 
   search(v: unknown, where: string): void {
     this.run(where, (out) => {
-      obj({ chats: arr(() => {}), messages: arr(() => {}) })(v, 'SearchResponse', out);
+      obj({ chats: arr(() => {}), messages: arr(() => {}), people: arr(() => {}) })(v, 'SearchResponse', out);
       if (out.length) return;
       const res = v as SearchResponse;
       res.chats.forEach((c, i) => this.chatIn(c, `SearchResponse.chats[${i}]`, out, 'null', where));
+      this.peopleIn(res.chats, res.people, 'SearchResponse', out, where);
       res.messages.forEach((hit, i) => {
         const p = `SearchResponse.messages[${i}]`;
         obj({ message: () => {}, chat: obj({ id: nonEmptyStr, title: str, network: str }) })(hit, p, out);

@@ -161,13 +161,17 @@ label typed in full becomes one at the space). A label written is a chip at the
 start of the bar, and only people carrying every chip are found; a name typed
 after narrows within them. The chip the caret is right after is the focused
 one (the grey of a focused bubble): a letter makes it text again and edits it,
-Backspace erases it, a space moves past it. Backspace at the very start of the
-text goes back onto the last chip.
+Backspace erases it, a space moves past it. Backspace or Left at the very start
+of the text goes back onto the last chip; Left and Right then move the caret
+from chip to chip (Right past the last is the text again), and a click on a
+chip puts the caret on it.
 
 - Chats Beeper itself has merged are that person's platforms too: core lists
   each member as its own chat and ties them with a `merge:` identity key.
-- Not yet: a person's other chat only joins the row once the list has paged it
-  in. Only the last chip in the search bar can be focused. Unverified against
+- Who is the same person is worked out in core, over every chat it holds, and
+  a list page or a search result always comes with the other chats of the
+  people in it: a row is the whole person however far the list has been paged.
+- Unverified against
   a real Beeper: whether a merged person's member chats carry their own
   archive and unread state, and whether Beeper accepts a send to a member.
 

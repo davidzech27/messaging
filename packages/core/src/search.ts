@@ -17,7 +17,7 @@ export class Search {
    * Two searches, never mixed. Without `chatId`: chats, by who is in them. With it: the
    * messages of that chat (a list id; a merged chat's members are all searched).
    */
-  run(q: string, limit: number, chatId: string | null = null): SearchResponse {
+  run(q: string, limit: number, chatId: string | null = null): Omit<SearchResponse, 'people'> {
     if (chatId === null) {
       // `label:xxx` words narrow the chats to those carrying every such label; the rest is who to find.
       const words = q.trim().split(/\s+/).filter(Boolean);

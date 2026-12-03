@@ -51,7 +51,8 @@ export function loadList(more = false): void {
     'list',
     () => api.chats('inbox', more ? page.nextCursor : null),
     (res) => {
-      applyChats(res.items);
+      // A page comes with the other chats of the people on it, wherever those are in the list.
+      applyChats([...res.items, ...res.people]);
       const last = res.items[res.items.length - 1];
       paging.set({
         loaded: true,
@@ -142,8 +143,13 @@ function onHello(status: Status, fresh: boolean): void {
 
 function onEvent(ev: SequencedEvent): void {
   switch (ev.type) {
-    case 'chat.upserted':
-      return applyChats([ev.chat]);
+    case 'chat.upserted': {
+      // A chat seen for the first time may be someone already known on another network: ask core for the rest of them.
+      const fresh = !chats.get().has(ev.chat.id) && ev.chat.identity.length > 0;
+      applyChats([ev.chat]);
+      if (fresh) api.person(ev.chat.id).then((person) => applyChats(person.chats), () => {});
+      return;
+    }
     case 'chat.removed':
       return removeChat(ev.chatId);
     case 'message.upserted':

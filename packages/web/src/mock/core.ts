@@ -22,7 +22,7 @@ import type {
   View,
 } from '@bxs/contract';
 import { fuzzyMatch, fuzzyQuery } from '@bxs/contract';
-import { compareChats, oneLine } from '../model.ts';
+import { compareChats, oneLine, peopleOf } from '../model.ts';
 import { blank, viewOf, type SeededChat } from './seed.ts';
 
 export interface Reply {
@@ -258,6 +258,8 @@ export class MockCore {
     switch (route) {
       case 'GET chats/:chat':
         return ok({ ...chat, participants: this.people.get(chat.id) ?? [] });
+      case 'GET chats/:chat/person':
+        return ok({ chats: peopleOf(this.chats.values()).get(chat.id) ?? [chat] });
       case 'PATCH chats/:chat':
         return this.patchChat(chat, obj as ChatPatch);
       case 'POST chats/:chat/open-in-beeper':
@@ -311,6 +313,7 @@ export class MockCore {
       items,
       nextCursor: all.length > limit && last ? `${last.lastActivity}|${encodeURIComponent(last.id)}` : null,
       seq: this.seq,
+      people: this.alongside(items),
     };
     return ok(page);
   }
@@ -464,7 +467,27 @@ export class MockCore {
    * As core, two searches never mixed. Without a chat: chats by who is in them, best first.
    * With one: its messages, word for word first (newest first), then near misses (best first).
    */
+  /** The other chats of the same people as these (see Chat.identity), as core sends them. */
+  private alongside(listed: readonly Chat[]): Chat[] {
+    const groups = peopleOf(this.chats.values());
+    const have = new Set(listed.map((c) => c.id));
+    const out: Chat[] = [];
+    for (const chat of listed) {
+      for (const other of groups.get(chat.id) ?? []) {
+        if (have.has(other.id)) continue;
+        have.add(other.id);
+        out.push(other);
+      }
+    }
+    return out;
+  }
+
   private search(q: string, limit: number, chatId: string | null): SearchResponse {
+    const found = this.find(q, limit, chatId);
+    return { ...found, people: this.alongside(found.chats) };
+  }
+
+  private find(q: string, limit: number, chatId: string | null): Omit<SearchResponse, 'people'> {
     if (chatId === null) {
       const words = q.trim().split(/\s+/).filter(Boolean);
       const labels = words.filter((w) => /^label:./i.test(w)).map((w) => w.slice(6).toLowerCase());

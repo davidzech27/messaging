@@ -90,15 +90,15 @@ describe('search (contract section 6)', () => {
       (await rig.call('GET', `/api/search?q=${encodeURIComponent(q)}${chat ? `&chat=${chat}` : ''}`)).body;
     const texts = async (q: string, chat: string) => (await search(q, chat)).messages.map((h: { message: { text: string } }) => h.message.text);
     const ids = async (q: string) => (await search(q)).chats.map((c: { id: string }) => c.id);
-    expect(await search('  ')).toEqual({ chats: [], messages: [] });
-    expect(await search('', 'dana')).toEqual({ chats: [], messages: [] });
+    expect(await search('  ')).toEqual({ chats: [], messages: [], people: [] });
+    expect(await search('', 'dana')).toEqual({ chats: [], messages: [], people: [] });
 
     // Without a chat: chats, by who is in them. Never messages.
     expect(await ids('dan')).toEqual(['dana']);
     expect(await ids('harbor str')).toEqual(['club']);
     expect(await ids('street harbor')).toEqual(['club']);
     expect((await search('dinner')).messages).toEqual([]);
-    expect(await search('dinner')).toEqual({ chats: [], messages: [] });
+    expect(await search('dinner')).toEqual({ chats: [], messages: [], people: [] });
     // A typo in the name, and initials; nonsense finds nothing.
     expect(await ids('whitlcok')).toEqual(['dana']);
     expect(await ids('dw')).toEqual(['dana']);

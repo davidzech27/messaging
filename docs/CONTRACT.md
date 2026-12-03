@@ -208,6 +208,13 @@ are the same person on two networks; web shows them as one row with a tab per
 chat. It is a property of the chat alone, so it changes only when that chat
 does. Empty for groups.
 
+**A person's chats arrive together.** core works out who is the same person
+(DMs sharing any identity key, through each other too) over every listed chat,
+whatever its view. `ChatsPage.people` and `SearchResponse.people` carry the
+other chats of the people in `items` / `chats`, never one of those; `GET
+/api/chats/{id}/person` gives every chat of one person, itself included. A UI
+that has just learned of a chat from the stream asks that once.
+
 **What the user keeps.** `Chat.notes` and `Chat.labels` are the user's own,
 set with `PATCH` (`notes`, `labels`) and kept by core alone: like `draft` they
 never reach a network and never make a chat `localOnly`. `linkWith` (another

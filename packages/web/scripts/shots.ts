@@ -1861,6 +1861,23 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('Backspace', 'Backspace', 'Backspace');
   await type('label:friend ');
   await expect('a label typed in full becomes a chip at the space; two labels mean both', async () => (await chipsIn()) === 'work|friend' && (await bar()) === '' && (await found()) === 'Tobias Renner');
+  await press('ArrowLeft', 'ArrowLeft');
+  await expect('the caret can go onto any chip, not only the last: left from the text, and left again', async () => (await chipsIn()) === 'work*|friend');
+  await page.mouse.click(...(await page.evaluate(() => {
+    const r = [...document.querySelectorAll('.finder > .chips > .tag')].pop()!.getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2] as [number, number];
+  })));
+  await expect('a click on a chip puts the caret on it, and the keys stay with the bar', async () => (await chipsIn()) === 'work|friend*' && (await focused()) === 'INPUT');
+  await press('ArrowLeft', 'ArrowRight', 'ArrowRight');
+  await expect('right past the last chip is the text again', async () => (await chipsIn()) === 'work|friend');
+  await press('ArrowLeft', 'ArrowLeft', 'Backspace');
+  await expect('Backspace on the first chip erases that one, and the caret is on the one now first', async () => (await chipsIn()) === 'friend*' && (await found()).includes('Tobias Renner') && !(await found()).includes('Hanna Sato'));
+  await type('s');
+  await expect('a letter on it edits it', async () => (await chipsIn()) === '' && (await bar()) === 'label:friends');
+  await press('Backspace', 'Enter', 'Backspace');
+  await expect('completed, then erased: nothing is left', async () => (await chipsIn()) === '' && (await bar()) === '');
+  await type('label:work label:friend ');
+  await expect('both written again', async () => (await chipsIn()) === 'work|friend' && (await found()) === 'Tobias Renner');
   await press('Backspace');
   await expect('Backspace from just past a chip goes back onto it', async () => (await chipsIn()) === 'work|friend*');
   await press('Backspace');

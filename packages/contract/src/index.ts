@@ -279,6 +279,16 @@ export interface ChatsPage {
   /** Pass back as ?cursor= to continue. null = end. */
   nextCursor: string | null;
   seq: number;
+  /**
+   * The other chats of the people in `items` (see Chat.identity), whatever view
+   * they are in: a person's chats always arrive together. Never one of `items`.
+   */
+  people: Chat[];
+}
+
+/** GET /api/chats/{id}/person: every chat of this chat's person, itself included. */
+export interface PersonResponse {
+  chats: Chat[];
 }
 
 export interface MessagesPage {
@@ -361,6 +371,8 @@ export interface SearchHit {
 export interface SearchResponse {
   /** Chats whose title, participants or handle match. Best first. Max `limit`. */
   chats: Chat[];
+  /** The other chats of the people in `chats`, as in ChatsPage.people. Never one of `chats`. */
+  people: Chat[];
   /**
    * The chat's messages whose text matches. Those that match word for word come first,
    * newest first; then the near misses (see `fuzzyMatch`), best first. Max `limit`.
@@ -462,6 +474,8 @@ export const routes = {
    * to chats carrying that label (every such word), and may stand alone. With
    * `chatId`: that chat's messages.
    */
+  /** GET → PersonResponse. */
+  person: (chatId: string) => `/api/chats/${encodeURIComponent(chatId)}/person`,
   /** GET → LabelsResponse. */
   labels: () => '/api/labels',
   search: (q: string, limit?: number, chatId?: string) => {

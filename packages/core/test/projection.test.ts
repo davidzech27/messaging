@@ -302,6 +302,42 @@ describe('chats Beeper has merged are one person on several platforms', () => {
     expect((await rig.thread('im')).some((m) => m.text === 'to dana')).toBe(false);
   });
 
+  test("a person's chats arrive together: a page, or a search, comes with the other chats of the people in it", async () => {
+    const people = (name: string, phone?: string) => ({ participants: { items: [{ id: ME, fullName: 'Me', isSelf: true }, { id: `@${name}:x`, fullName: name, ...(phone ? { phoneNumber: phone } : {}) }], total: 2, hasMore: false } });
+    const rig = await makeRig({
+      seed: (b) => {
+        // One person on three networks: the name ties two, a phone number ties the third to one of those.
+        b.addChat('old', { network: 'Instagram', title: 'Marcus', ...people('Marcus Bell') });
+        b.addMessage('old', 'long ago');
+        b.addChat('archived', { network: 'WhatsApp', title: 'M', isArchived: true, ...people('M', '+1 415 555 0100') });
+        b.addMessage('archived', 'filed');
+        for (const id of ['x', 'y']) {
+          b.addChat(id);
+          b.addMessage(id, id);
+        }
+        b.addChat('new', { network: 'Signal', title: 'Marcus', ...people('Marcus Bell', '4155550100') });
+        b.addMessage('new', 'just now');
+      },
+    });
+    // The first page holds only the newest of the three; the others come along, whatever their view.
+    const page = (await rig.call('GET', '/api/chats?view=inbox&limit=1')).body;
+    expect(page.items.map((c: { id: string }) => c.id)).toEqual(['new']);
+    expect(page.people.map((c: { id: string }) => c.id).sort()).toEqual(['archived', 'old']);
+    // A page that holds all of someone brings nothing along, and nobody twice.
+    const all = (await rig.call('GET', '/api/chats?view=inbox&limit=50')).body;
+    expect(all.people.map((c: { id: string }) => c.id)).toEqual(['archived']);
+    // Found by one name, the person comes whole.
+    const found = (await rig.call('GET', '/api/search?q=marcus')).body;
+    expect(found.chats.map((c: { id: string }) => c.id).sort()).toEqual(['new', 'old']);
+    expect(found.people.map((c: { id: string }) => c.id)).toEqual(['archived']);
+    // Asked for by any one of their chats.
+    expect((await rig.call('GET', '/api/chats/archived/person')).body.chats.map((c: { id: string }) => c.id).sort()).toEqual(['archived', 'new', 'old']);
+    expect((await rig.call('GET', '/api/chats/x/person')).body.chats.map((c: { id: string }) => c.id)).toEqual(['x']);
+    // Split off, a chat is nobody's other chat any more.
+    await rig.call('PATCH', '/api/chats/old', { split: true });
+    expect((await rig.call('GET', '/api/chats?view=inbox&limit=1')).body.people.map((c: { id: string }) => c.id)).toEqual(['archived']);
+  });
+
   test('a merge learned of later ties the members together then, and one undone unties them', async () => {
     const rig = await makeRig({
       seed: (b) => {

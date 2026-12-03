@@ -1,3 +1,4 @@
+import { People } from './people.ts';
 import { CONTRACT_VERSION, type Mode, type Settings, type SettingsPatch, type Status } from '@bxs/contract';
 import { type BeeperPort, noTokenPort } from './beeper/port.ts';
 import { sdkPort } from './beeper/sdk.ts';
@@ -45,6 +46,7 @@ export class Core {
   readonly sender: Sender;
   readonly outbox: Outbox;
   readonly triage: Triage;
+  readonly people: People;
   readonly messages: Messages;
   readonly threads: Threads;
   readonly search: Search;
@@ -73,6 +75,7 @@ export class Core {
       store, ops, gate, port, sync, ingest, sender, log, expiryMs: config.sendExpiryMs, retryBaseMs,
     }));
     this.triage = new Triage(store, ops);
+    this.people = new People(store);
     this.messages = new Messages(store, ops, gate, projector.isSelf, () => this.settings().undoSendMs);
     this.threads = new Threads(store, sync);
     this.search = new Search(store, sync);
