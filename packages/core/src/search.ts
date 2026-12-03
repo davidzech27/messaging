@@ -18,10 +18,17 @@ export class Search {
    * messages of that chat (a list id; a merged chat's members are all searched).
    */
   run(q: string, limit: number, chatId: string | null = null): SearchResponse {
+    if (chatId === null) {
+      // `label:xxx` words narrow the chats to those carrying every such label; the rest is who to find.
+      const words = q.trim().split(/\s+/).filter(Boolean);
+      const labels = words.filter((w) => /^label:./i.test(w)).map((w) => w.slice(6).toLowerCase());
+      const rest = words.filter((w) => !/^label:/i.test(w)).join(' ');
+      if (rest === '' && labels.length === 0) return { chats: [], messages: [] };
+      return { chats: this.chats(rest === '' ? null : fuzzyQuery(rest), limit, labels), messages: [] };
+    }
     const trimmed = q.trim();
     if (trimmed === '') return { chats: [], messages: [] };
     const query = fuzzyQuery(trimmed);
-    if (chatId === null) return { chats: this.chats(query, limit), messages: [] };
     const messages = this.messages(trimmed, query, limit, this.store.sources(chatId));
     // Beeper's own search fills the index in the background; the next keystroke sees it. Never waited for.
     this.sync.searchRemote(trimmed);
@@ -29,12 +36,21 @@ export class Search {
   }
 
   /** From the local store only: this is what jump-to-chat types against. */
-  private chats(query: FuzzyQuery, limit: number): Chat[] {
+  private chats(query: FuzzyQuery | null, limit: number, labels: string[] = []): Chat[] {
     const rows = this.store.sql
       .query<ChatRow & { search_text: string }, []>('SELECT * FROM chats WHERE proj IS NOT NULL ORDER BY last_activity DESC, id')
       .all();
     const scored: { row: ChatRow; score: number }[] = [];
     for (const row of rows) {
+      if (labels.length > 0) {
+        const has = new Set<string>(row.labels ? (JSON.parse(row.labels) as string[]) : []);
+        if (!labels.every((l) => has.has(l))) continue;
+      }
+      // Labels alone: everyone carrying them, the most recent first.
+      if (!query) {
+        scored.push({ row, score: 0 });
+        continue;
+      }
       const [title = '', people = ''] = row.search_text.split('\n');
       // The title counts double, and its first word a little more; the people in it, and how they are reached, are a fallback.
       const inTitle = fuzzyMatch(query, title, { initials: true });

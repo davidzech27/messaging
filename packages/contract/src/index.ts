@@ -79,7 +79,8 @@ export interface Chat {
    * What the other person in a DM is known by, as opaque keys: their phone
    * numbers and emails, and their full name when it is two words or more. Two
    * DMs that share any key are the same person on two networks, and the UI shows
-   * them as one row. Empty for groups, and when nothing is known.
+   * them as one row. Empty for groups, when nothing is known, and for a DM the
+   * user has split off. A link made by the user is one more key (`link:`).
    */
   identity: string[];
   view: View;
@@ -96,6 +97,10 @@ export interface Chat {
   lowPriority: boolean;
   /** Composer draft, stored by core only (never sent to Beeper). */
   draft: string | null;
+  /** The user's own note about this chat's person. Stored by core only. '' when there is none. */
+  notes: string;
+  /** The user's own labels: lower-case single words (letters, digits, hyphens). Stored by core only. */
+  labels: string[];
   can: ChatCan;
   participantCount: number;
   /**
@@ -299,6 +304,25 @@ export interface ChatPatch {
   lowPriority?: boolean;
   /** '' and null both clear. */
   draft?: string | null;
+  /** '' clears. Never leaves core. */
+  notes?: string;
+  /** Replaces the labels. Each is a lower-case single word: letters, digits, hyphens. Never leaves core. */
+  labels?: string[];
+  /**
+   * The id of another DM: the two are from now on the same person (they share
+   * an identity key of core's making), whatever else is known. Never leaves core.
+   */
+  linkWith?: string;
+  /**
+   * true: this DM stands alone, sharing no identity key with any other (its
+   * identity is empty), until it is linked again or this is set false.
+   */
+  split?: boolean;
+}
+
+/** GET /api/labels: every label in use, the most used first. */
+export interface LabelsResponse {
+  labels: string[];
 }
 
 export interface SendMessageRequest {
@@ -434,8 +458,12 @@ export const routes = {
 
   /**
    * GET → SearchResponse. limit 1–50, default 20. Empty q → empty result.
-   * Without `chatId`: chats, by who is in them. With it: that chat's messages.
+   * Without `chatId`: chats, by who is in them; a word `label:xxx` narrows them
+   * to chats carrying that label (every such word), and may stand alone. With
+   * `chatId`: that chat's messages.
    */
+  /** GET → LabelsResponse. */
+  labels: () => '/api/labels',
   search: (q: string, limit?: number, chatId?: string) => {
     const p = new URLSearchParams({ q });
     if (limit) p.set('limit', String(limit));

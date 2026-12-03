@@ -15,6 +15,9 @@ import {
   inbox,
   lastAction,
   pinned,
+  merging,
+  profileAt,
+  profileShown,
   prompt,
   reacting,
   rememberTab,
@@ -26,6 +29,7 @@ import {
   focusedChatId,
   focusedMessage,
   shownChatId,
+  showProfile,
   tabsOf,
   threadRoot,
 } from './ui/state.ts';
@@ -49,6 +53,7 @@ function follow(): void {
   if (next === shown) return;
   shown = next;
   focusedMessage.set(null);
+  profileAt.set(null);
   threadRoot.set(null);
   chatSearch.set(null);
   replyTo.set(null);
@@ -99,27 +104,43 @@ export function focusChat(chatId: string): void {
 }
 
 /**
- * Shift+H / Shift+L: to the person's previous or next platform (their chats, the
- * most recently active first). From among the messages, focus stays among the
- * messages, on the newest there; otherwise it is on the row.
+ * Shift+H / Shift+L: to the previous or next tab of whoever is on screen, round
+ * and round: their platforms (their chats, the most recently active first), then
+ * their profile. Between platforms, from among the messages, focus stays among
+ * the messages, on the newest there; otherwise it is on the row.
  */
 export function moveTab(delta: -1 | 1): void {
   const from = shownChatId();
   if (from === null || search.get() || chatSearch.get() || help.get()) return;
   const group = tabsOf(from);
-  const to = group[group.findIndex((c) => c.id === from) + delta];
-  if (to) showTab(to.id);
+  if (group.length === 0) return;
+  const stops = group.length + 1;
+  const at = profileShown(from) ? group.length : group.findIndex((c) => c.id === from);
+  const to = (at + delta + stops) % stops;
+  if (to === group.length) openProfile(from);
+  else showTab(group[to]!.id);
 }
 
 /** To this platform of the person on screen. */
 export function showTab(chatId: string): void {
-  if (chatId === shownChatId()) return;
-  const among = focusedMessage.get() !== null;
+  const profile = profileShown(chatId);
+  if (chatId === shownChatId() && !profile) return;
+  const among = focusedMessage.get() !== null && !profile;
   closeChatSearch();
+  profileAt.set(null);
+  showProfile(chatId, false);
   focusChat(chatId);
   focusRow();
   const newest = among ? shownMessages(threads.get().get(chatId)?.messages ?? []).at(-1) : undefined;
   if (newest) focusMessage(newest.id, 'series');
+}
+
+/** To the profile of the person (or group) on screen: the tab after their platforms. Focus is on the row. */
+export function openProfile(chatId: string): void {
+  closeChatSearch();
+  focusRow();
+  profileAt.set(null);
+  showProfile(chatId, true);
 }
 
 // ───────────────────────────── Jumps (Ctrl+O / Ctrl+I) ─────────────────────────────
@@ -370,13 +391,15 @@ export function closeSearch(keep: boolean): void {
   const chatId = shownChatId();
   if (keep && chatId !== null) focusChat(chatId);
   search.set(null);
+  merging.set(null);
 }
 
 // ───────────────────────────── Search within the chat ─────────────────────────────
 
 export function openChatSearch(): void {
   const chatId = shownChatId();
-  if (chatId === null || search.get() || help.get() || chatSearch.get()) return;
+  // A profile has no messages on screen to search.
+  if (chatId === null || search.get() || help.get() || chatSearch.get() || profileShown(chatId)) return;
   prompt.set(null);
   chatSearch.set({ chatId, query: '', hits: [], at: -1, from: whereFocusIs() });
 }

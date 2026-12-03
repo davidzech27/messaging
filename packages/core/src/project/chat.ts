@@ -269,7 +269,8 @@ export function projectChat(store: Store, ops: Ops, unit: Unit | null, row: Chat
     network: networks.length > 0 ? networks.join(' + ') : (own.network ?? ''),
     avatar: picture ? avatarUrl(row.id, picture) : null,
     handle: other?.username || other?.phoneNumber || other?.email || null,
-    identity: kind === 'dm' ? identityOf(raws) : [],
+    // Split off by the user: alone. Linked by the user: one more key, of core's making.
+    identity: kind !== 'dm' || row.split ? [] : [...identityOf(raws), ...(row.link ? [`link:${row.link}`] : [])],
     view,
     lastActivity,
     preview: previewOf(newest),
@@ -280,6 +281,8 @@ export function projectChat(store: Store, ops: Ops, unit: Unit | null, row: Chat
     muted: flags.muted,
     lowPriority: flags.low,
     draft: row.draft || null,
+    notes: row.notes ?? '',
+    labels: parseJson<string[]>(row.labels) ?? [],
     can: canOf(capsFrom, own.isReadOnly === true || target?.isReadOnly === true),
     participantCount: Math.max(own.participants?.total ?? 0, people.length),
     participants: null,

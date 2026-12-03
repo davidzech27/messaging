@@ -16,7 +16,8 @@ import {
   type Threads,
   tabLabel,
 } from '../model.ts';
-import { closeChatSearch, enterThread, focusChatHit, focusMessage, showTab } from '../nav.ts';
+import { closeChatSearch, enterThread, focusChatHit, focusMessage, openProfile, showTab } from '../nav.ts';
+import { Profile } from './Profile.tsx';
 import { chats, status, threads } from '../store.ts';
 import { loadThread } from '../sync.ts';
 import { clock, separator } from '../time.ts';
@@ -25,7 +26,7 @@ import { Back } from './Glyph.tsx';
 import { atBottom, followBottom, isComposing, revealMessage, revealSeries } from './dom.ts';
 import { MessageBox } from './MessageBox.tsx';
 import { Glyph, ReactionPicker } from './Reactions.tsx';
-import { chatSearch, editsShown, focusedMessage, now, pinned, reacting, revealBy, tabsOf, threadRoot, times, unsending, type ChatSearch } from './state.ts';
+import { chatSearch, editsShown, focusedMessage, now, pinned, profileShown, reacting, revealBy, tabsOf, threadRoot, times, unsending, type ChatSearch } from './state.ts';
 
 const NONE: readonly Message[] = [];
 const TYPE_AHEAD_MS = 60;
@@ -44,6 +45,8 @@ export function Thread(props: { chatId: string }) {
   const chat = createMemo(() => chats.get().get(chatId));
   const messages = createMemo(() => shown(threads.get().get(chatId)?.messages ?? NONE));
   const group = createMemo(() => chat()?.kind === 'group');
+  /** The profile tab is showing: it lies over the messages, and there is no message box. */
+  const profile = createMemo(() => profileShown(chatId));
   const live = createMemo(() => status.get()?.mode === 'live');
   const replies = createMemo(() => threadsOf(messages()));
   const focusedThread = createMemo(() => threadMessages(messages(), threadRoot.get()));
@@ -69,7 +72,7 @@ export function Thread(props: { chatId: string }) {
   };
 
   return (
-    <main class={['thread', { times: times.get(), threaded: focusedThread() !== null || finding(), tabbed: tabsOf(chatId).length > 1 }]}>
+    <main class={['thread', { times: times.get(), threaded: focusedThread() !== null || finding(), profiled: profile() }]}>
       <Show when={find()} fallback={<Show when={chat()}>{(c) => <Head chat={c()} />}</Show>}>
         <FindBar chatId={chatId} />
       </Show>
@@ -90,8 +93,11 @@ export function Thread(props: { chatId: string }) {
         >
           {(s) => <Found search={s()} group={group()} live={live()} />}
         </Show>
+        <Show when={profile()}>
+          <Profile chatId={chatId} />
+        </Show>
       </div>
-      <Show when={chat()?.can.send}>
+      <Show when={chat()?.can.send && !profile()}>
         <MessageBox chatId={chatId} />
       </Show>
     </main>
@@ -112,28 +118,36 @@ function Head(props: { chat: Chat }) {
 }
 
 /**
- * The platforms of the person on screen, in a pill floating over the top of the
- * thread: one tab per chat of theirs, the most recently active first, the one
- * showing in the grey of a focused bubble, a dot on any with something unread.
- * Only for someone reached on more than one. While search within the chat is on
+ * The tabs of whoever is on screen, in a pill floating over the top of the
+ * thread: one per platform (a chat of theirs; the most recently active first),
+ * then their profile. The one showing is in the grey of a focused bubble; a dot
+ * marks a platform with something unread. While search within the chat is on
  * something it found, the pill says which platform that message is on.
  */
 function Tabs(props: { chatId: string }) {
   const group = createMemo(() => tabsOf(props.chatId));
-  const on = (): string => {
+  const hit = (): string | undefined => {
     const s = chatSearch.get();
-    return (s && s.at >= 0 ? s.hits[s.at]?.chatId : undefined) ?? props.chatId;
+    return s && s.at >= 0 ? s.hits[s.at]?.chatId : undefined;
   };
+  const profile = (): boolean => hit() === undefined && profileShown(props.chatId);
   return (
-    <Show when={group().length > 1}>
+    <Show when={group().length > 0}>
       <nav class="tabs">
         <For each={group()} keyed={(c) => c.id}>
           {(c) => (
-            <span class={{ tab: true, on: c().id === on(), unread: c().unread }} onMouseDown={(e) => e.preventDefault()} onClick={() => showTab(c().id)}>
+            <span
+              class={{ tab: true, on: !profile() && c().id === (hit() ?? props.chatId), unread: c().unread }}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => showTab(c().id)}
+            >
               {tabLabel(c(), group())}
             </span>
           )}
         </For>
+        <span class={{ tab: true, on: profile() }} onMouseDown={(e) => e.preventDefault()} onClick={() => openProfile(props.chatId)}>
+          Profile
+        </span>
       </nav>
     </Show>
   );

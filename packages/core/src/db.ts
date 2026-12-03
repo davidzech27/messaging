@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS chats (
   history_complete INTEGER NOT NULL DEFAULT 0,
   refreshed_at INTEGER NOT NULL DEFAULT 0,
   draft TEXT,
+  notes TEXT,
+  labels TEXT,
+  link TEXT,
+  split INTEGER NOT NULL DEFAULT 0,
   proj TEXT,
   rev INTEGER NOT NULL DEFAULT 0,
   view TEXT,
@@ -113,6 +117,11 @@ export function openDb(path: string): Db {
   // Databases made before edit history was kept.
   const columns = sql.query<{ name: string }, []>('PRAGMA table_info(messages)').all();
   if (!columns.some((c) => c.name === 'versions')) sql.run('ALTER TABLE messages ADD COLUMN versions TEXT');
+  // Databases made before notes, labels and people were kept.
+  const chatColumns = new Set(sql.query<{ name: string }, []>('PRAGMA table_info(chats)').all().map((c) => c.name));
+  for (const [name, type] of [['notes', 'TEXT'], ['labels', 'TEXT'], ['link', 'TEXT'], ['split', 'INTEGER NOT NULL DEFAULT 0']] as const) {
+    if (!chatColumns.has(name)) sql.run(`ALTER TABLE chats ADD COLUMN ${name} ${type}`);
+  }
   let fts = true;
   try {
     sql.run(`CREATE VIRTUAL TABLE IF NOT EXISTS msg_fts USING fts5(text, tokenize = 'unicode61 remove_diacritics 2')`);

@@ -67,6 +67,8 @@ export class MockCore {
   private settings: Settings = { undoSendMs: 0 };
   private readonly chats = new Map<string, Chat>();
   private readonly people = new Map<string, Participant[]>();
+  /** What each chat's person is known by naturally, for undoing a split. */
+  private readonly known = new Map<string, string[]>();
   /** Per chat, sortKey ascending. */
   private readonly messages = new Map<string, Message[]>();
   private readonly sinks = new Set<Sink>();
@@ -83,6 +85,7 @@ export class MockCore {
   constructor(seeded: SeededChat[]) {
     for (const { chat, participants, messages } of seeded) {
       this.people.set(chat.id, participants);
+      this.known.set(chat.id, chat.identity);
       this.messages.set(chat.id, messages);
       for (const m of messages) m.rev = ++this.seq;
       this.chats.set(chat.id, { ...chat, rev: ++this.seq });
@@ -237,6 +240,11 @@ export class MockCore {
         if (typeof ms === 'number') this.settings.undoSendMs = ms;
         return ok(this.commitStatus());
       }
+      case 'GET labels': {
+        const uses = new Map<string, number>();
+        for (const c of this.chats.values()) for (const l of c.labels) uses.set(l, (uses.get(l) ?? 0) + 1);
+        return ok({ labels: [...uses].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([l]) => l) });
+      }
       case 'GET search':
         return ok(this.search(url.searchParams.get('q') ?? '', intParam(url, 'limit', 50, 20) ?? 20, url.searchParams.get('chat')));
     }
@@ -308,8 +316,27 @@ export class MockCore {
   }
 
   private patchChat(chat: Chat, patch: ChatPatch): Reply {
-    // The draft is local by nature and not gated; everything else is a dry-run change.
-    if (Object.keys(patch).some((k) => k !== 'draft')) this.touchChat(chat);
+    // The draft, and what the user keeps about a person, are local by nature and not gated; everything else is a dry-run change.
+    const local = new Set(['draft', 'notes', 'labels', 'linkWith', 'split']);
+    if (Object.keys(patch).some((k) => !local.has(k))) this.touchChat(chat);
+    if (patch.notes !== undefined) chat.notes = patch.notes;
+    if (patch.labels !== undefined) {
+      if (patch.labels.some((l) => !/^[a-z0-9][a-z0-9-]{0,39}$/.test(l))) return fail(400, 'bad_request', 'labels must be lower-case single words');
+      chat.labels = [...new Set(patch.labels)];
+    }
+    if (patch.split !== undefined) {
+      // Alone: nothing it is known by is shared. Undone, what it is known by naturally comes back.
+      chat.identity = patch.split ? [] : (this.known.get(chat.id) ?? []);
+    }
+    if (patch.linkWith !== undefined) {
+      const other = this.chats.get(patch.linkWith);
+      if (!other || other === chat || other.kind !== 'dm' || chat.kind !== 'dm') return fail(400, 'bad_request', 'linkWith must be another DM');
+      const key = other.identity.find((k) => k.startsWith('link:')) ?? chat.identity.find((k) => k.startsWith('link:')) ?? `link:${chat.id}`;
+      for (const c of [chat, other]) {
+        c.identity = [...new Set([...(c.identity.length > 0 ? c.identity : (this.known.get(c.id) ?? [])), key])];
+        if (c !== chat) this.commitChat(c);
+      }
+    }
     if (patch.archived !== undefined) chat.archived = patch.archived;
     if (patch.unread === true) chat.unread = true;
     if (patch.unread === false) Object.assign(chat, { unread: false, unreadCount: 0 });
@@ -438,12 +465,17 @@ export class MockCore {
    * With one: its messages, word for word first (newest first), then near misses (best first).
    */
   private search(q: string, limit: number, chatId: string | null): SearchResponse {
-    if (q.trim() === '') return { chats: [], messages: [] };
-    const query = fuzzyQuery(q);
     if (chatId === null) {
+      const words = q.trim().split(/\s+/).filter(Boolean);
+      const labels = words.filter((w) => /^label:./i.test(w)).map((w) => w.slice(6).toLowerCase());
+      const name = words.filter((w) => !/^label:/i.test(w)).join(' ');
+      if (name === '' && labels.length === 0) return { chats: [], messages: [] };
+      const labelled = [...this.chats.values()].sort(compareChats).filter((c) => labels.every((l) => c.labels.includes(l)));
+      if (name === '') return { chats: labelled.slice(0, limit), messages: [] };
+      const query = fuzzyQuery(name);
       const rest = (c: Chat): string => [...(this.people.get(c.id) ?? []).map((p) => p.name), c.handle ?? ''].join(' ');
       const found: { chat: Chat; score: number }[] = [];
-      for (const chat of [...this.chats.values()].sort(compareChats)) {
+      for (const chat of labelled) {
         const inTitle = fuzzyMatch(query, chat.title, { initials: true });
         const match = inTitle ?? fuzzyMatch(query, `${chat.title} ${rest(chat)}`);
         if (match) found.push({ chat, score: inTitle ? match.score * 2 + (match.ranges[0]?.[0] === 0 ? 15 : 0) : match.score });
@@ -452,7 +484,8 @@ export class MockCore {
       return { chats: found.slice(0, limit).map((c) => c.chat), messages: [] };
     }
     const chat = this.chats.get(chatId);
-    if (!chat) return { chats: [], messages: [] };
+    if (!chat || q.trim() === '') return { chats: [], messages: [] };
+    const query = fuzzyQuery(q);
     const exact = matcher(q.trim());
     const found: { message: Message; exact: boolean; score: number }[] = [];
     for (const message of this.messages.get(chatId) ?? []) {

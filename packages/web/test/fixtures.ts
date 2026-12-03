@@ -10,6 +10,8 @@ export function chat(over: Partial<Chat> = {}): Chat {
     avatar: null,
     handle: null,
     identity: [],
+    notes: '',
+    labels: [],
     view: 'inbox',
     lastActivity: 1000,
     preview: null,

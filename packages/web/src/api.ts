@@ -11,8 +11,7 @@ import type {
   SearchResponse,
   SendMessageRequest,
   Status,
-  View,
-} from '@bxs/contract';
+  View, LabelsResponse } from '@bxs/contract';
 
 export class ApiError extends Error {
   constructor(
@@ -72,5 +71,6 @@ export const api = {
     request<Message>('DELETE', routes.reaction(chatId, messageId, key)),
 
   /** Over every chat, or with `chatId` within that one (then up to 50 messages and no chats). */
+  labels: () => request<LabelsResponse>('GET', routes.labels()),
   search: (q: string, chatId?: string) => request<SearchResponse>('GET', routes.search(q, chatId ? 50 : undefined, chatId)),
 };

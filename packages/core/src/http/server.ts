@@ -92,6 +92,7 @@ export class Http {
     if (at(1, 'settings') && method === 'PATCH') return json(core.patchSettings(body));
     if (at(2, 'dry-run', 'reset') && method === 'POST') return json(core.resetDryRun());
     if (at(1, 'events') && method === 'GET') return this.streams.respond(request, url);
+    if (at(1, 'labels') && method === 'GET') return json({ labels: core.triage.labels() });
     if (at(1, 'search') && method === 'GET') {
       const chat = url.searchParams.get('chat');
       // Within one chat: its list id, as everywhere. An unknown chat is a 404 like any other.

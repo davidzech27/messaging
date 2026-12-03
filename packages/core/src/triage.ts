@@ -6,7 +6,9 @@ import { bad } from './util.ts';
 
 /** A message stamped this much before the archive still counts as arriving after it (clock skew). */
 const SKEW_MS = 10_000;
-const PATCH_KEYS = new Set(['archived', 'unread', 'pinned', 'muted', 'lowPriority', 'draft']);
+const PATCH_KEYS = new Set(['archived', 'unread', 'pinned', 'muted', 'lowPriority', 'draft', 'notes', 'labels', 'linkWith', 'split']);
+/** A label: one lower-case word. */
+export const LABEL = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 type ChatKind = Exclude<OpKind, 'send' | 'edit' | 'delete' | 'react'>;
 
@@ -40,6 +42,7 @@ export class Triage {
       this.store.sql.query('UPDATE chats SET draft = ? WHERE id = ?').run(patch.draft || null, row.id);
       unit.touchChat(row.id);
     }
+    this.patchPerson(unit, row, patch);
     const { archived, pinned, muted, lowPriority } = patch;
     if (archived !== undefined) this.request(unit, row, 'archive', { archived }, (f) => f.archived === archived);
     // The only way a chat ever becomes read. Nothing else in core records a read op.
@@ -48,6 +51,55 @@ export class Triage {
     if (pinned !== undefined) this.request(unit, row, 'pin', { value: pinned }, (f) => f.pinned === pinned);
     if (muted !== undefined) this.request(unit, row, 'mute', { value: muted }, (f) => f.muted === muted);
     if (lowPriority !== undefined) this.request(unit, row, 'low', { value: lowPriority }, (f) => f.low === lowPriority);
+  }
+
+  /** Notes, labels, and who is the same person: the user's own, kept by core alone, so never an outbox matter. */
+  private patchPerson(unit: Unit, row: ChatRow, patch: ChatPatch): void {
+    const { sql } = this.store;
+    if (patch.notes !== undefined) {
+      if (typeof patch.notes !== 'string') throw bad('notes must be a string');
+      if (patch.notes.length > 100_000) throw bad('notes are too long');
+      sql.query('UPDATE chats SET notes = ? WHERE id = ?').run(patch.notes || null, row.id);
+      unit.touchChat(row.id);
+    }
+    if (patch.labels !== undefined) {
+      if (!Array.isArray(patch.labels) || patch.labels.some((l) => typeof l !== 'string' || !LABEL.test(l))) {
+        throw bad('labels must be lower-case single words: letters, digits, hyphens');
+      }
+      const labels = [...new Set(patch.labels)];
+      if (labels.length > 50) throw bad('too many labels');
+      sql.query('UPDATE chats SET labels = ? WHERE id = ?').run(labels.length > 0 ? JSON.stringify(labels) : null, row.id);
+      unit.touchChat(row.id);
+    }
+    if (patch.split !== undefined) {
+      if (typeof patch.split !== 'boolean') throw bad('split must be a boolean');
+      // Splitting off also drops any link the user made: the chat is alone again.
+      sql.query('UPDATE chats SET split = ?, link = CASE WHEN ? THEN NULL ELSE link END WHERE id = ?').run(patch.split ? 1 : 0, patch.split ? 1 : 0, row.id);
+      unit.touchChat(row.id);
+    }
+    if (patch.linkWith !== undefined) {
+      const other = typeof patch.linkWith === 'string' ? this.store.listedChat(patch.linkWith) : null;
+      if (!other || other.id === row.id) throw bad('linkWith must be the id of another chat');
+      const isDm = (r: ChatRow): boolean => (JSON.parse(r.proj ?? '{}') as { kind?: string }).kind === 'dm';
+      if (!isDm(row) || !isDm(other)) throw bad('only two DMs can be the same person');
+      const mine = this.store.chat(row.id)?.link ?? null;
+      const key = other.link ?? mine ?? crypto.randomUUID();
+      // Whoever was already linked to this one comes along.
+      const moved = mine && mine !== key ? sql.query<{ id: string }, [string]>('SELECT id FROM chats WHERE link = ?').all(mine).map((r) => r.id) : [];
+      for (const id of new Set([row.id, other.id, ...moved])) {
+        sql.query('UPDATE chats SET link = ?, split = 0 WHERE id = ?').run(key, id);
+        unit.touchChat(id);
+      }
+    }
+  }
+
+  /** GET /api/labels: every label in use, the most used first, then by name. */
+  labels(): string[] {
+    const uses = new Map<string, number>();
+    for (const { labels } of this.store.sql.query<{ labels: string }, []>('SELECT labels FROM chats WHERE labels IS NOT NULL AND proj IS NOT NULL').all()) {
+      for (const label of (JSON.parse(labels) as string[])) uses.set(label, (uses.get(label) ?? 0) + 1);
+    }
+    return [...uses].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([label]) => label);
   }
 
   private markRead(unit: Unit, row: ChatRow): void {

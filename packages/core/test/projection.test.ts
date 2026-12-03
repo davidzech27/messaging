@@ -109,6 +109,46 @@ describe('projection: overlays over the mirror', () => {
     expect(await identity('g')).toEqual([]);
   });
 
+  test("notes, labels, linking and splitting are the user's own: kept by core, never sent to Beeper", async () => {
+    const people = (name: string) => ({ participants: { items: [{ id: ME, fullName: 'Me', isSelf: true }, { id: `@${name}:x`, fullName: name }], total: 2, hasMore: false } });
+    const rig = await makeRig({
+      seed: (b) => {
+        b.addChat('a', people('Marcus Bell'));
+        b.addChat('b', people('Marcus Bell'));
+        b.addChat('c', people('M'));
+        b.addChat('g', { type: 'group' });
+      },
+    });
+    const get = async (id: string) => (await rig.call('GET', `/api/chats/${id}`)).body;
+    const patch = (id: string, body: object) => rig.call('PATCH', `/api/chats/${id}`, body);
+    expect(await get('a')).toMatchObject({ notes: '', labels: [], localOnly: false });
+
+    expect((await patch('a', { notes: 'met at the fair', labels: ['friend', 'tools', 'friend'] })).body).toMatchObject({ notes: 'met at the fair', labels: ['friend', 'tools'], localOnly: false });
+    await patch('c', { labels: ['friend'] });
+    expect((await patch('a', { labels: ['Not Ok'] })).status).toBe(400);
+    expect((await rig.call('GET', '/api/labels')).body).toEqual({ labels: ['friend', 'tools'] });
+
+    // A label word narrows the chats; with a name, both must hold; several labels must all be there.
+    const found = async (q: string) => (await rig.call('GET', `/api/search?q=${encodeURIComponent(q)}`)).body.chats.map((c: { id: string }) => c.id).sort();
+    expect(await found('label:friend')).toEqual(['a', 'c']);
+    expect(await found('label:friend label:tools')).toEqual(['a']);
+    expect(await found('label:friend marcus')).toEqual(['a']);
+    expect(await found('label:nobody')).toEqual([]);
+
+    // Split off, a chat shares nothing; linked, two chats share a key of core's making; a group is nobody.
+    expect((await patch('b', { split: true })).body.identity).toEqual([]);
+    expect((await patch('b', { split: false })).body.identity).toEqual(['name:marcus bell']);
+    const linked = (await patch('c', { linkWith: 'a' })).body.identity as string[];
+    expect(linked).toHaveLength(1);
+    expect(linked[0]).toStartWith('link:');
+    expect((await get('a')).identity).toEqual(['name:marcus bell', linked[0]]);
+    expect((await patch('c', { split: true })).body.identity).toEqual([]);
+    expect((await patch('g', { linkWith: 'a' })).status).toBe(400);
+    expect((await patch('a', { linkWith: 'a' })).status).toBe(400);
+    // None of it is a write to Beeper.
+    expect(rig.beeper.writes).toEqual([]);
+  });
+
   test('whoever reacted has a picture when the chat knows one for them, served by core', async () => {
     const png = 'data:image/png;base64,iVBORw0KGgo=';
     const rig = await makeRig({

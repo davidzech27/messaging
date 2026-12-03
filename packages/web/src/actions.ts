@@ -18,7 +18,7 @@ import {
   status,
   threads,
 } from './store.ts';
-import { acted, box, fill, hush, pinned, say, shownChatId } from './ui/state.ts';
+import { acted, box, fill, hush, pinned, say, shownChatId, showProfile, tabsOf } from './ui/state.ts';
 
 function fail(err: unknown): void {
   say(err instanceof Error ? err.message : String(err), true);
@@ -67,6 +67,69 @@ export function saveDraft(chatId: string, text: string): void {
 export function toggleUnread(chat: Chat): void {
   acted(chat.id);
   void patchChat(chat, { unread: !chat.unread });
+}
+
+// ───────────────────────────── People ─────────────────────────────
+// What the user keeps about a person: notes, labels, and which chats are theirs.
+// Core alone holds it; none of it is ever sent to a network. It is kept per chat,
+// and a person's profile gathers it from all of their chats.
+
+const personKey = (group: readonly Chat[]): string => group.reduce((least, c) => (c.id < least ? c.id : least), group[0]?.id ?? '');
+
+async function keep(chatId: string, patch: ChatPatch): Promise<void> {
+  // Notes and labels show at once: the next key may already depend on them.
+  const held = chats.get().get(chatId);
+  if (held && (patch.notes !== undefined || patch.labels !== undefined)) {
+    putChat({ ...held, ...(patch.notes !== undefined ? { notes: patch.notes } : {}), ...(patch.labels !== undefined ? { labels: patch.labels } : {}) });
+  }
+  try {
+    applyChats([await api.patchChat(chatId, patch)]);
+  } catch (err) {
+    fail(err);
+  }
+}
+
+/** One label more for this chat's person. Returns false if it is not a label: one lower-case word. */
+export function addLabel(chatId: string, label: string): boolean {
+  const group = tabsOf(chatId);
+  const home = group.find((c) => c.id === personKey(group));
+  if (!home || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(label)) return false;
+  if (!group.some((c) => c.labels.includes(label))) void keep(home.id, { labels: [...home.labels, label] });
+  return true;
+}
+
+export function removeLabel(chatId: string, label: string): void {
+  for (const c of tabsOf(chatId)) if (c.labels.includes(label)) void keep(c.id, { labels: c.labels.filter((l) => l !== label) });
+}
+
+/** The person's note, as one text: kept on one of their chats, and cleared from the others. */
+export function saveNotes(chatId: string, text: string): void {
+  const group = tabsOf(chatId);
+  const home = personKey(group);
+  for (const c of group) {
+    const next = c.id === home ? text : '';
+    if (c.notes !== next) void keep(c.id, { notes: next });
+  }
+}
+
+/** These two chats are the same person from now on. */
+export async function mergePeople(chatId: string, withId: string): Promise<void> {
+  const [a, b] = [chats.get().get(chatId), chats.get().get(withId)];
+  if (!a || !b) return;
+  if (tabsOf(chatId).some((c) => c.id === withId)) return void say('already the same person');
+  if (a.kind !== 'dm' || b.kind !== 'dm') return void say('only two people can be merged, not a group', true);
+  await keep(chatId, { linkWith: withId });
+  // The other chat changed too; core says so on the stream, and this does not wait for that.
+  await api.chat(withId).then((chat) => applyChats([chat]), () => {});
+  // Who the person is has changed, so say again that it is their profile on screen.
+  showProfile(chatId, true);
+  say(`merged with ${b.title}`);
+}
+
+/** This platform stands alone from now on: a person of its own. */
+export async function splitOff(chat: Chat): Promise<void> {
+  await keep(chat.id, { split: true });
+  say(`${chat.network} split off`);
 }
 
 export function openInBeeper(chat: Chat): void {

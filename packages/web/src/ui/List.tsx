@@ -11,7 +11,8 @@ import { ago } from '../time.ts';
 import { isComposing } from './dom.ts';
 import { Back, Lens } from './Glyph.tsx';
 import { Row } from './Row.tsx';
-import { inbox, now, search, searchRows, tabsOf } from './state.ts';
+import { mergeWith } from './Profile.tsx';
+import { inbox, merging, now, search, searchRows, tabsOf } from './state.ts';
 
 const NEAR_END_PX = 600;
 const TYPE_AHEAD_MS = 60;
@@ -153,8 +154,14 @@ function SearchField() {
       () => {},
     );
 
-  /** The focused result becomes the focused chat, on its row. */
-  const choose = (): void => closeSearch(true);
+  /** The focused result becomes the focused chat, on its row. While a merge is being made, it is merged in instead. */
+  const choose = (): void => {
+    if (merging.get() === null) return closeSearch(true);
+    const s = search.get();
+    const picked = s?.results ? searchRows(s).chats[s.at]?.id : undefined;
+    mergeWith(picked);
+    closeSearch(false);
+  };
 
   const run = (): void => {
     const command = parseCommand(input.value);
@@ -212,7 +219,7 @@ function SearchField() {
     <>
       <div class="finder active">
         <Back onBack={() => closeSearch(false)} />
-        <input ref={input} class="search" placeholder="Search" dir="auto" spellcheck={false} onInput={onInput} onKeyDown={onKeyDown} />
+        <input ref={input} class="search" placeholder={merging.get() === null ? 'Search' : 'Merge with…'} dir="auto" spellcheck={false} onInput={onInput} onKeyDown={onKeyDown} />
       </div>
       <Show when={note()}>{(n) => <div class={['note', n().error ? 'error' : 'muted']}>{n().text}</div>}</Show>
     </>

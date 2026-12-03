@@ -112,6 +112,7 @@ const SPECS: Spec[] = [
   },
   {
     title: 'Tobias Renner',
+    chat: { labels: ['work', 'friend'] },
     network: 'WhatsApp',
     lines: [
       [1, 6 * H, 'can you send the invoice again? the first one had the wrong month'],
@@ -201,6 +202,7 @@ const SPECS: Spec[] = [
   },
   {
     title: 'Hanna Sato',
+    chat: { labels: ['work'] },
     network: 'Signal',
     lines: [
       [0, 9 * H, 'I deleted the wrong one, ignore that', { deleted: true, text: '' }],
@@ -263,7 +265,7 @@ const SPECS: Spec[] = [
   { title: 'Mr. Okonkwo', network: 'SMS', lines: [[1, 6 * D, 'Plumber is coming Tuesday between 8 and 12.'], [0, 6 * D - 30, 'Thank you. Someone will be home.']] },
   { title: 'Parcel updates', network: 'Telegram', chat: { can: READ_ONLY }, lines: [[1, 8 * D, 'Your parcel was handed to the carrier.'], [1, 7 * D, 'Your parcel is out for delivery.']] },
   { title: 'Elif Demir', network: 'WhatsApp', lines: [[1, 12 * D, 'happy birthday!! 🎂'], [0, 12 * D - H, 'thank you ❤️']] },
-  { title: 'Marcus Bell', network: 'Signal', lines: [[0, 40 * D, 'still have that drill?'], [1, 39 * D, 'yes, come by whenever']] },
+  { title: 'Marcus Bell', network: 'Signal', chat: { labels: ['friend', 'tools'], notes: 'Borrowed the drill in October.' }, lines: [[0, 40 * D, 'still have that drill?'], [1, 39 * D, 'yes, come by whenever']] },
   { title: 'Old flatmates', network: 'WhatsApp', members: ['Elif Demir', 'Marcus Bell'], lines: [[1, 400 * D, 'reunion next year?'], [2, 399 * D, 'always']] },
   { title: 'Marcus Bell', network: 'Instagram', lines: [[1, 500 * D, 'is this still your account?']] },
   {
@@ -423,6 +425,8 @@ export function seed(now: number): SeededChat[] {
       muted: false,
       lowPriority: false,
       draft: null,
+      notes: '',
+      labels: [],
       can: { ...ALL, ...CAN[spec.network] },
       participantCount: participants.length,
       participants: null,

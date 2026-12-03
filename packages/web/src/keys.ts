@@ -46,7 +46,9 @@ import {
   times,
   unsending,
   type ChatSearch,
+  profileShown,
 } from './ui/state.ts';
+import { profileKey } from './ui/Profile.tsx';
 
 /** How long Backspace is held before a message is unsent. The ring beside the bubble fills over this time. */
 export const UNSEND_HOLD_MS = 1000;
@@ -152,6 +154,8 @@ function dispatch(key: string): boolean {
   }
   const chatId = shownChatId();
   const chat = chatId === null ? undefined : chats.get().get(chatId);
+  // A profile is on screen in place of the messages: its keys first, then the row's.
+  if (chat && profileShown(chat.id)) return profileKey(key, chat.id) || rowKey(key, chat);
   return chat && focusedMessage.get() !== null ? transcriptKey(key, chat) : rowKey(key, chat);
 }
 

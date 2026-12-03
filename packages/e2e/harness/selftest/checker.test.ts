@@ -16,6 +16,8 @@ const chat = (over: Partial<Chat> = {}): Chat => ({
   avatar: null,
   handle: 'juniper',
   identity: [],
+  notes: '',
+  labels: [],
   view: 'inbox',
   lastActivity: 1_764_000_000_000,
   preview: { text: 'hi', media: null, senderName: 'Juniper Hale', isMe: false, ts: 1_764_000_000_000 },

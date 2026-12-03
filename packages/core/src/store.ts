@@ -15,6 +15,12 @@ export interface ChatRow {
   history_complete: number;
   refreshed_at: number;
   draft: string | null;
+  notes: string | null;
+  /** JSON array of strings. */
+  labels: string | null;
+  /** The key this chat shares with the chats the user linked it to. */
+  link: string | null;
+  split: number;
   proj: string | null;
   rev: number;
   view: string | null;

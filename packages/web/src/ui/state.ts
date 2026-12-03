@@ -49,6 +49,45 @@ export function rememberTab(chatId: string): void {
   }
 }
 
+const PROFILES = 'bxs.profiles';
+function heldProfiles(): ReadonlySet<string> {
+  try {
+    const held: unknown = JSON.parse(localStorage.getItem(PROFILES) ?? '[]');
+    return new Set(Array.isArray(held) ? held.filter((k): k is string => typeof k === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+/** The people (see personKey) whose last tab, after their platforms, is the one showing: their profile. */
+const profiles = cell<ReadonlySet<string>>(heldProfiles());
+
+/** True when this chat's person (or group) is showing their profile in place of a platform's messages. */
+export function profileShown(chatId: string | null): boolean {
+  if (chatId === null) return false;
+  const group = tabsOf(chatId);
+  return group.length > 0 && profiles.get().has(personKey(group));
+}
+
+/** The profile tab, on or off, for this chat's person. Remembered like the platform is. */
+export function showProfile(chatId: string, on: boolean): void {
+  const group = tabsOf(chatId);
+  if (group.length === 0 || profileShown(chatId) === on) return;
+  const next = new Set(profiles.get());
+  if (on) next.add(personKey(group));
+  else next.delete(personKey(group));
+  profiles.set(next);
+  try {
+    localStorage.setItem(PROFILES, JSON.stringify([...next]));
+  } catch {
+    // No storage: remembered until the page goes.
+  }
+}
+
+/** Inside a profile, the item focused (a platform, the labels, the notes). Null: focus is on the row. */
+export const profileAt = cell<number | null>(null);
+/** The chat whose person is being merged with whoever search finds next. Null when search is just search. */
+export const merging = cell<string | null>(null);
+
 /** The chat a person's row shows: the platform they were left on, else the most recently active. */
 function showing(group: readonly Chat[]): Chat {
   const held = tabs.get().get(personKey(group));
