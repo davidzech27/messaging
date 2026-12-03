@@ -395,6 +395,16 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('k', 'ArrowUp', 'j');
   await expect('arrows and j/k move through messages', async () => (await text('.msg.focused')).startsWith('not me'));
   await shot('transcript');
+  const early = await page.evaluate(async () => {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true }));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    return [document.querySelectorAll('.picker.give > span').length, document.querySelectorAll('.picker .sel').length];
+  });
+  await expect('the choices open the moment f goes down, with nothing focused yet', async () => early[0] === 6 && early[1] === 0);
+  await expect('the focus comes once f has been down as long as a hold takes', async () => (await text('.picker.give > .sel')) === '👍');
+  await press('Escape');
+  await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keyup', { key: 'f', bubbles: true })));
+  await expect('Esc called it off: letting go gave nothing', async () => (await count('.picker')) === 0 && (await count('.msg.focused .chip')) === 0);
   await press('f');
   await expect('a tap on f offers six reactions above the message, the first selected, and they take the keys', async () =>
     (await count('.msg.focused > .pickers > .picker.give > span')) === 6 &&
@@ -1793,6 +1803,51 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   })));
   await expect('a click on a tab shows that platform', async () => (await tabOn()) === 'Signal' && (await thread()).includes('still have that drill?'));
   await press('Escape', 'Escape');
+
+  // ── Labels in search: label:xxx, completed, becomes a chip ──
+  const found = (): Promise<string> => page.evaluate(() => [...document.querySelectorAll('.list .row .name')].map((r) => r.textContent).join('|'));
+  const bar = (): Promise<string> => page.evaluate(() => document.querySelector<HTMLInputElement>('input.search')!.value);
+  const chipsIn = (): Promise<string> => page.evaluate(() => [...document.querySelectorAll('.finder > .chips > .tag')].map((t) => `${t.textContent}${t.classList.contains('focused') ? '*' : ''}`).join('|'));
+  await press('/');
+  await type('label:wo');
+  await expect('typing label: offers the labels in use that start that way, and finds nothing yet', async () => (await text('.offer')) === 'work' && (await count('.list .row')) > 5 && (await chipsIn()) === '');
+  await press('Tab');
+  await expect('Tab (or Enter) takes it: the label is a chip in the bar, focused because the caret is right after it, and only people with that label are found', async () =>
+    (await chipsIn()) === 'work*' && (await bar()) === '' && (await found()) === 'Tobias Renner|Hanna Sato' && (await count('.offer')) === 0,
+  );
+  await expect('a chip is in the grey of a received bubble, and in the grey of a focused one when focused; the text starts after it', () =>
+    page.evaluate(() => {
+      const chip = document.querySelector('.finder > .chips > .tag')!;
+      const input = document.querySelector<HTMLInputElement>('input.search')!;
+      const tint = getComputedStyle(document.documentElement).getPropertyValue('--tint').trim();
+      const probe = document.createElement('i');
+      probe.style.color = tint;
+      document.body.append(probe);
+      const grey = getComputedStyle(probe).color;
+      probe.remove();
+      return getComputedStyle(chip).backgroundColor === grey && getComputedStyle(chip).backgroundImage.startsWith('linear-gradient') && parseFloat(getComputedStyle(input).paddingLeft) >= chip.getBoundingClientRect().right - input.getBoundingClientRect().left;
+    }),
+  );
+  await shot('label-chip');
+  await type(' ');
+  await expect('a space moves past the chip: it is no longer focused, and nothing was typed', async () => (await chipsIn()) === 'work' && (await bar()) === '');
+  await type('tob');
+  await expect('a name after it narrows within the label', async () => (await found()) === 'Tobias Renner');
+  await press('Backspace', 'Backspace', 'Backspace');
+  await type('label:friend ');
+  await expect('a label typed in full becomes a chip at the space; two labels mean both', async () => (await chipsIn()) === 'work|friend' && (await bar()) === '' && (await found()) === 'Tobias Renner');
+  await press('Backspace');
+  await expect('Backspace from just past a chip goes back onto it', async () => (await chipsIn()) === 'work|friend*');
+  await press('Backspace');
+  await expect('and Backspace on a chip erases it; the caret is then right after the one before', async () => (await chipsIn()) === 'work*' && (await found()) === 'Tobias Renner|Hanna Sato');
+  await type('s');
+  await expect('a letter on a chip makes it text again and edits it', async () => (await chipsIn()) === '' && (await bar()) === 'label:works' && (await count('.offer')) === 0);
+  await press('Backspace');
+  await expect('editing it offers labels again', async () => (await bar()) === 'label:work' && (await text('.offer')) === 'work');
+  await press('Enter');
+  await expect('Enter completes it too', async () => (await chipsIn()) === 'work*' && (await bar()) === '');
+  await press('Escape');
+  await expect('Esc closes search as ever', async () => (await count('input.search')) === 0);
 
   // ── An empty inbox is empty, and search still reaches the rest ──
   await page.goto(url.replace('?mock', '?mock=empty'));

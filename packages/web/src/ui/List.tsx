@@ -11,7 +11,7 @@ import { ago } from '../time.ts';
 import { isComposing } from './dom.ts';
 import { Back, Lens } from './Glyph.tsx';
 import { Row } from './Row.tsx';
-import { mergeWith } from './Profile.tsx';
+import { asLabel, labelsFrom, mergeWith } from './Profile.tsx';
 import { inbox, merging, now, search, searchRows, tabsOf } from './state.ts';
 
 const NEAR_END_PX = 600;
@@ -105,6 +105,23 @@ function ChatRow(props: { chat: Chat; network?: boolean; focused: boolean; onFoc
   );
 }
 
+/**
+ * State that is both drawn and decided on within one key press: read back at
+ * once (a signal alone would not read back until the next flush), and tracked.
+ */
+function live<T>(initial: T): [() => T, (next: T) => void] {
+  let now = initial;
+  let changes = 0;
+  const [changed, change] = createSignal(0);
+  return [
+    () => (changed(), now),
+    (next) => {
+      now = next;
+      change(++changes);
+    },
+  ];
+}
+
 /** Finds a chat by who is in it, whatever its view; with `>`, a command line. */
 function SearchField() {
   let input!: HTMLInputElement;
@@ -122,6 +139,7 @@ function SearchField() {
 
   onSettled(() => {
     input.focus();
+    api.labels().then((found) => setKnown(found.labels), () => {});
     return () => clearTimeout(timer);
   });
 
@@ -129,18 +147,92 @@ function SearchField() {
     if (search.get()) search.set({ results: found, at: index });
   };
 
+  // ── Labels: `label:work` written into the bar becomes a chip, and narrows who is found ──
+  /** The labels written so far, as chips at the start of the bar. */
+  const [chips, setChips] = live<string[]>([]);
+  /** The caret is right after the last chip: it is the focused one. A letter then edits it, Backspace erases it, a space moves past it. */
+  const [onChip, setOnChip] = live(false);
+  /** A label being typed (`label:wo`, the caret at its end): what has been typed of it. Null when none is. */
+  const [partial, setPartial] = live<string | null>(null);
+  const [known, setKnown] = createSignal<string[]>([]);
+  const offered = createMemo(() => (partial() === null ? [] : labelsFrom(known(), partial()!, chips())));
+  let chipsEl: HTMLSpanElement | undefined;
+  /** The text starts after the chips. */
+  const indent = (): void => {
+    input.style.paddingLeft = chips().length > 0 && chipsEl ? `${chipsEl.offsetWidth + 22}px` : '';
+  };
+  const setLabels = (next: string[], focused: boolean): void => {
+    setChips(next);
+    setOnChip(focused && next.length > 0);
+    queueMicrotask(() => requestAnimationFrame(indent));
+  };
+  const TYPING = /(^|\s)label:(\S*)$/i;
+  /** What core is asked: the chips as `label:` words, then whatever else is in the bar (less a label still being typed). */
+  const query = (): string => [...chips().map((l) => `label:${l}`), input.value.replace(TYPING, '$1').trim()].join(' ').trim();
+  /** The label being typed becomes a chip: as given, else as typed. */
+  const complete = (label: string, focused: boolean): void => {
+    input.value = input.value.replace(TYPING, '$1');
+    setPartial(null);
+    if (label !== '' && !chips().includes(label)) setLabels([...chips(), label], focused && input.value === '');
+    onInput();
+  };
+
   const onInput = (): void => {
-    const q = input.value;
+    // `label:work ` with the space typed: written, so it is a chip, and the caret is past it.
+    const written = /(^|\s)label:(\S+)\s$/i.exec(input.value);
+    if (written) {
+      input.value = input.value.slice(0, written.index) + written[1];
+      const label = asLabel(written[2]!);
+      if (label !== '' && !chips().includes(label)) setLabels([...chips(), label], false);
+    }
+    const typing = input.selectionStart === input.value.length ? TYPING.exec(input.value) : null;
+    setPartial(typing ? typing[2]!.toLowerCase() : null);
+    if (input.value !== '') setOnChip(false);
+    const q = query();
     const mine = ++asked;
     armed = null;
     setNote(null);
     clearTimeout(timer);
     // An empty bar is the list as it was; a command line has no rows.
-    if (q.trim() === '' || q.startsWith('>')) {
+    if (q.trim() === '' || input.value.startsWith('>')) {
       answered = mine;
       return show(q.trim() === '' ? null : NOTHING, q.trim() === '' ? home : 0);
     }
     timer = setTimeout(() => void lookup(q, mine), TYPE_AHEAD_MS);
+  };
+
+  /** A key while there are chips or a label is being typed. True: taken. */
+  const chipKey = (e: KeyboardEvent): boolean => {
+    if (partial() !== null && (e.key === 'Tab' || e.key === 'Enter')) {
+      // Tab or Enter takes the first label offered, else what was typed.
+      complete(offered()[0] ?? asLabel(partial()!), true);
+      return true;
+    }
+    if (chips().length === 0 || e.metaKey || e.ctrlKey || e.altKey) return false;
+    const atStart = input.selectionStart === 0 && input.selectionEnd === 0;
+    if (!onChip()) {
+      // Back onto the chip: the caret is right after it again.
+      if (atStart && (e.key === 'Backspace' || e.key === 'ArrowLeft')) return setOnChip(true), true;
+      return false;
+    }
+    const last = chips().at(-1)!;
+    if (e.key === 'Backspace') {
+      setLabels(chips().slice(0, -1), true);
+      onInput();
+    } else if (e.key === ' ' || e.key === 'ArrowRight') {
+      setOnChip(false);
+    } else if (e.key.length === 1) {
+      // A letter: the chip is text again, with the letter added, and is being edited.
+      const rest = input.value;
+      setLabels(chips().slice(0, -1), false);
+      input.value = `label:${last}${e.key}${rest === '' ? '' : ` ${rest}`}`;
+      const caret = `label:${last}${e.key}`.length;
+      input.setSelectionRange(caret, caret);
+      onInput();
+      // With text after it the caret is not at the end, but it is this label that is being typed.
+      setPartial(`${last}${e.key}`.toLowerCase());
+    } else return false;
+    return true;
   };
 
   const lookup = (q: string, mine: number): Promise<void> =>
@@ -179,6 +271,7 @@ function SearchField() {
     if (isComposing(e)) return;
     const current = search.get();
     if (!current) return;
+    if (chipKey(e)) return void e.preventDefault();
     const rows = searchRows(current);
     const total = rows.chats.length + rows.messages.length;
     const move = (delta: number): void => {
@@ -204,7 +297,7 @@ function SearchField() {
           // Typed and entered faster than the answer came: Enter means the answer, not the rows it will replace.
           clearTimeout(timer);
           const mine = asked;
-          void lookup(input.value, mine).then(() => {
+          void lookup(query(), mine).then(() => {
             if (search.get() && answered === mine) choose();
           });
         }
@@ -219,8 +312,32 @@ function SearchField() {
     <>
       <div class="finder active">
         <Back onBack={() => closeSearch(false)} />
-        <input ref={input} class="search" placeholder={merging.get() === null ? 'Search' : 'Merge with…'} dir="auto" spellcheck={false} onInput={onInput} onKeyDown={onKeyDown} />
+        <Show when={chips().length > 0}>
+          <span ref={chipsEl} class="chips">
+            <For each={chips()} keyed={false}>
+              {(label, i) => <span class={{ tag: true, focused: onChip() && i === chips().length - 1 }}>{label()}</span>}
+            </For>
+          </span>
+        </Show>
+        <input
+          ref={input}
+          class="search"
+          placeholder={chips().length > 0 ? '' : merging.get() === null ? 'Search' : 'Merge with…'}
+          dir="auto"
+          spellcheck={false}
+          autocapitalize="off"
+          onInput={onInput}
+          onKeyDown={onKeyDown}
+          onMouseDown={() => setOnChip(false)}
+        />
       </div>
+      <Show when={offered().length > 0}>
+        <div class="offer">
+          <For each={offered()} keyed={false}>
+            {(label, i) => <span class={{ tag: true, focused: i === 0 }}>{label()}</span>}
+          </For>
+        </div>
+      </Show>
       <Show when={note()}>{(n) => <div class={['note', n().error ? 'error' : 'muted']}>{n().text}</div>}</Show>
     </>
   );

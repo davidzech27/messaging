@@ -208,6 +208,14 @@ are the same person on two networks; web shows them as one row with a tab per
 chat. It is a property of the chat alone, so it changes only when that chat
 does. Empty for groups.
 
+**What the user keeps.** `Chat.notes` and `Chat.labels` are the user's own,
+set with `PATCH` (`notes`, `labels`) and kept by core alone: like `draft` they
+never reach a network and never make a chat `localOnly`. `linkWith` (another
+DM's id) gives the two chats a shared `link:` identity key; `split: true`
+empties a DM's identity until it is linked again or `split: false`. `GET
+/api/labels` lists the labels in use, most used first. In chat search a word
+`label:xxx` narrows to chats carrying that label.
+
 **Merged chats.** Beeper can group one person's chats across networks into a
 merged chat. core hides the member chats and presents the merged chat as one
 conversation: its thread is the union of the members' messages, every Message's

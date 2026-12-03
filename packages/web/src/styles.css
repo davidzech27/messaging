@@ -25,7 +25,7 @@
   --hair: 0.5px;
   /* Laid over a focused bubble, as Messages darkens the one you are acting on. */
   --veil: rgba(0, 0, 0, 0.22);
-  --dim: rgba(0, 0, 0, 0.3);
+  --shade: rgba(0, 0, 0, 0.3);
   --veil-mine: rgba(17, 17, 113, 0.4);
   /* Outlines (quotes, the message box), and the line that ties a reply to what it answers: opaque, so overlapping pieces do not show. */
   --edge: #d4d4d9;
@@ -63,7 +63,7 @@
     --dim: #a8a8ad;
     --line: #323234;
     --veil: rgba(255, 255, 255, 0.22);
-    --dim: rgba(0, 0, 0, 0.55);
+    --shade: rgba(0, 0, 0, 0.55);
     --veil-mine: rgba(9, 9, 84, 0.45);
     --edge: #3c3c3d;
     --faint: #565657;
@@ -171,6 +171,27 @@ body {
   border-radius: 20px;
   background: var(--row);
   font-size: 16px;
+}
+/*
+ * Labels written into search (`label:work`) become chips at the start of the
+ * bar, in the grey of a received bubble; the one the caret is right after is in
+ * the grey of a focused bubble. Under the bar, while one is being typed, the
+ * labels it could be.
+ */
+.finder > .chips {
+  position: absolute;
+  left: 44px;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  column-gap: 4px;
+  pointer-events: none;
+}
+.offer {
+  display: flex;
+  column-gap: 6px;
+  padding: 0 32px 8px 60px;
 }
 .finder ::placeholder {
   color: var(--dim);
@@ -605,7 +626,7 @@ body {
   z-index: 3;
 }
 .msg.reacting {
-  box-shadow: 0 0 0 200vmax var(--dim);
+  box-shadow: 0 0 0 200vmax var(--shade);
   animation: dim 0.12s ease-out;
 }
 @keyframes dim {

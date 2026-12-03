@@ -112,26 +112,62 @@ network.
   any, the time of that, and unread if any is. It sits where the most recently
   active of them would.
 - **The pill.** Over the top of the thread, centred, floats a pill with a tab
-  per platform, the most recently active first. The one showing is in the grey
-  of a focused bubble; a tab with something unread has the unread dot. Someone
-  on one network has no pill. Platforms are named in words (icons: see To
-  revisit).
-- **A tab is one chat.** The thread shows that platform's messages alone, the
-  header says how the person is reached there, and everything done (send,
-  react, `u`, read receipts) touches that platform only.
-- **Shift+H / Shift+L** go to the previous / next platform, from the row or
-  from among the messages (then focus stays among the messages, on the newest
-  there). A click on a tab does the same.
-- **Remembered.** Each person keeps the platform they were left on (kept in
-  this browser); the first time it is the most recently active.
+  per platform, the most recently active first, and last a tab for the
+  **profile**. The one showing is in the grey of a focused bubble; a platform
+  with something unread has the unread dot. Everyone has the pill, groups too
+  (one platform, then the profile). Platforms are named in words (icons: see
+  To revisit).
+- **A platform tab is one chat.** The thread shows that platform's messages
+  alone, the header says how the person is reached there, and everything done
+  (send, react, `u`, read receipts) touches that platform only.
+- **Shift+H / Shift+L** go to the previous / next tab, round and round, from
+  the row or from among the messages (between platforms, focus then stays
+  among the messages, on the newest there). A click on a tab does the same.
+- **Remembered.** Each person keeps the tab they were left on, the profile
+  included (kept in this browser); the first time it is the most recently
+  active platform.
 - **Search within the chat** covers every platform of the person. On something
   it found, the pill says which platform that message is on, without switching;
   back in the field (Esc) the pill is back where it was; Enter on it goes
   there, switching platform if need be.
-- Not yet: linking and splitting by hand, a profile tab with notes and labels
-  (asked Dec 2, being decided). Chats Beeper itself has merged are still one
-  tab whose thread mixes the networks; splitting those into tabs is a change in
-  core. A person's other chat only joins the row once the list has paged it in.
+
+### The profile
+
+What the user keeps about a person, which no network ever sees (core alone
+holds it, per chat; a person's profile gathers it from all their chats). It
+lies over the messages; there is no message box.
+
+- **Platforms** (a person's only): each chat of theirs, and how they are
+  reached there.
+- **Labels**: chips in the grey of a received bubble. A label is one
+  lower-case word (letters, digits, hyphens). Typing offers the labels in use
+  that start that way (the first in the grey of a focused bubble; Tab takes
+  it); Enter or a space makes what was typed a label; Backspace in the empty
+  field takes the last one off.
+- **Notes**: one plain note, saved as it is typed.
+- **Keys.** On the row, `l` (or Enter) goes in. Inside, `j` `k` move through
+  platforms, labels, notes; Enter on a platform goes to it, on labels or notes
+  starts typing (Esc stops); `h` or Esc goes back to the row. `m` merges this
+  person with another: search opens ("Merge with…") and Enter on whoever is
+  found makes the two one person. `x` splits the focused platform off as a
+  person of its own. A group's profile is the same without platforms, `m` or
+  `x`.
+
+### Labels in search
+
+In the search bar, `label:` starts a label: the labels in use that go on from
+what is typed are offered under the bar, and Tab or Enter takes the first (a
+label typed in full becomes one at the space). A label written is a chip at the
+start of the bar, and only people carrying every chip are found; a name typed
+after narrows within them. The chip the caret is right after is the focused
+one (the grey of a focused bubble): a letter makes it text again and edits it,
+Backspace erases it, a space moves past it. Backspace at the very start of the
+text goes back onto the last chip.
+
+- Not yet: chats Beeper itself has merged are still one tab whose thread mixes
+  the networks; splitting those into tabs is a change in core. A person's
+  other chat only joins the row once the list has paged it in. Only the last
+  chip in the search bar can be focused.
 
 ## Hard rules
 
@@ -228,7 +264,9 @@ buttons yet.
     the selection is on is spread out: the reaction, its count, and each
     person's picture with their first name under it. One group at a time. The
     chips under the message stay where they are.
-  The selection starts on the leftmost of the six and is in the grey of a
+  The bubbles open the moment `f` goes down, with nothing focused; once `f`
+  has been down 200ms (`HOLD_MS`: from then on letting go gives), the
+  selection appears on the leftmost of the six, in the grey of a
   focused bubble; nothing is blue. Anything you have given has a thin ring.
   `h` `l` (or the arrows) move along a bubble; `k` goes up to the card and `j`
   back down to the six. Giving a reaction you have already given takes it
@@ -426,7 +464,8 @@ Focus is always in exactly one of three places.
 | `h` | one step out: of the thread, staying on the message (a jump point: Ctrl+O goes back in); otherwise to the chat row, as Esc |
 | `t` | message times: tap to keep them on, hold to peek |
 | `r` | reply: to the thread the message is part of (it opens); to the message itself if it is in none (the quote above the box) |
-| `H` `L` | the person's previous, next platform (from the row too) |
+| `H` `L` | the previous, next tab of whoever is on screen: platforms, then profile, round and round |
+| profile: `l` `j` `k` `Enter` `m` `x` `h` | in, move, type or go, merge, split, out |
 | `f` | react. Tap: the choices open (`h` `l` move, `k` goes up to who reacted, `j` back down, Enter gives, `1`-`6`, or type any emoji). Hold: move, and letting go gives |
 | `e` | edit your own message in the message box (Enter saves, Esc cancels) |
 | `E` | what an edited message said before, above it; again to put it away |

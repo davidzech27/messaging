@@ -96,7 +96,7 @@ official SDK's types, but these are assumptions until you see them hold:
 2. Your own sent message appears once, not twice.
 3. Unsend actually deletes on each network you care about.
 4. Older history loads when you scroll or arrow to the top of a long chat.
-5. A person Beeper has merged across networks shows as one conversation; a person bxs recognises on two networks (same phone, email or full name) shows as one row with a tab per network (`Shift+H` / `Shift+L`).
+5. A person Beeper has merged across networks shows as one conversation; a person bxs recognises on two networks (same phone, email or full name) shows as one row with a tab per network (`Shift+H` / `Shift+L`); the last tab is their profile: platforms, labels and a note, kept by bxs alone (`label:xxx` in search finds by label).
 6. Search works (on macOS, Bun may use a SQLite without FTS5; it falls back to a slower scan).
 
 If something is off, `BXS_LOG=debug bun start` shows what Beeper returned.

@@ -53,6 +53,15 @@ const at = cell<{ row: 'give' | 'given'; i: number }>({ row: 'give', i: 0 });
 /** When `f` went down, for as long as it is still down and nothing has called the hold off. */
 let heldSince: number | null = null;
 
+/**
+ * Whether the selection is drawn. Not at first: the choices open the moment `f`
+ * goes down, but nothing in them is focused until `f` has been down for HOLD_MS,
+ * which is when letting go starts to mean "give this one". (After a tap the
+ * selection appears at the same moment, for the keys that follow.)
+ */
+const armed = cell(false);
+let arming: ReturnType<typeof setTimeout> | undefined;
+
 /** The message being reacted to, and the network whose choices it gets. */
 function target(): { message: Message; network: string } | null {
   const id = reacting.get();
@@ -62,6 +71,7 @@ function target(): { message: Message; network: string } | null {
 }
 
 function close(): void {
+  clearTimeout(arming);
   heldSince = null;
   reacting.set(null);
 }
@@ -82,9 +92,10 @@ function selected(to: { message: Message; network: string }): string | undefined
 }
 
 /**
- * `f` goes down on a message. The rest of the thread darkens, the choices open
- * above the message and, if it has any, a card of the reactions already on it
- * (and who gave them) above those, with the selection on the leftmost choice.
+ * `f` goes down on a message. At once the rest of the thread darkens, the
+ * choices open above the message and, if it has any, a card of the reactions
+ * already on it (and who gave them) above those. Nothing is focused yet: the
+ * selection appears, on the leftmost choice, once HOLD_MS has passed.
  * What happens next depends on how long `f` stays down:
  *  - let go at once (a tap), they stay open: `h` `l` move along a row, `k` goes
  *    up to the card and `j` back down, Enter gives what is selected, `1` to `6` give one
@@ -96,6 +107,9 @@ function selected(to: { message: Message; network: string }): string | undefined
 export function reactionDown(messageId: string): void {
   at.set({ row: 'give', i: 0 });
   heldSince = performance.now();
+  armed.set(false);
+  clearTimeout(arming);
+  arming = setTimeout(() => armed.set(true), HOLD_MS);
   reacting.set(messageId);
 }
 
@@ -126,6 +140,8 @@ export function reactionKey(key: string): boolean {
     return false;
   }
   const holding = heldSince !== null;
+  // Any key that is not the held key repeating means the selection is in use: draw it.
+  if (key !== 'f') armed.set(true);
   const choices = reactionChoices(to.network);
   const given = to.message.reactions;
   const { row, i } = at.get();
@@ -224,7 +240,7 @@ export function ReactionPicker(props: { message: Message; network: string }) {
         <div class="picker given">
           <For each={props.message.reactions} keyed={false}>
             {(r, i) => {
-              const spread = (): boolean => at.get().row === 'given' && at.get().i === i;
+              const spread = (): boolean => armed.get() && at.get().row === 'given' && at.get().i === i;
               const unseen = (): number => r().count - (spread() ? r().by.length : Math.min(r().by.length, COMPACT));
               return (
                 <span
@@ -259,7 +275,7 @@ export function ReactionPicker(props: { message: Message; network: string }) {
         <For each={choices} keyed={false}>
           {(key, i) => (
             <span
-              class={{ sel: at.get().row === 'give' && at.get().i === i, mine: mine(key()) }}
+              class={{ sel: armed.get() && at.get().row === 'give' && at.get().i === i, mine: mine(key()) }}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => pick(key())}
             >
