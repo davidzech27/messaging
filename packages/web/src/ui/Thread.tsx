@@ -26,7 +26,7 @@ import { Back } from './Glyph.tsx';
 import { atBottom, followBottom, isComposing, revealMessage, revealSeries } from './dom.ts';
 import { MessageBox } from './MessageBox.tsx';
 import { Glyph, ReactionPicker } from './Reactions.tsx';
-import { chatSearch, editsShown, focusedMessage, now, pinned, profileShown, reacting, revealBy, tabsOf, threadRoot, times, unsending, type ChatSearch } from './state.ts';
+import { chatSearch, editing, editsShown, focusedMessage, now, pinned, profileShown, reacting, revealBy, tabsOf, threadRoot, times, unsending, type ChatSearch } from './state.ts';
 
 const NONE: readonly Message[] = [];
 const TYPE_AHEAD_MS = 60;
@@ -526,7 +526,8 @@ function MessageRow(props: RowProps) {
   const gone = (): boolean => props.message.deleted;
   const me = (): boolean => props.message.sender.isMe && props.message.kind !== 'notice' && !gone();
   const notice = (): boolean => props.message.kind === 'notice' || gone();
-  const edits = createMemo(() => (editsShown.get() === props.message.id && !gone() ? props.message.history : []));
+  // What it said before: asked for with `e`, and all the while it is being edited.
+  const edits = createMemo(() => ((editsShown.get() === props.message.id || editing.get()?.id === props.message.id) && !gone() ? props.message.history : []));
   const toggleEdits = (): void => editsShown.set(editsShown.get() === props.message.id ? null : props.message.id);
   // The earlier wordings come and go above the bubble: stay at the bottom if that is where the view was, and keep the message in view.
   createEffect(

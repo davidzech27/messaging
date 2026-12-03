@@ -527,7 +527,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
     (await page.evaluate(() => [...document.querySelectorAll('.line')].pop()!.querySelector('.meta')?.textContent === 'Edited')),
   );
 
-  // What it said before is on record: E shows it above the message, as Messages does.
+  // What it said before is on record: editing it again shows it above the message, as Messages does.
   await press('Escape', 'J');
   await expect('an edited message whose earlier wording is known says so in blue', () =>
     page.evaluate(() => {
@@ -535,10 +535,12 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
       return word !== null && getComputedStyle(word).color === getComputedStyle(document.querySelector('.dot')!).backgroundColor;
     }),
   );
-  await press('E');
-  await expect('E shows what it said before, paler, above it', () =>
-    page.evaluate(() => {
-      const m = document.querySelector('.msg.focused')!;
+  await press('e');
+  await expect('e on a message of yours edits it, and what it said before shows meanwhile, paler, above it', async () =>
+    (await focused()) === 'TEXTAREA' &&
+    (await box()) === 'not me either!' &&
+    (await page.evaluate(() => {
+      const m = [...document.querySelectorAll('.msg.me')].pop()!;
       const was = m.querySelector('.was');
       return (
         was?.textContent === 'not me either' &&
@@ -546,11 +548,16 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
         was.getBoundingClientRect().bottom <= m.querySelector('.body')!.getBoundingClientRect().top &&
         m.closest('.line')!.querySelector('.meta')!.textContent === 'Hide Edits'
       );
-    }),
+    })),
   );
   await shot('edits');
-  await press('E');
-  await expect('E again puts it away', async () => (await count('.was')) === 0);
+  await press('Escape');
+  await expect('Esc calls the edit off, and what it said before is put away', async () => (await count('.was')) === 0 && (await box()) === '');
+  await press('Escape', 'J');
+  await expect('there is no E any more', async () => {
+    await press('E');
+    return (await count('.was')) === 0;
+  });
 
   // Unsend: Backspace held for a second, a ring filling beside the bubble.
   const deletedSoFar = (await sent('DELETE')).length;
@@ -1670,6 +1677,24 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await jump('hanna', 'Hanna Sato');
   await press('Escape');
   await expect('an edited message says so under the bubble', async () => (await text('.meta')) === 'Edited');
+
+  // ── e on a message that is not yours to edit: what it said before ──
+  await press('Escape', 'Escape', 'Escape');
+  await press('/');
+  await type('hanna sato');
+  await expect('found', async () => (await count('input.search')) === 1 && (await row()).startsWith('Hanna Sato') && (await count('.list .row')) < 10);
+  await press('Enter', 'l');
+  for (let i = 0; i < 30 && !(await focusedText()).startsWith('thursday then'); i++) await press('k');
+  const edits = (await sent('PATCH')).length;
+  await press('e');
+  await expect('e on someone else\'s edited message shows what it said before, and edits nothing', async () =>
+    (await text('.msg.focused .was')) === 'friday then' && (await focused()) === 'BODY' && (await sent('PATCH')).length === edits,
+  );
+  await press('e');
+  await expect('e again puts it away', async () => (await count('.was')) === 0);
+  await press('e', 'Escape');
+  await expect('so does Esc, before it does anything else', async () => (await count('.was')) === 0 && (await focusedText()).startsWith('thursday then'));
+  await press('Escape');
 
   // ── Two chats with one first name are two people, and say which network each is ──
   await page.evaluate(() => (document.querySelector('.list')!.scrollTop = 1e6));

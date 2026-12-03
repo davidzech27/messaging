@@ -307,8 +307,10 @@ function transcriptKey(key: string, chat: Chat): boolean {
       else backToRow();
       return true;
     case 'Escape':
-      // Out of a thread first: back to the message it was opened from.
-      if (inThread) closeThread();
+      // What a message said before is put away first.
+      if (editsShown.get() !== null) editsShown.set(null);
+      // Then out of a thread: back to the message it was opened from.
+      else if (inThread) closeThread();
       else backToRow();
       return true;
     case 'Enter':
@@ -331,10 +333,6 @@ function transcriptKey(key: string, chat: Chat): boolean {
     case 'u':
       toggleUnread(chat);
       return true;
-    case 'E':
-      // The earlier wordings of an edited message, shown above it; again to put them away.
-      if (message.history.length > 0) editsShown.set(editsShown.get() === message.id ? null : message.id);
-      return true;
     case 'f':
       if (!actionable) return true;
       if (!chat.can.react) return say(`can't react on ${chat.network}`, true), true;
@@ -345,12 +343,18 @@ function transcriptKey(key: string, chat: Chat): boolean {
       // Inside the chat: search its messages.
       openChatSearch();
       return true;
-    case 'e':
-      if (!actionable || !message.sender.isMe || message.text === '' || !chat.can.send) return true;
-      if (!chat.can.edit) return say(`can't edit on ${chat.network}`, true), true;
-      // The message box picks this up and takes the text and the focus.
-      editing.set(message);
+    case 'e': {
+      // Edits: edit the message if it is yours to edit (what it said before shows
+      // meanwhile, above it); otherwise show what it said before, and again to put that away.
+      const mine = actionable && message.sender.isMe && message.text !== '' && chat.can.send;
+      if (mine && chat.can.edit) {
+        editsShown.set(null);
+        // The message box picks this up and takes the text and the focus.
+        editing.set(message);
+      } else if (message.history.length > 0) editsShown.set(editsShown.get() === message.id ? null : message.id);
+      else if (mine) say(`can't edit on ${chat.network}`, true);
       return true;
+    }
     case 'Backspace':
       // A cancelled message leaves no row behind, so the focus moves to its neighbour.
       if (actionable && message.sender.isMe) holdToUnsend(message, chat, (messages[at - 1] ?? messages[at + 1])?.id ?? null);

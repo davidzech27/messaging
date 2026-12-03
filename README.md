@@ -41,8 +41,8 @@ It starts in **dry-run**: everything looks sent but nothing leaves your machine
 - From the chat row, `K` and `J` step into the messages and move by series (consecutive messages
   from one sender): `K` to the top of a series then the one above, `J` to the bottom then the one
   below. `j`/`k` move one message. On a message: `r` reply (to its thread, if it is in one),
-  `f` react (tap for the choices, or hold, move with `h` `l` and let go; `k` shows who reacted), `e` edit, `E` show what an edited message
-  said before, hold `Backspace` for a second to unsend, `Enter` to open an attachment or retry
+  `f` react (tap for the choices, or hold, move with `h` `l` and let go; `k` shows who reacted), `e` edit (or, on a message you cannot edit, show what it
+  said before), hold `Backspace` for a second to unsend, `Enter` to open an attachment or retry
   a failed send.
 - `Ctrl+O` / `Ctrl+I` jump back and forward through where you worked: every send, reaction,
   edit and the like; the message a run of `J`/`K` started from; and the place you stepped out of

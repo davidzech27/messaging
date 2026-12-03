@@ -245,7 +245,8 @@ buttons yet.
 - *Under a bubble,* small: `Edited`, `Not Delivered` in red, `local` (live mode,
   for leftovers of dry-run), and a thread's reply count in blue, `2 Replies`.
 - *Edit history.* When core knows what an edited message said before,
-  `Edited` is blue; `E` on the message, or a click on the word, shows the
+  `Edited` is blue; `e` on the message (see Keys: on one of yours it also
+  starts editing it), or a click on the word, shows the
   earlier wordings as paler bubbles above it, oldest first, and the word
   becomes `Hide Edits`, as in Messages. Beeper gives only a message's current
   wording, so the history is what core itself saw replaced: edits made here,
@@ -467,8 +468,7 @@ Focus is always in exactly one of three places.
 | `H` `L` | the previous, next tab of whoever is on screen: platforms, then profile, round and round |
 | profile: `l` `j` `k` `Enter` `m` `x` `h` | in, move, type or go, merge, split, out |
 | `f` | react. Tap: the choices open (`h` `l` move, `k` goes up to who reacted, `j` back down, Enter gives, `1`-`6`, or type any emoji). Hold: move, and letting go gives |
-| `e` | edit your own message in the message box (Enter saves, Esc cancels) |
-| `E` | what an edited message said before, above it; again to put it away |
+| `e` | edits. On a message of yours that can be edited: edit it in the message box (Enter saves, Esc cancels), with what it said before shown above it meanwhile. On any other message: what it said before, above it; again, or Esc, to put it away |
 | `u` | mark the chat read or unread |
 | `Backspace` | unsend your own message: hold for one second while the ring beside it fills (letting go early does nothing); a failed one is discarded at once |
 | `Enter` | open the attachment or the link, or retry a failed send |
