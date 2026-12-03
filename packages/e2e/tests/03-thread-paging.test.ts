@@ -168,14 +168,15 @@ describe('Message fields mirror Beeper', () => {
     expect(cover.attachments).toHaveLength(1);
     expect(cover.attachments[0]).toMatchObject({ kind: 'image', name: 'octopus-book-cover.png', mime: 'image/png', width: 800, height: 1200 });
     expect(bare(cover.reactions)).toEqual([{ key: '🐙', count: 1, mine: false }]);
-    // Who reacted is named: the others by their display names, never the user, and no picture for an ordinary emoji.
+    // Who reacted is named, the user among them when it is theirs, and no picture for an ordinary emoji.
     const names = new Set(thread.map((m) => m.sender.name));
     const thumbs = question.reactions.find((x) => x.key === '👍')!;
-    expect(thumbs.by).toHaveLength(2);
+    expect(thumbs.by).toHaveLength(3);
     for (const x of [...question.reactions, ...cover.reactions]) {
       expect(x.image).toBeNull();
-      expect(x.by).toHaveLength(x.count - (x.mine ? 1 : 0));
-      for (const name of x.by) expect(names.has(name)).toBe(true);
+      expect(x.by).toHaveLength(x.count);
+      expect(x.by.filter((p) => p.isMe)).toHaveLength(x.mine ? 1 : 0);
+      for (const p of x.by) expect(names.has(p.name)).toBe(true);
     }
   });
 

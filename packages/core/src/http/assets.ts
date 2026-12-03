@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import type { BAttachment, BMessage } from '../beeper/port.ts';
+import type { BAttachment, BChat, BMessage } from '../beeper/port.ts';
 import type { Core } from '../core.ts';
 import { avatarSource } from '../project/chat.ts';
 import type { ChatRow } from '../store.ts';
@@ -83,6 +83,15 @@ async function servePicture(core: Core, source: string | null | undefined): Prom
 /** GET Chat.avatar. */
 export function serveAvatar(core: Core, chat: ChatRow): Promise<Response> {
   return servePicture(core, avatarSource(core.store, chat));
+}
+
+/** GET Reactor.avatar: the picture of one of the chat's people. */
+export function serveParticipantAvatar(core: Core, chat: ChatRow, participantId: string): Promise<Response> {
+  for (const source of core.store.sources(chat.id)) {
+    const person = parseJson<BChat>(core.store.chat(source)?.raw)?.participants?.items?.find((p) => p.id === participantId);
+    if (person?.imgURL) return servePicture(core, person.imgURL);
+  }
+  return servePicture(core, null);
 }
 
 /** GET LinkPreview.image. */

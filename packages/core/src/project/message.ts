@@ -1,4 +1,4 @@
-import type { Attachment, AttachmentKind, Delivery, LinkPreview, Message, Reaction } from '@bxs/contract';
+import type { Attachment, AttachmentKind, Delivery, LinkPreview, Message, Reaction, Reactor } from '@bxs/contract';
 import type { BAttachment, BChat, BMessage } from '../beeper/port.ts';
 import { type OpRow, type Ops, payloadOf } from '../outbox/ops.ts';
 import type { MessageRow, Store, Unit } from '../store.ts';
@@ -20,6 +20,10 @@ export function attachmentKind(a: BAttachment): AttachmentKind {
 
 export function attachmentUrl(listId: string, messageId: string, index: number): string {
   return `/api/chats/${encodeURIComponent(listId)}/messages/${encodeURIComponent(messageId)}/attachments/${index}`;
+}
+
+export function participantAvatarUrl(listId: string, participantId: string): string {
+  return `/api/chats/${encodeURIComponent(listId)}/participants/${encodeURIComponent(participantId)}/avatar`;
 }
 
 export function reactionImageUrl(listId: string, messageId: string, key: string): string {
@@ -62,12 +66,12 @@ function deliveryOf(status: string | undefined): Delivery {
   return 'sent';
 }
 
-/** `nameOf` gives a participant's display name ('' if not known); `imageOf` the url core serves a key's picture at. */
+/** `personOf` describes a participant (null: the user; returns null for someone not known); `imageOf` gives the url core serves a key's picture at. */
 function reactionsOf(
   raw: BMessage | null,
   isSelf: (id: string) => boolean,
   overlays: OpRow[],
-  nameOf: (id: string) => string,
+  personOf: (id: string | null) => Reactor | null,
   imageOf: (key: string) => string,
 ): Reaction[] {
   // key -> participants, in first-seen order
@@ -88,7 +92,7 @@ function reactionsOf(
   const out: Reaction[] = [];
   for (const [key, who] of byKey) {
     if (who.size === 0) continue;
-    const by = [...who].filter((id) => id !== ME).map(nameOf).filter((name) => name !== '');
+    const by = [...who].map((id) => personOf(id === ME ? null : id)).filter((person): person is Reactor => person !== null);
     out.push({ key, count: who.size, mine: who.has(ME), by, image: pictured.has(key) ? imageOf(key) : null });
   }
   return out;
@@ -193,7 +197,7 @@ export function projectMessage(ctx: MessageContext, unit: Unit, row: MessageRow)
           raw,
           ctx.isSelf,
           overlays,
-          (id) => senderName(store, row.chat_id, id),
+          reactor(ctx, row.chat_id, listId),
           (key) => reactionImageUrl(listId, row.id, key),
         ),
     edited: edited && !deleted,
@@ -205,6 +209,19 @@ export function projectMessage(ctx: MessageContext, unit: Unit, row: MessageRow)
     seen: isMe && isSeen(raw?.seen),
     localOnly: row.local_only === 1 || overlays.some((op) => op.state === 'local'),
     network: merged ? (sourceChat?.network ?? null) : null,
+  };
+}
+
+/** Who a reaction is from, as the chat knows its people: name and picture. null id: the user. */
+function reactor(ctx: MessageContext, chatId: string, listId: string): (id: string | null) => Reactor | null {
+  let people: NonNullable<NonNullable<BChat['participants']>['items']> | null = null;
+  return (id) => {
+    people ??= parseJson<BChat>(ctx.store.chat(chatId)?.raw)?.participants?.items ?? [];
+    const person = id === null ? people.find((p) => p.isSelf === true || ctx.isSelf(p.id)) : people.find((p) => p.id === id);
+    const name = person?.fullName || person?.username || '';
+    const avatar = person?.imgURL ? participantAvatarUrl(listId, person.id) : null;
+    if (id === null) return { name: name || 'You', avatar, isMe: true };
+    return name === '' ? null : { name, avatar, isMe: false };
   };
 }
 

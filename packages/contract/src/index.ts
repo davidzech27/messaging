@@ -127,6 +127,14 @@ export interface LinkPreview {
   image: string | null;
 }
 
+/** Someone who gave a reaction. */
+export interface Reactor {
+  name: string;
+  /** Same-origin GET url of their picture, served by core. null if they have none. */
+  avatar: string | null;
+  isMe: boolean;
+}
+
 export interface Reaction {
   /** An emoji, or a network's own key or shortcode (a custom emoji). Display as text unless `image` is set. */
   key: string;
@@ -134,11 +142,11 @@ export interface Reaction {
   /** True if the user reacted with this key. */
   mine: boolean;
   /**
-   * Display names of the other people who reacted with this key, in the order
-   * core learned of them. The user is never in it (`mine` says that). It can be
-   * shorter than the count allows when a name is not known.
+   * Who reacted with this key, in the order core learned of them. The user is in
+   * it (`isMe`) exactly when `mine` is true. It can be shorter than `count` when
+   * someone is not known.
    */
-  by: string[];
+  by: Reactor[];
   /** Same-origin GET url of the reaction's picture, served by core: a custom emoji. null for an ordinary emoji. */
   image: string | null;
 }

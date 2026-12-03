@@ -25,6 +25,7 @@
   --hair: 0.5px;
   /* Laid over a focused bubble, as Messages darkens the one you are acting on. */
   --veil: rgba(0, 0, 0, 0.22);
+  --dim: rgba(0, 0, 0, 0.3);
   --veil-mine: rgba(17, 17, 113, 0.4);
   /* Outlines (quotes, the message box), and the line that ties a reply to what it answers: opaque, so overlapping pieces do not show. */
   --edge: #d4d4d9;
@@ -62,6 +63,7 @@
     --dim: #a8a8ad;
     --line: #323234;
     --veil: rgba(255, 255, 255, 0.22);
+    --dim: rgba(0, 0, 0, 0.55);
     --veil-mine: rgba(9, 9, 84, 0.45);
     --edge: #3c3c3d;
     --faint: #565657;
@@ -589,76 +591,75 @@ body {
   font-weight: 600;
 }
 /*
- * Choosing a reaction (`f`). Two bubbles in the stuff the reaction chips are
- * made of, the received-bubble grey with a rim of the page behind it: the six
- * to give, above the message, and the reactions already on it with who gave
- * each, below. Both sit on the message's side. The selection is a lighter
- * disc; a reaction you have given is on blue, as Messages marks yours. While
- * they are open the chips are put away: the lower bubble says what they said.
- * The field that takes the keys (and any emoji typed) is out of sight.
+ * Choosing a reaction (`f`), laid out as Messages does. Everything but the
+ * message darkens. Over the message, on its side, are the six to give; over
+ * those, a card of the reactions already on it, each with whoever gave it. Both
+ * are in the received-bubble grey. Whatever the selection is on is in the grey
+ * of a focused bubble; a reaction you have given has a thin ring. In the card
+ * the group the selection is on is spread out (the count, and a name under each
+ * picture) and the others stay compact (small overlapping pictures). The field
+ * that takes the keys (and any emoji typed) is out of sight.
  */
-.picker {
+.line:has(> .msg.reacting) {
+  position: relative;
+  z-index: 3;
+}
+.msg.reacting {
+  box-shadow: 0 0 0 200vmax var(--dim);
+  animation: dim 0.12s ease-out;
+}
+@keyframes dim {
+  from {
+    box-shadow: 0 0 0 200vmax transparent;
+  }
+}
+/* The message being reacted to shows as itself, not as the focused one. */
+.msg.reacting.focused > .body::before {
+  content: none;
+}
+.msg.reacting.focused img {
+  filter: none;
+}
+.pickers {
   position: absolute;
   z-index: 1;
   left: 0;
+  bottom: calc(100% + 6px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  row-gap: 6px;
+}
+.msg.me > .pickers {
+  left: auto;
+  right: 0;
+  align-items: flex-end;
+}
+.picker {
   display: flex;
   align-items: center;
   column-gap: 2px;
   padding: 4px 5px;
   border-radius: 21px;
   background: var(--tint);
-  box-shadow: 0 0 0 2px var(--bg);
   color: var(--ink);
   white-space: nowrap;
-}
-.picker.give {
-  bottom: calc(100% + 6px);
-}
-.picker.given {
-  top: calc(100% + 6px);
-  column-gap: 4px;
-}
-.msg.me > .picker {
-  left: auto;
-  right: 0;
-}
-.msg.reacting > .chipset {
-  visibility: hidden;
 }
 .picker > span {
   display: flex;
   align-items: center;
   justify-content: center;
-  column-gap: 6px;
   min-width: 32px;
   height: 32px;
   border-radius: 16px;
   font-size: 20px;
   line-height: 1;
 }
-.picker.given > span {
-  padding: 0 11px 0 7px;
-  font-size: 18px;
-}
-.picker small {
-  color: var(--muted);
-  font-size: 12px;
-}
 .picker > .sel {
-  background: var(--disc);
-}
-.picker > .sel small {
-  color: var(--ink);
+  background: linear-gradient(var(--veil), var(--veil)), var(--tint);
 }
 .picker > .mine {
-  background: var(--blue);
-}
-.picker > .mine small {
-  color: #fff;
-}
-/* Selected and already yours: the blue keeps, with the lighter colour as a ring. */
-.picker > .sel.mine {
-  box-shadow: 0 0 0 2px var(--disc);
+  box-shadow: inset 0 0 0 1.5px var(--glyph);
 }
 .picker > input {
   position: absolute;
@@ -666,6 +667,71 @@ body {
   height: 1px;
   opacity: 0;
   pointer-events: none;
+}
+.picker.given {
+  align-items: flex-end;
+  column-gap: 4px;
+  padding: 5px 6px;
+  border-radius: 22px;
+}
+.picker > .group {
+  column-gap: 0;
+  padding: 0 8px 0 6px;
+  font-size: 18px;
+}
+.group > .what {
+  display: flex;
+  align-items: center;
+  column-gap: 4px;
+  margin-right: 6px;
+}
+.group b {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.group > .person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  row-gap: 3px;
+}
+.group .avatar {
+  width: 20px;
+  height: 20px;
+  box-shadow: 0 0 0 1.5px var(--tint);
+  font-size: 9px;
+}
+.group > .person + .person {
+  margin-left: -6px;
+}
+/* The group the selection is on, spread out. */
+.picker > .group.sel {
+  column-gap: 10px;
+  height: 62px;
+  padding: 0 12px 0 10px;
+  border-radius: 18px;
+  font-size: 22px;
+}
+.group.sel > .what {
+  margin-right: 2px;
+}
+.group.sel > .person + .person {
+  margin-left: 0;
+}
+.group.sel .avatar {
+  width: 34px;
+  height: 34px;
+  box-shadow: none;
+  font-size: 13px;
+}
+.group small {
+  max-width: 64px;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 13px;
+  text-overflow: ellipsis;
 }
 /* A custom emoji: a picture the size of the letters around it. */
 img.emoji {

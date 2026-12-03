@@ -396,18 +396,27 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await shot('transcript');
   await press('f');
   await expect('a tap on f offers six reactions above the message, the first selected, and they take the keys', async () =>
-    (await count('.msg.focused > .picker.give > span')) === 6 &&
+    (await count('.msg.focused > .pickers > .picker.give > span')) === 6 &&
     (await text('.picker.give')) === '👍❤️😂😮😢🙏' &&
     (await text('.picker.give > .sel')) === '👍' &&
-    // Nothing is on the message yet, so there is nothing to show under it.
+    // Nothing is on the message yet, so there is no card over the choices.
     (await count('.picker.given')) === 0 &&
     (await focused()) === 'INPUT',
   );
-  await expect('the bubble is made of what the reaction chips are made of: the received grey, with a rim of the page', () =>
+  await expect('the choices are in the received grey, the selection in the grey of a focused bubble (no blue), and everything else is darkened', () =>
     page.evaluate(() => {
       const picker = getComputedStyle(document.querySelector('.picker.give')!);
       const theirs = getComputedStyle(document.querySelector('.msg:not(.me):not(.notice):not(.focused) > .body')!).backgroundColor;
-      return picker.backgroundColor === theirs && picker.borderTopWidth === '0px' && picker.backdropFilter === 'none' && /0px 0px 0px 2px/.test(picker.boxShadow);
+      const sel = getComputedStyle(document.querySelector('.picker.give > .sel')!);
+      const msg = document.querySelector('.msg.reacting')!;
+      return (
+        picker.backgroundColor === theirs &&
+        sel.backgroundColor === theirs &&
+        sel.backgroundImage.startsWith('linear-gradient') &&
+        /200vmax|\d{4,}px/.test(getComputedStyle(msg).boxShadow) &&
+        // The message itself shows as it is, not as the focused one.
+        getComputedStyle(msg.querySelector('.body')!, '::before').content === 'none'
+      );
     }),
   );
   await shot('react');
@@ -429,30 +438,37 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('f', 'Enter');
   await expect('reacted', async () => (await count('.msg.focused .chip')) === 1);
 
-  // Under the message, while the choices are open: what is already on it, and who gave each.
+  // Over the choices, while they are open: a card of what is already on the message, and who gave each.
   const given = await text('.msg.focused .chip');
   await press('f');
-  await expect('under the message, the reactions already on it and who gave them; yours are on blue; the chips are put away meanwhile', async () =>
-    (await text('.picker.given')) === `${given}You` &&
+  await expect('over the choices, a card of the reactions already on it with who gave each; yours have a ring, nothing is blue; the chips stay', async () =>
+    (await text('.picker.given')) === given &&
+    (await count('.picker.given > .group > .person > .avatar')) === 1 &&
     (await page.evaluate(() => {
       const blue = getComputedStyle(document.querySelector('.dot')!).backgroundColor;
-      const mine = document.querySelector('.picker.given > .mine')!;
       const msg = document.querySelector('.msg.focused')!.getBoundingClientRect();
+      const card = document.querySelector('.picker.given')!.getBoundingClientRect();
+      const choices = document.querySelector('.picker.give')!.getBoundingClientRect();
       return (
-        getComputedStyle(mine).backgroundColor === blue &&
-        getComputedStyle(document.querySelector('.picker.give > .mine')!).backgroundColor === blue &&
-        getComputedStyle(document.querySelector('.msg.focused > .chipset')!).visibility === 'hidden' &&
-        document.querySelector('.picker.given')!.getBoundingClientRect().top >= msg.bottom &&
-        document.querySelector('.picker.give')!.getBoundingClientRect().bottom <= msg.top
+        [...document.querySelectorAll('.picker, .picker > span')].every((el) => getComputedStyle(el).backgroundColor !== blue) &&
+        /inset/.test(getComputedStyle(document.querySelector('.picker.given > .mine')!).boxShadow) &&
+        /inset/.test(getComputedStyle(document.querySelector('.picker.give > .mine')!).boxShadow) &&
+        getComputedStyle(document.querySelector('.msg.focused > .chipset')!).visibility === 'visible' &&
+        card.bottom <= choices.top &&
+        choices.bottom <= msg.top
       );
     })),
   );
   await press('j');
-  await expect('j goes down to them', async () => (await count('.picker.given > .sel')) === 1 && (await count('.picker.give > .sel')) === 0);
-  await shot('react-given');
+  await expect('j does not leave the choices: the card is above them', async () => (await count('.picker.give > .sel')) === 1 && (await count('.picker.given > .sel')) === 0);
   await press('k');
-  await expect('k goes back up to the choices', async () => (await count('.picker.give > .sel')) === 1 && (await count('.picker.given > .sel')) === 0);
-  await press('j', 'Enter');
+  await expect('k goes up to the card, and the group it lands on spreads out: the count, and a name under the picture', async () =>
+    (await count('.picker.given > .sel')) === 1 && (await count('.picker.give > .sel')) === 0 && (await text('.picker.given > .sel')) === `${given}1Me`,
+  );
+  await shot('react-given');
+  await press('j');
+  await expect('j goes back down to the choices, and the group closes up again', async () => (await count('.picker.give > .sel')) === 1 && (await count('.picker.given > .sel')) === 0 && (await text('.picker.given')) === given);
+  await press('k', 'Enter');
   await expect('Enter on one of yours there takes it back', async () => (await count('.msg.focused .chip')) === 0 && (await count('.picker')) === 0);
 
   // Held: h and l move, letting go gives what the selection is on.
@@ -1524,9 +1540,14 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   // Who reacted, and a custom emoji: a picture, usable by picking it where someone else gave it.
   await focusOn('seven works for me');
   await expect('a custom emoji is drawn as its picture', async () => (await count('.msg.focused .chip img.emoji')) === 1);
-  await press('f', 'j');
-  await expect('the others who reacted are named', async () =>
-    (await text('.picker.given > .sel')) === '👍Petra Novak, Milo Brandt' && (await text('.picker.given > span:nth-child(2)')) === 'Yusuf Adeyemi' && (await count('.picker.given img.emoji')) === 1,
+  await press('f');
+  await expect('at rest every group in the card is compact: the reaction and small overlapping pictures, no names', async () =>
+    (await text('.picker.given')) === '👍' && (await count('.picker.given .person')) === 3 && (await count('.picker.given small')) === 0 && (await count('.picker.given img.emoji')) === 1,
+  );
+  await shot('react-card');
+  await press('k');
+  await expect('one group is looked at at a time: it spreads out and names its people, the other stays compact', async () =>
+    (await text('.picker.given > .sel')) === '👍2PetraMilo' && (await text('.picker.given > .group:nth-child(2)')) === '' && (await count('.picker.given > .group:nth-child(2) small')) === 0,
   );
   await shot('react-who');
   const custom = (await sent('PUT')).length;
@@ -1534,8 +1555,8 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('picking a reaction someone else gave gives it from you too, custom emoji included', async () =>
     (await sent('PUT')).length === custom + 1 && (await text('.msg.focused .chipset')).replace(/\s+/g, ' ').trim() === '👍 2 2',
   );
-  await press('f', 'j', 'l');
-  await expect('and then you are named with them', async () => (await text('.picker.given > .sel')) === 'Yusuf Adeyemi, You');
+  await press('f', 'k', 'l');
+  await expect('and then you are there with them', async () => (await text('.picker.given > .sel')) === '2YusufMe' && (await text('.picker.given > .group:first-child')) === '👍');
   await press('Enter', 'Escape');
   await expect('between two bubbles on the left the line is as clear of the one above as of the one below, round at both ends', () =>
     page.evaluate(() => {

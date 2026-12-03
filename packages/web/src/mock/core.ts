@@ -424,8 +424,9 @@ export class MockCore {
     const held = message.reactions.find((r) => r.key === key);
     if (add !== (held?.mine ?? false)) {
       this.touchMessage(message);
-      if (held) Object.assign(held, { count: held.count + (add ? 1 : -1), mine: add });
-      else message.reactions.push({ key, count: 1, mine: true, by: [], image: null });
+      const me = { name: this.people.get(chat.id)?.find((p) => p.isMe)?.name ?? 'You', avatar: null, isMe: true };
+      if (held) Object.assign(held, { count: held.count + (add ? 1 : -1), mine: add, by: add ? [...held.by, me] : held.by.filter((p) => !p.isMe) });
+      else message.reactions.push({ key, count: 1, mine: true, by: [me], image: null });
       message.reactions = message.reactions.filter((r) => r.count > 0);
       this.commitMessage(message);
     }

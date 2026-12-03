@@ -92,8 +92,8 @@ describe('§3 dry-run writes: read-your-writes, local only', () => {
     expect(res).toMatchObject({ id: target.id, reactions: [{ key: '🔥', count: 1, mine: true }], localOnly: true });
     expect(res.rev).toBeGreaterThan(target.rev);
     const again = await r.api.react(chatId, target.id, '🔥');
-    expect(again.reactions).toEqual([{ key: '🔥', count: 1, mine: true, by: [], image: null }]);
-    await verifyMessage(chatId, target.id, { reactions: [{ key: '🔥', count: 1, mine: true, by: [], image: null }], localOnly: true }, 'react add');
+    expect(again.reactions).toEqual([{ key: '🔥', count: 1, mine: true, by: [expect.objectContaining({ isMe: true })], image: null }]);
+    await verifyMessage(chatId, target.id, { reactions: again.reactions, localOnly: true }, 'react add');
   });
 
   test('§4 Reactions: DELETE removes the user\'s reaction (idempotent), others\' reactions stay', async () => {

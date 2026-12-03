@@ -183,22 +183,24 @@ buttons yet.
   and edits that arrived while core held the earlier wording. A message first
   seen after it was edited says `Edited` in grey and has nothing to show.
 - *Reacting* (`f`, a left-hand key so the right hand is free for `h j k l`).
-  Two bubbles open around the message, on its side, in the stuff the reaction
-  chips are made of (the received-bubble grey with a rim of the page; no
-  outline, blur or shadow):
-  - *above,* the six to give. On iMessage they are its own six (❤️ 👍 👎 😂 ‼️
-    ❓); elsewhere the six used most recently (kept in this browser), starting
-    from 👍 ❤️ 😂 😮 😢 🙏;
-  - *below,* if the message has any, the reactions already on it and who gave
-    each: `😂 Ines, Luca` `👀 Ines, You`. Others by name, then `You`; a number
-    stands in for anyone whose name is not known. The chips are put away while
-    this is open.
-  The selection starts on the leftmost of the six and is a lighter disc;
-  anything you have given is on blue, as Messages marks yours. `h` `l` (or the
-  arrows) move along a bubble, `k` `j` go between the two. Giving a reaction
-  you have already given takes it back; picking one in the lower bubble gives
-  that same reaction from you, which is also how a network's custom emoji is
-  used (there is no browsing them).
+  Laid out as Messages does it: everything but the message darkens, and two
+  bubbles open over the message, on its side, in the received-bubble grey:
+  - *just above it,* the six to give. On iMessage they are its own six (❤️ 👍
+    👎 😂 ‼️ ❓); elsewhere the six used most recently (kept in this browser),
+    starting from 👍 ❤️ 😂 😮 😢 🙏;
+  - *above those,* if the message has any, a card of the reactions already on
+    it. Each is a group with whoever gave it. At rest a group is compact: the
+    reaction and up to three small overlapping pictures (initials where there
+    is no picture; a count if there are more people than pictures). The group
+    the selection is on is spread out: the reaction, its count, and each
+    person's picture with their first name under it. One group at a time. The
+    chips under the message stay where they are.
+  The selection starts on the leftmost of the six and is in the grey of a
+  focused bubble; nothing is blue. Anything you have given has a thin ring.
+  `h` `l` (or the arrows) move along a bubble; `k` goes up to the card and `j`
+  back down to the six. Giving a reaction you have already given takes it
+  back; picking a group in the card gives that same reaction from you, which
+  is also how a network's custom emoji is used (there is no browsing them).
   - *Held:* press `f`, move, let go: what the selection is on is given. Any
     key other than the movement keys calls it off, and letting go then gives
     nothing. Under 200ms is not a hold (`HOLD_MS`).
@@ -391,7 +393,7 @@ Focus is always in exactly one of three places.
 | `h` | one step out: of the thread, staying on the message (a jump point: Ctrl+O goes back in); otherwise to the chat row, as Esc |
 | `t` | message times: tap to keep them on, hold to peek |
 | `r` | reply: to the thread the message is part of (it opens); to the message itself if it is in none (the quote above the box) |
-| `f` | react. Tap: the choices open (`h j k l` move, Enter gives, `1`-`6`, or type any emoji). Hold: move, and letting go gives |
+| `f` | react. Tap: the choices open (`h` `l` move, `k` goes up to who reacted, `j` back down, Enter gives, `1`-`6`, or type any emoji). Hold: move, and letting go gives |
 | `e` | edit your own message in the message box (Enter saves, Esc cancels) |
 | `E` | what an edited message said before, above it; again to put it away |
 | `u` | mark the chat read or unread |
@@ -405,6 +407,10 @@ There is no key for archive, done, snooze, pin, mute or views. Do not add any.
 
 Things the owner asked to be reminded of. Raise them when the area comes up.
 
+- **Platform icons** (asked Dec 2). The platform switcher and anywhere else a
+  platform is named use its name in words for now. He wants icons there later.
+- **Default iMessage reactions** (asked Dec 2): come back to them, together
+  with the tapback item below.
 - **Esc and threads.** Esc currently steps out one level at a time (thread's
   message box, thread, the message it was opened from, chat row). He called
   this "not ideal" and wants to think about it again.

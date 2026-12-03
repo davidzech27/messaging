@@ -295,6 +295,16 @@ class Builder {
       this.assets.push({ url, mime: 'image/png', fileName: `avatar-${index}.png`, color: [(index * 67 + 40) % 256, (index * 131 + 90) % 256, (index * 197 + 20) % 256] });
       chat.imgURL = url;
     }
+    // People have pictures of their own too (two in three, by name; never the account itself).
+    for (const person of items) {
+      const hue = [...person.id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+      if (person.isSelf || hue % 3 === 0) continue;
+      const url = `mxc://fake/person-${slug(person.fullName ?? person.id)}-${o.net}`;
+      if (!this.assets.some((a) => a.url === url)) {
+        this.assets.push({ url, mime: 'image/png', fileName: `${slug(person.fullName ?? person.id)}.png`, color: [(hue * 67 + 40) % 256, (hue * 131 + 90) % 256, (hue * 197 + 20) % 256] });
+      }
+      person.imgURL = url;
+    }
     if (o.capabilities !== null) chat.capabilities = structuredClone(o.capabilities ?? FULL_CAPS);
     // Sort keys are fixed-width, unique and ordered WITHIN a chat only. Each chat
     // gets an unrelated base so keys of different chats say nothing about time.

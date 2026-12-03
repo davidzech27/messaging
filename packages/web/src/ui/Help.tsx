@@ -38,7 +38,7 @@ const KEYS: ReadonlyArray<readonly [place: string, keys: ReadonlyArray<readonly 
       ['h', 'out: of the thread, staying on this message; else to the chat row'],
       ['t', 'message times: tap to keep, hold to peek'],
       ['r', 'reply; to the thread, if the message is in one'],
-      ['f', 'react: tap for the choices, or hold, move with h j k l and let go'],
+      ['f', 'react: tap for the choices, or hold, move with h l and let go; k shows who reacted'],
       ['e', 'edit'],
       ['E', 'what an edited message said before'],
       ['u', 'read, unread'],

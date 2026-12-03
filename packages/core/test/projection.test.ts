@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { MessagesPage } from '@bxs/contract';
+const ME_REACTOR = { name: 'Me', avatar: null, isMe: true };
 import { ME, type StubBeeper, makeRig, msgPath, ofType, sleep, stopAll, waitFor } from './helpers.ts';
 
 afterEach(stopAll);
@@ -52,11 +53,11 @@ describe('projection: overlays over the mirror', () => {
     const path = msgPath('a', m!.id);
     expect((await rig.call('PATCH', path, { text: 'mine, edited' })).body).toMatchObject({ text: 'mine, edited', edited: true, localOnly: true });
     const reacted = (await rig.call('PUT', `${path}/reactions/${encodeURIComponent('👍')}`, {})).body;
-    // The other person is named; the user never is (`mine` says that). No picture for an ordinary emoji.
-    expect(reacted.reactions).toEqual([{ key: '👍', count: 2, mine: true, by: ['Other a'], image: null }]);
+    // Everyone who reacted is there, the user last (they came last). No picture for an ordinary emoji.
+    expect(reacted.reactions).toEqual([{ key: '👍', count: 2, mine: true, by: [{ name: 'Other a', avatar: null, isMe: false }, ME_REACTOR], image: null }]);
     // Idempotent.
     expect((await rig.call('PUT', `${path}/reactions/${encodeURIComponent('👍')}`, {})).body.rev).toBe(reacted.rev);
-    expect((await rig.call('DELETE', `${path}/reactions/${encodeURIComponent('👍')}`)).body.reactions).toEqual([{ key: '👍', count: 1, mine: false, by: ['Other a'], image: null }]);
+    expect((await rig.call('DELETE', `${path}/reactions/${encodeURIComponent('👍')}`)).body.reactions).toEqual([{ key: '👍', count: 1, mine: false, by: [{ name: 'Other a', avatar: null, isMe: false }], image: null }]);
 
     const count = rig.events.length;
     await rig.core.sync.fetchNewest('a');
@@ -83,11 +84,29 @@ describe('projection: overlays over the mirror', () => {
     });
     const [m] = await rig.thread('a');
     expect(m!.reactions).toEqual([
-      { key: 'party-parrot', count: 1, mine: false, by: ['Other a'], image: `/api/chats/a/messages/${encodeURIComponent(m!.id)}/reactions/party-parrot` },
-      { key: '👍', count: 2, mine: true, by: ['Other a'], image: null },
+      { key: 'party-parrot', count: 1, mine: false, by: [{ name: 'Other a', avatar: null, isMe: false }], image: `/api/chats/a/messages/${encodeURIComponent(m!.id)}/reactions/party-parrot` },
+      { key: '👍', count: 2, mine: true, by: [{ name: 'Other a', avatar: null, isMe: false }, ME_REACTOR], image: null },
     ]);
     // The picture is fetched through core, like every other picture; a key with none is not found.
     expect((await rig.call('GET', `/api/chats/a/messages/${encodeURIComponent(m!.id)}/reactions/${encodeURIComponent('👍')}`)).status).toBe(404);
+  });
+
+  test('whoever reacted has a picture when the chat knows one for them, served by core', async () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    const rig = await makeRig({
+      seed: (b) => {
+        b.addChat('a', { participants: { items: [{ id: ME, fullName: 'Me', isSelf: true }, { id: '@other:a', fullName: 'Other a', imgURL: png }], total: 2, hasMore: false } });
+        b.addMessage('a', 'hi', { senderID: '@other:a', reactions: [{ participantID: '@other:a', reactionKey: '👍', emoji: true }] });
+      },
+    });
+    const [m] = await rig.thread('a');
+    const avatar = `/api/chats/a/participants/${encodeURIComponent('@other:a')}/avatar`;
+    expect(m!.reactions[0]!.by).toEqual([{ name: 'Other a', avatar, isMe: false }]);
+    const got = await rig.call('GET', avatar);
+    expect(got.status).toBe(200);
+    // Someone with no picture, or not in the chat, is not found.
+    expect((await rig.call('GET', `/api/chats/a/participants/${encodeURIComponent(ME)}/avatar`)).status).toBe(404);
+    expect((await rig.call('GET', '/api/chats/a/participants/nobody/avatar')).status).toBe(404);
   });
 
   test('a commit that touches a message and its chat emits the message event first', async () => {

@@ -311,7 +311,7 @@ const SPECS: Spec[] = [
       [3, 3 * H + 28, 'and what time do we start?'],
       [2, 3 * H + 20, 'I can do the roast', { replyToId: '$29.0', replyToText: 'who is cooking on the 28th?' }],
       [2, 3 * H + 19, 'something with mushrooms on the side', { replyToId: '$29.0', replyToText: 'who is cooking on the 28th?' }],
-      [0, 3 * H + 10, 'seven works for me', { replyToId: '$29.1', replyToText: 'and what time do we start?', reactions: [{ key: '👍', count: 2, mine: false }, { key: 'party-parrot', count: 1, mine: false, by: ['Yusuf Adeyemi'], image: swatch('party-parrot', 1, 1) }] }],
+      [0, 3 * H + 10, 'seven works for me', { replyToId: '$29.1', replyToText: 'and what time do we start?', reactions: [{ key: '👍', count: 2, mine: false }, { key: 'party-parrot', count: 1, mine: false, by: [{ name: 'Yusuf Adeyemi', avatar: null, isMe: false }], image: swatch('party-parrot', 1, 1) }] }],
       [0, 3 * H + 9, 'I will get the wine', { replyToId: '$29.0', replyToText: 'who is cooking on the 28th?' }],
       [3, 3 * H + 5, 'seven it is', { replyToId: '$29.4', replyToText: 'seven works for me' }],
       [1, 3 * H, 'red, please', { replyToId: '$29.5', replyToText: 'I will get the wine' }],
@@ -382,7 +382,10 @@ export function seed(now: number): SeededChat[] {
         delivery: isMe ? 'sent' : null,
         ...extra,
         reactions: (extra?.reactions ?? []).map((r) => ({
-          by: others.slice(0, r.count - (r.mine ? 1 : 0)),
+          by: [
+            ...others.slice(0, r.count - (r.mine ? 1 : 0)).map((name) => ({ name, avatar: null, isMe: false })),
+            ...(r.mine ? [{ name: participants[0]!.name, avatar: null, isMe: true }] : []),
+          ],
           image: null,
           ...r,
         })),

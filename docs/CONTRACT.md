@@ -160,9 +160,11 @@ tombstone, and for a message core first saw after its edits.
 it. Both idempotent, both return the Message. `422` if `chat.can.react` is false.
 The key is an emoji or whatever key the network uses for a custom emoji.
 
-Each `Reaction` on a Message says who gave it: `mine` for the user, and `by`,
-the display names of the others (it can fall short of `count` when a name is
-not known). A custom emoji has `image`: `GET` on the same path
+Each `Reaction` on a Message says who gave it: `by` lists them (`name`,
+`avatar`, `isMe`) in the order core learned of them; the user is in it exactly
+when `mine` is true, and it can fall short of `count` when someone is not
+known. A reactor's `avatar` is a same-origin url
+(`/api/chats/{id}/participants/{participantId}/avatar`) or null. A custom emoji has `image`: `GET` on the same path
 (`.../reactions/{key}`) returns its picture, proxied from Beeper like every other
 picture; `404` for a key with none.
 
@@ -259,7 +261,7 @@ words. Better matches score higher.
 | DELETE | reaction | | 200 Message | 404, 422 |
 | GET | search | | 200 SearchResponse | 400 |
 | GET | Attachment.url | | bytes | 404 |
-| GET | Chat.avatar, LinkPreview.image | | image bytes | 404 |
+| GET | Chat.avatar, Reactor.avatar, LinkPreview.image | | image bytes | 404 |
 
 DELETE requests carry no body and need no Content-Type.
 
