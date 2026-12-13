@@ -152,14 +152,15 @@ const SPECS: Spec[] = [
       [1, 70, '🔥🔥🔥'],
     ],
   },
+  // One person on two networks, as Beeper merges them: two chats (the WhatsApp one is at the end, so ids keep their places), one row with a tab for each.
   {
     title: 'Priya Raman',
-    network: 'WhatsApp + iMessage',
+    network: 'iMessage',
     lines: [
-      [1, 3 * D, 'landed. the flight was fine', { network: 'iMessage' }],
-      [0, 3 * D - 30, 'welcome back!', { network: 'iMessage' }],
-      [1, 2 * H, 'voice note, sorry, hands full', { network: 'WhatsApp' }],
-      [1, 2 * H - 1, '', { kind: 'media', attachments: [file('audio', null)], network: 'WhatsApp' }],
+      [1, 3 * D, 'landed. the flight was fine'],
+      [0, 3 * D - 30, 'welcome back!', { reactions: [{ key: '\u2764\ufe0f', count: 1, mine: false }] }],
+      // A thumbs up as the iMessage bridge writes it, with the variation selector: one reaction with 👍.
+      [0, 3 * D - 31, 'the jet lag is real', { reactions: [{ key: '\u{1F44D}\ufe0f', count: 1, mine: false }] }],
     ],
   },
   {
@@ -361,6 +362,15 @@ const SPECS: Spec[] = [
   // Two people with one first name: a single name is not enough to call them one person, so they stay two rows.
   { title: 'Alex', network: 'WhatsApp', lines: [[1, 610 * D, 'new number, save it']] },
   { title: 'Alex', network: 'Telegram', lines: [[1, 620 * D, 'are you on here?']] },
+  // Priya Raman's other platform (see her iMessage chat above).
+  {
+    title: 'Priya Raman',
+    network: 'WhatsApp',
+    lines: [
+      [1, 2 * H, 'voice note, sorry, hands full'],
+      [1, 2 * H - 1, '', { kind: 'media', attachments: [file('audio', null)] }],
+    ],
+  },
 ];
 
 /** Core's derivation of `view` (CONTRACT §5). */

@@ -1,4 +1,5 @@
 import type { Attachment, AttachmentKind, Delivery, LinkPreview, Message, Reaction, Reactor } from '@bxs/contract';
+import { reactionBase, sameReaction } from '@bxs/contract';
 import type { BAttachment, BChat, BMessage } from '../beeper/port.ts';
 import { type OpRow, type Ops, payloadOf } from '../outbox/ops.ts';
 import type { MessageRow, Store, Unit } from '../store.ts';
@@ -74,26 +75,31 @@ function reactionsOf(
   personOf: (id: string | null) => Reactor | null,
   imageOf: (key: string) => string,
 ): Reaction[] {
-  // key -> participants, in first-seen order
-  const byKey = new Map<string, Set<string>>();
-  const pictured = new Set<string>();
+  // One reaction however its key is written (see reactionBase): shown under the key first seen, with its participants in first-seen order.
+  const byKey = new Map<string, { key: string; who: Set<string>; pictured: boolean }>();
+  const group = (key: string) => {
+    const base = reactionBase(key);
+    let held = byKey.get(base);
+    if (!held) byKey.set(base, (held = { key, who: new Set(), pictured: false }));
+    return held;
+  };
   for (const r of raw?.reactions ?? []) {
     if (typeof r?.reactionKey !== 'string') continue;
-    const who = isSelf(r.participantID) ? ME : String(r.participantID);
-    byKey.set(r.reactionKey, (byKey.get(r.reactionKey) ?? new Set()).add(who));
-    if (typeof r.imgURL === 'string' && r.imgURL !== '') pictured.add(r.reactionKey);
+    const held = group(r.reactionKey);
+    held.who.add(isSelf(r.participantID) ? ME : String(r.participantID));
+    if (typeof r.imgURL === 'string' && r.imgURL !== '' && r.reactionKey === held.key) held.pictured = true;
   }
   for (const op of overlays) {
     if (op.kind !== 'react') continue;
     const { key, add } = payloadOf(op, 'react');
-    if (add) byKey.set(key, (byKey.get(key) ?? new Set()).add(ME));
-    else byKey.get(key)?.delete(ME);
+    if (add) group(key).who.add(ME);
+    else byKey.get(reactionBase(key))?.who.delete(ME);
   }
   const out: Reaction[] = [];
-  for (const [key, who] of byKey) {
+  for (const { key, who, pictured } of byKey.values()) {
     if (who.size === 0) continue;
     const by = [...who].map((id) => personOf(id === ME ? null : id)).filter((person): person is Reactor => person !== null);
-    out.push({ key, count: who.size, mine: who.has(ME), by, image: pictured.has(key) ? imageOf(key) : null });
+    out.push({ key, count: who.size, mine: who.has(ME), by, image: pictured ? imageOf(key) : null });
   }
   return out;
 }
@@ -108,7 +114,7 @@ function shown(op: OpRow, raw: BMessage | null, isSelf: (id: string) => boolean)
       return raw.isDeleted === true;
     case 'react': {
       const { key, add } = payloadOf(op, 'react');
-      const has = (raw.reactions ?? []).some((r) => r.reactionKey === key && isSelf(r.participantID));
+      const has = (raw.reactions ?? []).some((r) => typeof r.reactionKey === 'string' && sameReaction(r.reactionKey, key) && isSelf(r.participantID));
       return has === add;
     }
     default:

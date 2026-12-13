@@ -428,6 +428,20 @@ export type ServerEvent =
 const e = encodeURIComponent;
 
 /** Build every URL from here so the two sides cannot drift. */
+/**
+ * A reaction key with its emoji variation selectors (U+FE0F) taken out. Keys
+ * that differ only in those are one reaction: networks write a thumbs up as 👍
+ * or as 👍️ (iMessage's tapbacks come with the selector), and the two must not
+ * show as two reactions, nor fail to take each other back.
+ */
+export function reactionBase(key: string): string {
+  return key.replace(/\uFE0F/g, '');
+}
+
+export function sameReaction(a: string, b: string): boolean {
+  return reactionBase(a) === reactionBase(b);
+}
+
 export const routes = {
   /** GET → Status */
   status: () => '/api/status',

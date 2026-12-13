@@ -4,6 +4,7 @@
  * lose their localOnly flag and pass through `sending`. Like core, it never marks
  * anything read on its own: unread state changes only through PATCH and inbound messages.
  */
+import { sameReaction } from '@bxs/contract';
 import { CONTRACT_VERSION, localMessageId } from '@bxs/contract';
 import type {
   Chat,
@@ -451,7 +452,7 @@ export class MockCore {
 
   private react(chat: Chat, message: Message, key: string, add: boolean): Reply {
     if (!chat.can.react) return fail(422, 'unsupported', `${chat.network} chat does not allow reactions`);
-    const held = message.reactions.find((r) => r.key === key);
+    const held = message.reactions.find((r) => sameReaction(r.key, key));
     if (add !== (held?.mine ?? false)) {
       this.touchMessage(message);
       const me = { name: this.people.get(chat.id)?.find((p) => p.isMe)?.name ?? 'You', avatar: null, isMe: true };

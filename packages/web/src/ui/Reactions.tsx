@@ -1,11 +1,13 @@
 import { For, onSettled, Show, untrack } from 'solid-js';
 import type { Message, Reaction } from '@bxs/contract';
+import { sameReaction } from '@bxs/contract';
 import { toggleReaction } from '../actions.ts';
 import { cell } from '../cell.ts';
 import { emojiOnly, safeImage } from '../model.ts';
 import { chats, getMessage } from '../store.ts';
 import { isComposing } from './dom.ts';
 import { Avatar } from './Avatar.tsx';
+import { type Tapback, TapbackGlyph, tapbackOf } from './Platform.tsx';
 import { reacting, shownChatId } from './state.ts';
 
 /** iMessage's own six. */
@@ -187,10 +189,11 @@ export function reactionKey(key: string): boolean {
 }
 
 /** A reaction as it is drawn: its picture if it has one (a custom emoji), else its key. */
-export function Glyph(props: { reaction: Pick<Reaction, 'key' | 'image'> }) {
+export function Glyph(props: { reaction: Pick<Reaction, 'key' | 'image'>; network: string }) {
   const src = (): string | null => (props.reaction.image ? safeImage(props.reaction.image, location.href) : null);
+  const tapback = (): Tapback | null => tapbackOf(props.reaction.key, props.network);
   return (
-    <Show when={src()} fallback={<>{props.reaction.key}</>}>
+    <Show when={src()} fallback={<Show when={tapback()} fallback={<>{props.reaction.key}</>}>{(kind) => <TapbackGlyph kind={kind()} />}</Show>}>
       {(url) => <img class="emoji" src={url()} alt={props.reaction.key} title={props.reaction.key} />}
     </Show>
   );
@@ -233,7 +236,7 @@ export function ReactionPicker(props: { message: Message; network: string }) {
     input.value = '';
     if (here() && emojiOnly(typed)) pick(typed);
   };
-  const mine = (key: string): boolean => props.message.reactions.some((r) => r.key === key && r.mine);
+  const mine = (key: string): boolean => props.message.reactions.some((r) => sameReaction(r.key, key) && r.mine);
   return (
     <div ref={stack} class="pickers" onClick={(e) => e.stopPropagation()}>
       <Show when={props.message.reactions.length > 0}>
@@ -249,7 +252,7 @@ export function ReactionPicker(props: { message: Message; network: string }) {
                   onClick={() => pick(r().key)}
                 >
                   <span class="what">
-                    <Glyph reaction={r()} />
+                    <Glyph reaction={r()} network={props.network} />
                     <Show when={spread() || unseen() > 0}>
                       <b>{r().count}</b>
                     </Show>
@@ -279,7 +282,7 @@ export function ReactionPicker(props: { message: Message; network: string }) {
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => pick(key())}
             >
-              {key()}
+              <Glyph reaction={{ key: key(), image: null }} network={props.network} />
             </span>
           )}
         </For>

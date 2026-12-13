@@ -17,6 +17,7 @@ import {
   tabLabel,
 } from '../model.ts';
 import { closeChatSearch, enterThread, focusChatHit, focusMessage, openProfile, showTab } from '../nav.ts';
+import { PlatformIcon } from './Platform.tsx';
 import { Profile } from './Profile.tsx';
 import { chats, status, threads } from '../store.ts';
 import { loadThread } from '../sync.ts';
@@ -141,6 +142,7 @@ function Tabs(props: { chatId: string }) {
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => showTab(c().id)}
             >
+              <PlatformIcon network={c().network} />
               {tabLabel(c(), group())}
             </span>
           )}
@@ -526,6 +528,8 @@ function MessageRow(props: RowProps) {
   const gone = (): boolean => props.message.deleted;
   const me = (): boolean => props.message.sender.isMe && props.message.kind !== 'notice' && !gone();
   const notice = (): boolean => props.message.kind === 'notice' || gone();
+  /** The network the message is on: how its reactions are drawn and which are offered. */
+  const network = (): string => props.message.network ?? chats.get().get(props.message.chatId)?.network ?? '';
   // What it said before: asked for with `e`, and all the while it is being edited.
   const edits = createMemo(() => ((editsShown.get() === props.message.id || editing.get()?.id === props.message.id) && !gone() ? props.message.history : []));
   const toggleEdits = (): void => editsShown.set(editsShown.get() === props.message.id ? null : props.message.id);
@@ -660,7 +664,7 @@ function MessageRow(props: RowProps) {
           )}
         </For>
         <Show when={reacting.get() === props.message.id}>
-          <ReactionPicker message={props.message} network={props.message.network ?? chats.get().get(props.message.chatId)?.network ?? ''} />
+          <ReactionPicker message={props.message} network={network()} />
         </Show>
         {/* Backspace is being held on it: when the ring is full, it is unsent. */}
         <Show when={unsending.get() === props.message.id}>
@@ -690,8 +694,8 @@ function MessageRow(props: RowProps) {
           <div class="chipset">
             <For each={props.message.reactions} keyed={(r) => r.key}>
               {(r) => (
-                <span class={['chip', { mine: r().mine }]}>
-                  <Glyph reaction={r()} />
+                <span class={['chip', { mine: r().mine, apple: /imessage/i.test(network()) }]}>
+                  <Glyph reaction={r()} network={network()} />
                   {r().count > 1 ? ` ${r().count}` : ''}
                 </span>
               )}

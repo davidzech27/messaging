@@ -149,6 +149,26 @@ describe('projection: overlays over the mirror', () => {
     expect(rig.beeper.writes).toEqual([]);
   });
 
+  test("a thumbs up written as 👍️ (iMessage's way) and as 👍 is one reaction: shown once, given and taken back with the key already there", async () => {
+    const rig = await makeRig({
+      seed: (b) => {
+        b.addChat('a');
+        b.addMessage('a', 'hi', { senderID: '@other:a', reactions: [{ participantID: '@other:a', reactionKey: '\u{1F44D}\ufe0f', emoji: true }] });
+      },
+    });
+    await rig.live();
+    const [m] = await rig.thread('a');
+    const path = `${msgPath('a', m!.id)}/reactions`;
+    // Given as 👍: it joins the one there, under its key, and goes to Beeper the way it is already written.
+    const given = (await rig.call('PUT', `${path}/${encodeURIComponent('\u{1F44D}')}`, {})).body;
+    expect(given.reactions).toMatchObject([{ key: '\u{1F44D}\ufe0f', count: 2, mine: true }]);
+    await waitFor('written', () => rig.beeper.writes.length > 0);
+    expect(rig.beeper.writes[0]).toMatchObject({ name: 'addReaction', args: [m!.id, '\u{1F44D}\ufe0f'] });
+    // Taken back as 👍 too.
+    const taken = (await rig.call('DELETE', `${path}/${encodeURIComponent('\u{1F44D}')}`)).body;
+    expect(taken.reactions).toMatchObject([{ key: '\u{1F44D}\ufe0f', count: 1, mine: false }]);
+  });
+
   test('whoever reacted has a picture when the chat knows one for them, served by core', async () => {
     const png = 'data:image/png;base64,iVBORw0KGgo=';
     const rig = await makeRig({

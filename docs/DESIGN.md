@@ -115,8 +115,11 @@ network.
   per platform, the most recently active first, and last a tab for the
   **profile**. The one showing is in the grey of a focused bubble; a platform
   with something unread has the unread dot. Everyone has the pill, groups too
-  (one platform, then the profile). Platforms are named in words (icons: see
-  To revisit).
+  (one platform, then the profile). Each platform has its icon beside its name,
+  in the colour of the words: in the pill, in a profile's platforms, and on a
+  row that says its network. The icons are Simple Icons (CC0), and svg-logos
+  (CC0) for Slack and LinkedIn, vendored in `ui/icons.gen.ts`; a network with
+  no icon is named in words alone.
 - **A platform tab is one chat.** The thread shows that platform's messages
   alone, the header says how the person is reached there, and everything done
   (send, react, `u`, read receipts) touches that platform only.
@@ -261,9 +264,10 @@ buttons yet.
 - *Reacting* (`f`, a left-hand key so the right hand is free for `h j k l`).
   Laid out as Messages does it: everything but the message darkens, and two
   bubbles open over the message, on its side, in the received-bubble grey:
-  - *just above it,* the six to give. On iMessage they are its own six (❤️ 👍
-    👎 😂 ‼️ ❓); elsewhere the six used most recently (kept in this browser),
-    starting from 👍 ❤️ 😂 😮 😢 🙏;
+  - *just above it,* the six to give. On iMessage they are its own six,
+    drawn as Messages draws them (a heart, thumbs up, thumbs down, HA HA, !!,
+    ?) though they travel as ❤️ 👍 👎 😂 ‼️ ❓; elsewhere the six used most
+    recently (kept in this browser), starting from 👍 ❤️ 😂 😮 😢 🙏;
   - *above those,* if the message has any, a card of the reactions already on
     it. Each is a group with whoever gave it. At rest a group is compact: the
     reaction and up to three small overlapping pictures (initials where there
@@ -271,6 +275,12 @@ buttons yet.
     the selection is on is spread out: the reaction, its count, and each
     person's picture with their first name under it. One group at a time. The
     chips under the message stay where they are.
+  On iMessage a tapback is drawn the same way wherever it shows (choices,
+  card, chips under the message), and a chip of yours is white on blue, as in
+  Messages; any other emoji, and every reaction on other networks, is the
+  emoji itself. Keys that differ only in an emoji variation selector (👍 and
+  👍️; iMessage's come with one) are one reaction everywhere: shown once, and
+  given or taken back with the key already there.
   The bubbles open the moment `f` goes down, with nothing focused; once `f`
   has been down 200ms (`HOLD_MS`: from then on letting go gives), the
   selection appears on the leftmost of the six, in the grey of a
@@ -486,18 +496,14 @@ There is no key for archive, done, snooze, pin, mute or views. Do not add any.
 
 Things the owner asked to be reminded of. Raise them when the area comes up.
 
-- **Platform icons** (asked Dec 2). The platform switcher and anywhere else a
-  platform is named use its name in words for now. He wants icons there later.
-- **Default iMessage reactions** (asked Dec 2): come back to them, together
-  with the tapback item below.
 - **Esc and threads.** Esc currently steps out one level at a time (thread's
   message box, thread, the message it was opened from, chat row). He called
   this "not ideal" and wants to think about it again.
-- **iMessage tapbacks through Beeper** are unverified: Beeper may name them
-  with its own keys (`heart`, `like`, ...) rather than the six emoji offered
-  here, in which case received ones show as words and given ones may not be
-  the native tapback. One look at a real tapback's data settles it; core's
-  port also knows `allowedReactions` per chat, which is not used yet.
+- **iMessage tapbacks through Beeper**: the keys come from the source of
+  Beeper's iMessage bridges (mautrix-imessage, beeper-imessage), which turn
+  tapbacks into ❤️ 👍️ 👎️ 😂 ‼️ ❓️ and back. Not yet seen in a real Beeper
+  Desktop answer; core's port also knows `allowedReactions` per chat, which is
+  not used yet.
 - **Two bubbles on the left joined directly** (a reply straight under what it
   answers, both from other people, as in a group) is the one reply shape not in
   any reference he sent. By his word (Dec 2) the line between them is as clear

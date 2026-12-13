@@ -1,3 +1,4 @@
+import { sameReaction } from '@bxs/contract';
 import { type Message, type SendMessageRequest, localMessageId } from '@bxs/contract';
 import type { BChat, BMessage } from './beeper/port.ts';
 import type { Gate } from './gate.ts';
@@ -185,23 +186,26 @@ export class Messages {
 
   // ── reactions ──
 
-  react(chat: ChatRow, messageId: string, key: string, add: boolean): Message {
+  react(chat: ChatRow, messageId: string, asked: string, add: boolean): Message {
     const row = this.find(chat, messageId);
-    if (key === '' || key.length > 100) throw bad('invalid reaction key');
+    if (asked === '' || asked.length > 100) throw bad('invalid reaction key');
+    // One reaction can be written two ways (👍 and 👍️; see reactionBase): it goes to Beeper the way it is already there, the user's own first.
+    const there = (parseJson<BMessage>(row.raw)?.reactions ?? []).filter((r) => typeof r.reactionKey === 'string' && sameReaction(r.reactionKey, asked));
+    const key = (there.find((r) => this.isSelf(r.participantID)) ?? there[0])?.reactionKey ?? asked;
     const current = parseJson<MessageBody>(row.proj) as MessageBody;
     const source = parseJson<BChat>(this.store.chat(row.route_chat_id ?? row.chat_id)?.raw);
     if (!this.canIn(row).react) throw unsupported('this chat does not support reactions');
     if (current.deleted || current.delivery === 'failed') throw unsupported('this message cannot be reacted to');
     const allowed = source?.capabilities?.allowedReactions;
-    if (add && Array.isArray(allowed) && allowed.length > 0 && !allowed.includes(key)) throw unsupported('this chat does not allow that reaction');
-    const mirrorHas = (parseJson<BMessage>(row.raw)?.reactions ?? []).some((r) => r.reactionKey === key && this.isSelf(r.participantID));
+    if (add && Array.isArray(allowed) && allowed.length > 0 && !allowed.some((a) => sameReaction(a, key))) throw unsupported('this chat does not allow that reaction');
+    const mirrorHas = there.some((r) => this.isSelf(r.participantID));
     this.store.write((unit) => {
       this.ops.request(
         unit,
         { kind: 'react', chatId: chat.id, srcChatId: row.chat_id, messageId: row.id, payload: { key, add }, forceLocal: this.localOnly(row) },
         (remaining) => {
           let has = mirrorHas;
-          for (const op of remaining) if (op.kind === 'react' && payloadOf(op, 'react').key === key) has = payloadOf(op, 'react').add;
+          for (const op of remaining) if (op.kind === 'react' && sameReaction(payloadOf(op, 'react').key, key)) has = payloadOf(op, 'react').add;
           return has === add;
         },
       );

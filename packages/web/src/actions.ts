@@ -2,6 +2,7 @@
  * Everything the user can change. Each action paints its effect at once, then
  * reconciles with core's answer through the rev rule, or rolls back and says why.
  */
+import { sameReaction } from '@bxs/contract';
 import { localMessageId } from '@bxs/contract';
 import type { Chat, ChatPatch, Message, Mode, Status } from '@bxs/contract';
 import { api, ApiError } from './api.ts';
@@ -312,18 +313,20 @@ export function saveEdit(message: Message, text: string): void {
 }
 
 /** Adds the user's reaction with this key, or removes it if it is already there. */
-export function toggleReaction(message: Message, key: string): void {
+export function toggleReaction(message: Message, asked: string): void {
   acted(message.chatId, message.id);
-  const isMine = (m: Message): boolean => m.reactions.some((r) => r.key === key && r.mine);
+  // The reaction already there, however its key is written (👍 or 👍️), is the one given or taken back.
+  const key = message.reactions.find((r) => sameReaction(r.key, asked))?.key ?? asked;
+  const isMine = (m: Message): boolean => m.reactions.some((r) => sameReaction(r.key, key) && r.mine);
   void change(
     message,
     (m) => {
       // In place: a reaction keeps its position, its picture and whoever else gave it.
       const step = isMine(m) ? -1 : 1;
-      const had = m.reactions.some((r) => r.key === key);
+      const had = m.reactions.some((r) => sameReaction(r.key, key));
       const me = { name: chats.get().get(m.chatId)?.participants?.find((p) => p.isMe)?.name ?? 'You', avatar: null, isMe: true };
       const next = m.reactions
-        .map((r) => (r.key === key ? { ...r, count: r.count + step, mine: step > 0, by: step > 0 ? [...r.by, me] : r.by.filter((p) => !p.isMe) } : r))
+        .map((r) => (sameReaction(r.key, key) ? { ...r, count: r.count + step, mine: step > 0, by: step > 0 ? [...r.by, me] : r.by.filter((p) => !p.isMe) } : r))
         .filter((r) => r.count > 0);
       return { reactions: had ? next : [...next, { key, count: 1, mine: true, by: [me], image: null }] };
     },

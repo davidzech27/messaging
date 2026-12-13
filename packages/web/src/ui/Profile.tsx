@@ -4,6 +4,7 @@ import { addLabel, mergePeople, removeLabel, saveNotes, splitOff } from '../acti
 import { api } from '../api.ts';
 import { focusChat, openSearch, showTab, toggleHelp } from '../nav.ts';
 import { isComposing } from './dom.ts';
+import { PlatformIcon } from './Platform.tsx';
 import { merging, profileAt, showProfile, tabsOf } from './state.ts';
 
 const NOTES_REST_MS = 500;
@@ -191,6 +192,7 @@ export function Profile(props: { chatId: string }) {
           <For each={group()} keyed={(c) => c.id}>
             {(c, i) => (
               <div class={{ item: true, focused: on('platform', i()) }} onClick={() => showTab(c().id)}>
+                <PlatformIcon network={c().network} />
                 <span class="strong">{c().network}</span>
                 <Show when={c().handle}>{(handle) => <bdi class="muted">{handle()}</bdi>}</Show>
               </div>

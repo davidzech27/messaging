@@ -215,6 +215,12 @@ other chats of the people in `items` / `chats`, never one of those; `GET
 /api/chats/{id}/person` gives every chat of one person, itself included. A UI
 that has just learned of a chat from the stream asks that once.
 
+**Reaction keys.** Two keys that differ only in emoji variation selectors
+(U+FE0F) are one reaction (`reactionBase`, `sameReaction` in the contract
+package): core shows them as one `Reaction` under the key first seen, and a
+`PUT`/`DELETE` naming either goes to Beeper as the key already on the message,
+the user's own first.
+
 **What the user keeps.** `Chat.notes` and `Chat.labels` are the user's own,
 set with `PATCH` (`notes`, `labels`) and kept by core alone: like `draft` they
 never reach a network and never make a chat `localOnly`. `linkWith` (another

@@ -826,8 +826,8 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('no element was injected', () =>
     page.evaluate(
       () =>
-        // The only drawings are the app's own two glyphs.
-        document.querySelectorAll('svg:not(.glyph), iframe, b, i, script:not([type=module])').length === 0 &&
+        // The only drawings are the app's own: its two glyphs, platform icons and tapbacks.
+        document.querySelectorAll('svg:not(.glyph):not(.platform):not(.tapback), iframe, b, i, script:not([type=module])').length === 0 &&
         // The only images are pictures the app itself placed: avatars, attachments and link cards.
         [...document.querySelectorAll('img')].every(
           (img) => img.matches('.avatar, .pic, .card img') && img.src.startsWith('data:image/') && img.getAttributeNames().every((a) => !a.startsWith('on')),
@@ -1702,10 +1702,52 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
     page.evaluate(() => {
       const rows = [...document.querySelectorAll('.list .row')];
       const twins = rows.filter((r) => r.textContent!.startsWith('Alex')).map((r) => r.querySelector('.name')!.textContent);
-      return twins.sort().join('|') === 'Alex Telegram|Alex WhatsApp' && rows[0]!.querySelector('.name .muted') === null;
+      return twins.sort().join('|') === 'Alex Telegram|Alex WhatsApp' && rows[0]!.querySelector('.name .muted') === null && rows.filter((r) => r.textContent!.startsWith('Alex')).every((r) => r.querySelector('.name svg.platform'));
     }),
   );
   await page.evaluate(() => (document.querySelector('.list')!.scrollTop = 0));
+
+  // ── Platform icons, and iMessage's tapbacks drawn as Messages draws them ──
+  await press('ControlOrMeta+k');
+  await type('priya');
+  await press('Enter');
+  await expect('a person Beeper merged is one row, with a tab per network', async () => (await count('.search')) === 0 && (await row()).startsWith('Priya Raman') && (await focused()) === 'BODY');
+  await expect('each tab carries its platform\'s icon; the profile has none', async () =>
+    (await page.evaluate(() => [...document.querySelectorAll('.tabs > .tab')].map((t) => `${t.querySelector('svg.platform') ? '#' : ''}${t.textContent}`).join('|'))) === '#WhatsApp|#iMessage|Profile',
+  );
+  for (let i = 0; i < 3 && (await text('.tabs > .tab.on')) !== 'iMessage'; i++) await press('L');
+  // l focuses the newest message once the platform's thread is in.
+  await expect('the iMessage tab shows its own thread', async () => (await text('.tabs > .tab.on')) === 'iMessage' && (await transcriptHas('the jet lag is real')));
+  await press('l');
+  await expect('on iMessage a tapback is drawn as Messages draws it, not as the emoji it travels as', async () =>
+    (await focusedText()).startsWith('the jet lag is real') &&
+    (await count('.msg.focused .chip svg.tapback.like')) === 1 &&
+    !(await text('.msg.focused .chip')).includes('\u{1F44D}'),
+  );
+  await press('f');
+  await expect('the six on offer are drawn so too: heart, thumbs, HA HA, !!, ?', async () =>
+    (await count('.picker.give svg.tapback')) === 3 && (await text('.picker.give')) === 'HAHA!!?' && (await count('.picker.give .tapback.laugh')) === 1,
+  );
+  await shot('tapbacks');
+  await press('l', 'Enter');
+  await expect("the thumbs up given joins the one there, written iMessage's way (👍 with a variation selector): one chip, two, yours, white on blue", async () =>
+    (await count('.msg.focused .chip')) === 1 &&
+    (await text('.msg.focused .chip')).trim() === '2' &&
+    (await page.evaluate(() => {
+      const chip = document.querySelector('.msg.focused .chip')!;
+      return chip.classList.contains('mine') && getComputedStyle(chip).backgroundColor === getComputedStyle(document.querySelector('.dot')!).backgroundColor && getComputedStyle(chip.querySelector('.tapback')!).color === 'rgb(255, 255, 255)';
+    })),
+  );
+  await press('f', 'l', 'Enter');
+  await expect('and taken back the same way', async () => (await text('.msg.focused .chip')).trim() === '' && (await count('.msg.focused .chip.mine')) === 0);
+  await press('k');
+  await expect('a heart from them is a heart', async () => (await focusedText()).startsWith('welcome back!') && (await count('.msg.focused .chip svg.tapback.heart')) === 1);
+  await press('Escape');
+  // Back to someone on one network for what follows.
+  await press('ControlOrMeta+k');
+  await type('hanna sato');
+  await press('Enter');
+  await expect('Hanna Sato is focused, on her row', async () => (await count('.search')) === 0 && (await row()).startsWith('Hanna Sato') && (await focused()) === 'BODY');
 
   // ── A person reached on two networks is one row, with a tab for each platform ──
   const tabOn = (): Promise<string> => text('.tabs > .tab.on');
@@ -1748,6 +1790,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
     (await page.evaluate(() => document.querySelector<HTMLTextAreaElement>('.profile textarea')!.value)) === 'Borrowed the drill in October.',
   );
   await press('j', 'k');
+  await expect('a profile lists each platform with its icon', async () => (await count('.profile .item > svg.platform')) === 2);
   await expect('the profile is remembered like a platform is', async () => (await row()).startsWith('Marcus Bell') && (await tabOn()) === 'Profile');
   await press('l');
   await expect('l goes into the profile, onto the first platform', async () => (await text('.profile .item.focused')).startsWith('Signal'));

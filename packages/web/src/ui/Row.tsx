@@ -1,6 +1,7 @@
 import { createEffect, createMemo, Show } from 'solid-js';
 import { revealRow } from './dom.ts';
 import { Avatar } from './Avatar.tsx';
+import { PlatformIcon } from './Platform.tsx';
 
 interface Props {
   name: string;
@@ -32,7 +33,13 @@ export function Row(props: Props) {
       <div class="who">
         <div class="name">
           <bdi class={{ strong: props.unread }}>{props.name}</bdi>
-          <Show when={props.network}>{(network) => <span class="muted"> {network()}</span>}</Show>
+          <Show when={props.network}>
+            {(network) => (
+              <span class="muted network">
+                <PlatformIcon network={network()} /> {network()}
+              </span>
+            )}
+          </Show>
         </div>
         <div class="under">
           <bdi class="preview" dir="auto">

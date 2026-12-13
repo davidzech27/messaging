@@ -891,6 +891,78 @@ body {
   background: linear-gradient(var(--veil), var(--veil)), var(--tint);
 }
 
+/*
+ * Platform icons, where a platform is named: the pill's tabs, a profile's
+ * platforms, and the network a row says when two rows share a name. In the
+ * colour of the words beside them.
+ */
+svg.platform {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+svg.platform * {
+  fill: currentColor;
+}
+.profile .item > svg.platform {
+  width: 16px;
+  height: 18px;
+}
+.name .network {
+  display: inline-flex;
+  align-items: center;
+  column-gap: 4px;
+  margin-left: 5px;
+}
+.name .network > svg.platform {
+  width: 12px;
+  height: 12px;
+}
+
+/*
+ * iMessage's tapbacks, drawn as Messages draws them, not as the emoji they
+ * travel as: a heart, a thumb up or down, HA HA, !!, ?. In the received grey's
+ * ink, and white on blue when the tapback is yours.
+ */
+.tapback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  color: var(--glyph);
+  fill: currentColor;
+  font-weight: 800;
+  line-height: 1;
+  vertical-align: -0.14em;
+}
+svg.tapback {
+  width: 0.92em;
+  height: 0.92em;
+}
+.tapback.emphasis,
+.tapback.question {
+  font-size: 0.9em;
+  letter-spacing: -0.04em;
+}
+.tapback.laugh {
+  flex-direction: column;
+  font-size: 0.42em;
+  line-height: 0.95;
+  letter-spacing: 0.02em;
+}
+.picker > .sel .tapback {
+  color: var(--ink);
+}
+.chip.apple.mine {
+  background: var(--blue);
+  color: #fff;
+}
+.chip.apple.mine .tapback {
+  color: #fff;
+}
+
 /* A custom emoji: a picture the size of the letters around it. */
 img.emoji {
   width: 1.15em;
