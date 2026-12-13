@@ -10,6 +10,8 @@ export interface Config {
   beeperBaseUrl: string;
   beeperToken: string | null;
   webDist: string;
+  /** The owner's own icon files, kept out of the repository (see http/icons.ts). */
+  iconsDir: string;
   forceDry: boolean;
   reconcileMs: number;
   sendExpiryMs: number;
@@ -30,6 +32,7 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     beeperBaseUrl: (env.BEEPER_BASE_URL || 'http://localhost:23373').replace(/\/+$/, ''),
     beeperToken: env.BEEPER_ACCESS_TOKEN?.trim() || null,
     webDist: env.BXS_WEB_DIST || 'packages/web/dist',
+    iconsDir: env.BXS_ICONS_DIR || 'local/icons',
     forceDry: env.BXS_FORCE_DRY === '1',
     reconcileMs: int(env.BXS_RECONCILE_MS, 30_000, 50),
     sendExpiryMs: int(env.BXS_SEND_EXPIRY_MS, 600_000, 1),

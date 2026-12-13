@@ -11,7 +11,7 @@ import type {
   SearchResponse,
   SendMessageRequest,
   Status,
-  View, LabelsResponse, PersonResponse } from '@bxs/contract';
+  View, LabelsResponse, PersonResponse, IconsResponse } from '@bxs/contract';
 
 export class ApiError extends Error {
   constructor(
@@ -72,6 +72,7 @@ export const api = {
 
   /** Over every chat, or with `chatId` within that one (then up to 50 messages and no chats). */
   labels: () => request<LabelsResponse>('GET', routes.labels()),
+  icons: () => request<IconsResponse>('GET', routes.icons()),
   person: (chatId: string) => request<PersonResponse>('GET', routes.person(chatId)),
   search: (q: string, chatId?: string) => request<SearchResponse>('GET', routes.search(q, chatId ? 50 : undefined, chatId)),
 };

@@ -100,3 +100,11 @@ official SDK's types, but these are assumptions until you see them hold:
 6. Search works (on macOS, Bun may use a SQLite without FTS5; it falls back to a slower scan).
 
 If something is off, `BXS_LOG=debug bun start` shows what Beeper returned.
+
+## Your own icons
+
+Beeper's platform tiles and Messages' tapback pictures are other people's
+artwork, so they are not in this repository. Put Beeper's export in
+`local/icons` (gitignored), as `platform-icons/*.svg` and
+`imessage-reactions/*.png`, and core serves them; no rebuild needed. Without
+them the UI draws open-licence icons instead. `BXS_ICONS_DIR` points elsewhere.

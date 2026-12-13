@@ -4,7 +4,7 @@ import { Http } from './http/server.ts';
 
 const config = readConfig();
 const core = new Core({ config });
-const http = new Http(core, config.webDist);
+const http = new Http(core, config.webDist, config.iconsDir);
 
 let server: ReturnType<typeof Bun.serve>;
 try {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ChatsPage, ServerEvent } from '@bxs/contract';
@@ -146,6 +146,30 @@ describe('routes and status codes', () => {
     expect(await (await get('/chat/some/deep/link')).text()).toContain('<title>bxs</title>');
     expect(await (await get('/..%2f..%2f..%2fetc%2fpasswd')).text()).toContain('<title>bxs</title>');
     expect((await get('/api/whatever')).status).toBe(404);
+  });
+
+  test("the owner's icons: listed and served when the folder has them, empty and 404 when not, never a path outside it", async () => {
+    const rig = await makeRig();
+    expect((await rig.call('GET', '/api/icons')).body).toEqual({ platforms: [], tapbacks: [] });
+    expect((await rig.call('GET', '/api/icons/platforms/imessage.svg')).status).toBe(404);
+
+    const dir = mkdtempSync(join(tmpdir(), 'bxs-icons-'));
+    mkdirSync(join(dir, 'platform-icons'));
+    mkdirSync(join(dir, 'imessage-reactions'));
+    writeFileSync(join(dir, 'platform-icons', 'imessage.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    writeFileSync(join(dir, 'platform-icons', 'Bad Name.svg'), '<svg/>');
+    writeFileSync(join(dir, 'imessage-reactions', 'thumbsUp.png'), 'png');
+    const http = new Http(rig.core, '/nonexistent', dir);
+    const get = (path: string) => http.handle(new Request(`http://localhost${path}`, { headers: { host: 'localhost' } }));
+
+    expect(await (await get('/api/icons')).json()).toEqual({ platforms: ['imessage'], tapbacks: ['like'] });
+    const svg = await get('/api/icons/platforms/imessage.svg');
+    expect([svg.status, svg.headers.get('content-type'), svg.headers.get('content-security-policy')]).toEqual([200, 'image/svg+xml', expect.stringContaining('sandbox')]);
+    const png = await get('/api/icons/tapbacks/like.png');
+    expect([png.status, png.headers.get('content-type'), await png.text()]).toEqual([200, 'image/png', 'png']);
+    for (const path of ['/api/icons/tapbacks/heart.png', '/api/icons/tapbacks/thumbsUp.png', '/api/icons/platforms/imessage.png', '/api/icons/platforms/..%2f..%2fetc%2fpasswd.svg', '/api/icons/platforms/Bad%20Name.svg']) {
+      expect([path, (await get(path)).status]).toEqual([path, 404]);
+    }
   });
 
   test('attachments are proxied same-origin, cacheable, and never rendered as a page of this origin', async () => {

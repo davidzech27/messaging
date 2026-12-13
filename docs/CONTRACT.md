@@ -229,6 +229,16 @@ empties a DM's identity until it is linked again or `split: false`. `GET
 /api/labels` lists the labels in use, most used first. In chat search a word
 `label:xxx` narrows to chats carrying that label.
 
+**The owner's icons.** `GET /api/icons` says which of the owner's own icon
+files core can serve (`IconsResponse`): Beeper's platform tiles and the
+pictures Messages draws iMessage's six tapbacks with. They are other people's
+artwork, so they live outside the repository, in a gitignored folder
+(`BXS_ICONS_DIR`, default `local/icons`, laid out as Beeper's export is:
+`platform-icons/*.svg`, `imessage-reactions/*.png`). Each listed file is served
+same-origin (`routes.platformIcon`, `routes.tapbackIcon`), sandboxed, read
+afresh on every request. With no folder both lists are empty and the UI draws
+its own icons.
+
 **Merged chats.** Beeper can group one person's chats across networks into a
 merged chat. core presents each member as its own chat, with its own thread,
 flags and sends (a send goes to the member it was written on), and never

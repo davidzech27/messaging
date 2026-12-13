@@ -313,6 +313,7 @@ export const testConfig = (extra: Partial<Config> = {}): Config => ({
   beeperBaseUrl: 'http://127.0.0.1:1',
   beeperToken: 'test',
   webDist: '/nonexistent-bxs-web-dist',
+  iconsDir: '/nonexistent-bxs-icons',
   forceDry: false,
   reconcileMs: 3_600_000,
   sendExpiryMs: 600_000,
@@ -362,7 +363,7 @@ export async function makeRig(options: RigOptions = {}): Promise<Rig> {
   const clock = { offset: 0, now: () => Date.now() + clock.offset };
   const config = testConfig(options.config);
   const core = new Core({ config, port: beeper, clock, log: silentLogger, retryBaseMs: 10 });
-  const http = new Http(core, config.webDist);
+  const http = new Http(core, config.webDist, config.iconsDir);
   const events: SequencedEvent[] = [];
   core.store.events.subscribe((e) => events.push(e));
 

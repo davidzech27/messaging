@@ -423,6 +423,23 @@ export type ServerEvent =
   /** Core cannot replay what you missed. Drop caches, refetch what is on screen. */
   | { type: 'reset'; seq: number };
 
+// ───────────────────────────── Icons ─────────────────────────────
+
+/** iMessage's six classic tapbacks, which Messages draws as pictures of its own rather than as the emoji they travel as. */
+export type TapbackKind = 'heart' | 'like' | 'dislike' | 'laugh' | 'emphasis' | 'question';
+
+/**
+ * Which of the owner's own icon files core can serve (Beeper's platform tiles,
+ * Messages' tapback pictures). They are kept out of the repository, so both
+ * lists are empty when they are absent, and the UI then draws its own.
+ * `platforms` are file names without `.svg`, as Beeper names them (`imessage`,
+ * `facebook`, `gmessages`, `twitter`, ...).
+ */
+export interface IconsResponse {
+  platforms: string[];
+  tapbacks: TapbackKind[];
+}
+
 // ───────────────────────────── Routes ─────────────────────────────
 
 const e = encodeURIComponent;
@@ -492,6 +509,12 @@ export const routes = {
   person: (chatId: string) => `/api/chats/${encodeURIComponent(chatId)}/person`,
   /** GET → LabelsResponse. */
   labels: () => '/api/labels',
+  /** GET → IconsResponse. */
+  icons: () => '/api/icons',
+  /** GET → image/svg+xml: a platform tile listed in IconsResponse.platforms. */
+  platformIcon: (name: string) => `/api/icons/platforms/${e(name)}.svg`,
+  /** GET → image/png: a tapback picture listed in IconsResponse.tapbacks. */
+  tapbackIcon: (kind: TapbackKind) => `/api/icons/tapbacks/${e(kind)}.png`,
   search: (q: string, limit?: number, chatId?: string) => {
     const p = new URLSearchParams({ q });
     if (limit) p.set('limit', String(limit));

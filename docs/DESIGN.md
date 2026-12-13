@@ -117,9 +117,12 @@ network.
   with something unread has the unread dot. Everyone has the pill, groups too
   (one platform, then the profile). Each platform has its icon beside its name,
   in the colour of the words: in the pill, in a profile's platforms, and on a
-  row that says its network. The icons are Simple Icons (CC0), and svg-logos
-  (CC0) for Slack and LinkedIn, vendored in `ui/icons.gen.ts`; a network with
-  no icon is named in words alone.
+  row that says its network. The icons are Beeper's own tiles, in their own
+  colours, where the owner has put them in `local/icons` (gitignored: they are
+  Beeper's artwork; core serves them, see CONTRACT); a platform Beeper has no
+  tile for is named in words alone. Without that folder (a fresh clone, the
+  `?mock` UI) they fall back to Simple Icons (CC0), and svg-logos (CC0) for
+  Slack and LinkedIn, vendored in `ui/icons.gen.ts`, in the colour of the words.
 - **A platform tab is one chat.** The thread shows that platform's messages
   alone, the header says how the person is reached there, and everything done
   (send, react, `u`, read receipts) touches that platform only.
@@ -276,8 +279,11 @@ buttons yet.
     person's picture with their first name under it. One group at a time. The
     chips under the message stay where they are.
   On iMessage a tapback is drawn the same way wherever it shows (choices,
-  card, chips under the message), and a chip of yours is white on blue, as in
-  Messages; any other emoji, and every reaction on other networks, is the
+  card, chips under the message): Messages' own pictures, in their own colours,
+  from `local/icons` (gitignored, as the platform tiles), on a chip of yours as
+  on any other; a chip of yours is blue. Only the six classic tapbacks, and only
+  on iMessage, are drawn so. Without the pictures they are drawn in the ink
+  around them, white on a chip of yours; any other emoji, and every reaction on other networks, is the
   emoji itself. Keys that differ only in an emoji variation selector (👍 and
   👍️; iMessage's come with one) are one reaction everywhere: shown once, and
   given or taken back with the key already there.

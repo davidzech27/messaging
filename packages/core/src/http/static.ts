@@ -1,8 +1,8 @@
 import { existsSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 
-/** BXS_WEB_DIST may be relative to where core was started or to the repository root. */
-function locate(webDist: string): string | null {
+/** A directory given relative to where core was started or to the repository root (BXS_WEB_DIST, BXS_ICONS_DIR). */
+export function locate(webDist: string): string | null {
   const candidates = isAbsolute(webDist)
     ? [webDist]
     : [resolve(process.cwd(), webDist), resolve(import.meta.dir, '../../../..', webDist)];

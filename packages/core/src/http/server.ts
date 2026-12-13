@@ -5,6 +5,7 @@ import { readChat } from '../project/index.ts';
 import type { ChatRow } from '../store.ts';
 import { bad, errorText, notFound, parseJson, sleep } from '../util.ts';
 import { serveAttachment, serveAvatar, serveLinkImage, serveParticipantAvatar, serveReactionImage } from './assets.ts';
+import { LocalIcons } from './icons.ts';
 import { error, fromError, json } from './respond.ts';
 import { rejectReason } from './security.ts';
 import { EventStreams } from './sse.ts';
@@ -36,12 +37,15 @@ function decodeCursor(cursor: string): [number, string] {
 /** The whole HTTP surface of core as one function from Request to Response. */
 export class Http {
   readonly streams: EventStreams;
+  private icons: LocalIcons;
 
   constructor(
     private core: Core,
     private webDist: string,
+    iconsDir: string | null = null,
   ) {
     this.streams = new EventStreams(core);
+    this.icons = new LocalIcons(iconsDir);
   }
 
   handle = async (request: Request): Promise<Response> => {
@@ -93,6 +97,9 @@ export class Http {
     if (at(2, 'dry-run', 'reset') && method === 'POST') return json(core.resetDryRun());
     if (at(1, 'events') && method === 'GET') return this.streams.respond(request, url);
     if (at(1, 'labels') && method === 'GET') return json({ labels: core.triage.labels() });
+    if (at(1, 'icons') && method === 'GET') return json(this.icons.list());
+    if (at(3, 'icons', 'platforms', '*') && method === 'GET') return this.icons.platform(c!);
+    if (at(3, 'icons', 'tapbacks', '*') && method === 'GET') return this.icons.tapback(c!);
     if (at(1, 'search') && method === 'GET') {
       const chat = url.searchParams.get('chat');
       // Within one chat: its list id, as everywhere. An unknown chat is a 404 like any other.

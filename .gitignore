@@ -5,3 +5,6 @@ packages/*/node_modules/.vite
 .env
 .DS_Store
 shots
+
+# Other people's artwork (Beeper's platform tiles, Messages' tapbacks): kept locally, served by core, never committed
+/local/
