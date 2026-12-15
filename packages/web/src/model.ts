@@ -1,5 +1,5 @@
 /** Pure rules over contract objects. No DOM, no signals, no I/O. */
-import type { Chat, Message, Ms, Status, View } from '@bxs/contract';
+import type { Chat, Message, Ms, Participant, Status, View } from '@bxs/contract';
 
 // ───────────────────────────── The rev rule ─────────────────────────────
 
@@ -11,7 +11,10 @@ export function supersedes(held: { rev: number } | undefined, incoming: { rev: n
 /** Returns `held` itself when the incoming copy is discarded. */
 export function mergeChat(held: Chat | undefined, incoming: Chat): Chat {
   if (held === undefined) return incoming;
-  if (!supersedes(held, incoming)) return held;
+  if (!supersedes(held, incoming)) {
+    // The same chat fetched whole (GET chat) at the rev already held: only its participants are news.
+    return incoming.rev === held.rev && held.participants === null && incoming.participants !== null ? { ...held, participants: incoming.participants } : held;
+  }
   // Lists and events carry participants: null; that must not erase a list we already hold.
   return incoming.participants === null && held.participants !== null
     ? { ...incoming, participants: held.participants }
@@ -87,6 +90,58 @@ export function personKey(group: readonly Chat[]): string {
 }
 
 /** What a platform's tab says: the network; with how the person is reached there, when two tabs are on one network. */
+/**
+ * Which platform stands for a person nobody chose one for, the first first:
+ * texting, then the messengers people are most reached on, then the rest.
+ * Names as Beeper may give them, lower case, letters and digits only.
+ */
+const PLATFORM_ORDER: readonly (readonly string[])[] = [
+  ['imessage', 'sms'],
+  ['googlemessages', 'gmessages', 'rcs', 'androidsms'],
+  ['googlevoice', 'gvoice'],
+  ['whatsapp'],
+  ['signal'],
+  ['telegram'],
+  ['instagram'],
+  ['messenger', 'facebook', 'facebookmessenger', 'fbmessenger'],
+  ['discord'],
+  ['x', 'twitter', 'xtwitter', 'twitterx'],
+  ['linkedin'],
+  ['slack'],
+  ['googlechat', 'gchat', 'hangouts'],
+  ['line'],
+];
+
+/** Where a network stands in that order; one not in it comes after all that are. */
+export function platformRank(network: string): number {
+  const name = network.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const at = PLATFORM_ORDER.findIndex((names) => names.includes(name));
+  return at < 0 ? PLATFORM_ORDER.length : at;
+}
+
+/** What a list row says of itself. */
+export interface RowName {
+  id: string;
+  name: string;
+  network: string;
+  handle: string | null;
+}
+
+/**
+ * What a row adds to its name so it is not taken for another: nothing when the
+ * name is the only one of its kind; the platform when another row has the name;
+ * the handle too when that one is on the same platform.
+ */
+export function hintsFor(rows: readonly RowName[]): Map<string, { network: string; handle: string | null }> {
+  const hints = new Map<string, { network: string; handle: string | null }>();
+  for (const row of rows) {
+    const same = rows.filter((r) => r.id !== row.id && r.name === row.name);
+    if (same.length === 0) continue;
+    hints.set(row.id, { network: row.network, handle: same.some((r) => r.network === row.network) ? row.handle : null });
+  }
+  return hints;
+}
+
 export function tabLabel(chat: Chat, group: readonly Chat[]): string {
   const twice = group.some((c) => c.id !== chat.id && c.network === chat.network);
   return twice && chat.handle ? `${chat.network} · ${chat.handle}` : chat.network;
@@ -184,6 +239,24 @@ export function oneLine(s: string): string {
 export function reachLine(chat: Chat): string {
   const more = chat.kind === 'group' ? `${chat.participantCount} people` : chat.handle;
   return more ? `${chat.network} · ${more}` : chat.network;
+}
+
+/** A group's people, yourself left out. Empty until the chat has been read whole. */
+export function others(chat: Chat | undefined): Participant[] {
+  return chat?.participants?.filter((p) => !p.isMe) ?? [];
+}
+
+/**
+ * Who is in a group, for the line under its name: everyone but you, by first
+ * name (the full name where two share a first name), in the order given.
+ */
+export function memberLine(participants: readonly Participant[]): string {
+  const others = participants.filter((p) => !p.isMe);
+  const first = (name: string): string => name.trim().split(/\s+/)[0] || name;
+  const counts = new Map<string, number>();
+  for (const p of others) counts.set(first(p.name), (counts.get(first(p.name)) ?? 0) + 1);
+  const names = others.map((p) => (counts.get(first(p.name))! > 1 ? p.name.trim() : first(p.name)));
+  return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 
 /** Up to two letters to stand in for a missing picture. */

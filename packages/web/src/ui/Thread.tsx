@@ -6,6 +6,7 @@ import {
   emojiOnly,
   linkify,
   oneLine,
+  memberLine,
   reachLine,
   safeHref,
   safeImage,
@@ -16,18 +17,18 @@ import {
   type Threads,
   tabLabel,
 } from '../model.ts';
-import { closeChatSearch, enterThread, focusChatHit, focusMessage, openProfile, showTab } from '../nav.ts';
-import { PlatformIcon } from './Platform.tsx';
-import { Profile } from './Profile.tsx';
+import { closeChatSearch, enterThread, focusChatHit, focusMessage, showTab } from '../nav.ts';
+import { hasPlatformIcon, PlatformIcon } from './Platform.tsx';
+import { InfoCard } from './InfoCard.tsx';
 import { chats, status, threads } from '../store.ts';
 import { loadThread } from '../sync.ts';
 import { clock, separator } from '../time.ts';
 import { Avatar } from './Avatar.tsx';
-import { Back } from './Glyph.tsx';
+import { Back, Info } from './Glyph.tsx';
 import { atBottom, followBottom, isComposing, revealMessage, revealSeries } from './dom.ts';
 import { MessageBox } from './MessageBox.tsx';
 import { Glyph, ReactionPicker } from './Reactions.tsx';
-import { chatSearch, editing, editsShown, focusedMessage, now, pinned, profileShown, reacting, revealBy, tabsOf, threadRoot, times, unsending, type ChatSearch } from './state.ts';
+import { info, infoFor, platformsOf, primaryOf, chatSearch, editing, editsShown, focusedMessage, now, pinned, reacting, revealBy, tabsOf, threadRoot, times, unsending, type ChatSearch } from './state.ts';
 
 const NONE: readonly Message[] = [];
 const TYPE_AHEAD_MS = 60;
@@ -46,8 +47,6 @@ export function Thread(props: { chatId: string }) {
   const chat = createMemo(() => chats.get().get(chatId));
   const messages = createMemo(() => shown(threads.get().get(chatId)?.messages ?? NONE));
   const group = createMemo(() => chat()?.kind === 'group');
-  /** The profile tab is showing: it lies over the messages, and there is no message box. */
-  const profile = createMemo(() => profileShown(chatId));
   const live = createMemo(() => status.get()?.mode === 'live');
   const replies = createMemo(() => threadsOf(messages()));
   const focusedThread = createMemo(() => threadMessages(messages(), threadRoot.get()));
@@ -73,12 +72,11 @@ export function Thread(props: { chatId: string }) {
   };
 
   return (
-    <main class={['thread', { times: times.get(), threaded: focusedThread() !== null || finding(), profiled: profile() }]}>
+    <main class={['thread', { times: times.get(), threaded: focusedThread() !== null || finding() }]}>
       <Show when={find()} fallback={<Show when={chat()}>{(c) => <Head chat={c()} />}</Show>}>
         <FindBar chatId={chatId} />
       </Show>
       <div class="pane">
-        <Tabs chatId={chatId} />
         <div ref={transcript} class="transcript" onScroll={onScroll}>
           <Runs
             messages={messages()}
@@ -94,64 +92,126 @@ export function Thread(props: { chatId: string }) {
         >
           {(s) => <Found search={s()} group={group()} live={live()} />}
         </Show>
-        <Show when={profile()}>
-          <Profile chatId={chatId} />
+        <Show when={infoFor(chatId)}>
+          {(card) => (
+            <>
+              <div class={{ 'info-veil': true, open: card().mode === 'open' }} onMouseDown={() => info.set(null)} />
+              <InfoCard chatId={chatId} />
+            </>
+          )}
         </Show>
       </div>
-      <Show when={chat()?.can.send && !profile()}>
+      <Show when={chat()?.can.send}>
         <MessageBox chatId={chatId} />
       </Show>
     </main>
   );
 }
 
-/** Who this is: picture, name, and how they are reached. Later, the way into their profile. */
+/**
+ * Who this is: picture, name, and under the name how they are reached (for a
+ * group, who is in it). A person on several networks has a tab for each, centred
+ * in the bar; the line under the name then says how they are reached on the one
+ * showing. At the right, the info mark opens their card (platforms, labels, notes).
+ */
 function Head(props: { chat: Chat }) {
+  const group = createMemo(() => (props.chat.kind === 'dm' ? platformsOf(props.chat.id) : []));
+  const groupLine = (): string => (props.chat.participants ? `${props.chat.network} · ${memberLine(props.chat.participants)}` : reachLine(props.chat));
+  const open = (): boolean => infoFor(props.chat.id)?.mode === 'open';
   return (
-    <header class="head">
-      <Avatar src={props.chat.avatar} name={props.chat.title} />
-      <div class="who">
-        <bdi class="strong">{props.chat.title}</bdi>
-        <bdi class="muted small">{reachLine(props.chat)}</bdi>
-      </div>
+    <header class="head bar">
+      <Show
+        when={group().length > 1}
+        fallback={
+          <div class="id">
+            <Show
+              when={props.chat.kind === 'group'}
+              fallback={<Platform chat={props.chat} />}
+            >
+              <Avatar src={props.chat.avatar} name={props.chat.title} faces={props.chat.faces} />
+              <div class="who">
+                <bdi class="strong">{props.chat.title}</bdi>
+                <bdi class="muted small" title={groupLine()}>
+                  {groupLine()}
+                </bdi>
+              </div>
+            </Show>
+          </div>
+        }
+      >
+        <Tabs chatId={props.chat.id} />
+      </Show>
+      {/* The way to labels and notes by mouse: the same card `i` taps open. */}
+      <button
+        class={{ info: true, on: open() }}
+        type="button"
+        title="Platforms, labels and notes (i)"
+        aria-label="Platforms, labels and notes"
+        aria-pressed={open() ? 'true' : 'false'}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => info.set(open() ? null : { chatId: props.chat.id, mode: 'open' })}
+      >
+        <Info />
+      </button>
     </header>
   );
 }
 
 /**
- * The tabs of whoever is on screen, in a pill floating over the top of the
- * thread: one per platform (a chat of theirs; the most recently active first),
- * then their profile. The one showing is in the grey of a focused bubble; a dot
- * marks a platform with something unread. While search within the chat is on
- * something it found, the pill says which platform that message is on.
+ * A person as they are on one platform: the picture and name they have there,
+ * and under the name the platform's icon, in its own colours, and how they are
+ * reached there. The network is said in words where there is no handle to say,
+ * or no icon to say it.
+ */
+function Platform(props: { chat: Chat }) {
+  const reach = (): string => {
+    const c = props.chat;
+    if (!c.handle) return c.network;
+    return hasPlatformIcon(c.network) ? c.handle : `${c.network} · ${c.handle}`;
+  };
+  return (
+    <>
+      <Avatar src={props.chat.avatar} name={props.chat.title} />
+      <div class="who">
+        <bdi class="strong">{props.chat.title}</bdi>
+        <span class="muted small reach-line">
+          <PlatformIcon network={props.chat.network} colour />
+          <bdi>{reach()}</bdi>
+        </span>
+      </div>
+    </>
+  );
+}
+
+/**
+ * Someone on several networks, in the bar from the left: each platform as
+ * itself (see Platform). The primary one is first, a thin line after it; then
+ * the rest, the most recently active first. The one showing is on the grey of
+ * a focused row; a dot marks one with something unread. While search within
+ * the chat is on something it found, the one on grey is the platform that
+ * message is on.
  */
 function Tabs(props: { chatId: string }) {
-  const group = createMemo(() => tabsOf(props.chatId));
+  const group = createMemo(() => platformsOf(props.chatId));
   const hit = (): string | undefined => {
     const s = chatSearch.get();
     return s && s.at >= 0 ? s.hits[s.at]?.chatId : undefined;
   };
-  const profile = (): boolean => hit() === undefined && profileShown(props.chatId);
   return (
-    <Show when={group().length > 0}>
-      <nav class="tabs">
-        <For each={group()} keyed={(c) => c.id}>
-          {(c) => (
-            <span
-              class={{ tab: true, on: !profile() && c().id === (hit() ?? props.chatId), unread: c().unread }}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => showTab(c().id)}
-            >
-              <PlatformIcon network={c().network} />
-              {tabLabel(c(), group())}
-            </span>
-          )}
-        </For>
-        <span class={{ tab: true, on: profile() }} onMouseDown={(e) => e.preventDefault()} onClick={() => openProfile(props.chatId)}>
-          Profile
-        </span>
-      </nav>
-    </Show>
+    <nav class="tabs">
+      <For each={group()} keyed={(c) => c.id}>
+        {(c) => (
+          <div
+            class={{ tab: true, on: c().id === (hit() ?? props.chatId), unread: c().unread, primary: primaryOf(c()).id === c().id }}
+            data-label={tabLabel(c(), group())}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => showTab(c().id)}
+          >
+            <Platform chat={c()} />
+          </div>
+        )}
+      </For>
+    </nav>
   );
 }
 
@@ -246,6 +306,10 @@ function FindBar(props: { chatId: string }) {
     <header class="head finder active">
       <Back onBack={() => closeChatSearch()} />
       <input ref={input} class="seek" placeholder="Search this chat" dir="auto" spellcheck={false} onInput={onInput} onKeyDown={onKeyDown} />
+      {/* Search covers every platform; on something it found, the tabs say which platform it is on. */}
+      <Show when={tabsOf(props.chatId).length > 1 && chats.get().get(props.chatId)?.kind === 'dm'}>
+        <Tabs chatId={props.chatId} />
+      </Show>
     </header>
   );
 }

@@ -9,7 +9,7 @@
  *
  * Exits non-zero if any check fails, a dialog opens, or the console complains.
  */
-import { mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
 import { createServer, preview } from 'vite';
@@ -216,7 +216,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
     })),
   );
   await expect('above the thread: who it is, and how they are reached', async () =>
-    (await text('.head')) === 'Mara LindqvistWhatsApp · mara.lindqvist' && (await count('.head .avatar')) === 1,
+    (await text('.head')) === 'Mara Lindqvistmara.lindqvist' && (await count('.head .avatar')) === 1 && (await count('.head .reach-line > .platform')) === 1,
   );
   await expect('a series is separated from the last by its time, centred', () =>
     page.evaluate(() => {
@@ -225,7 +225,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
       const last = seps[seps.length - 1]!.getBoundingClientRect();
       return (
         seps.length === 2 &&
-        seps.every((s) => /^\d{1,2}:\d\d [AP]M$/.test(s.textContent ?? '')) &&
+        seps.every((s) => /^(\w+ )?\d{1,2}:\d\d [AP]M$/.test(s.textContent ?? '')) &&
         Math.abs(last.left + last.width / 2 - (pane.left + pane.width / 2)) < 1
       );
     }),
@@ -398,27 +398,25 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   const early = await page.evaluate(async () => {
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true }));
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    return [document.querySelectorAll('.picker.give > span').length, document.querySelectorAll('.picker .sel').length];
+    return [document.querySelectorAll('.picker > .choice').length, document.querySelectorAll('.picker .sel').length];
   });
   await expect('the choices open the moment f goes down, with nothing focused yet', async () => early[0] === 6 && early[1] === 0);
-  await expect('the focus comes once f has been down as long as a hold takes', async () => (await text('.picker.give > .sel')) === '👍');
+  await expect('the focus comes once f has been down as long as a hold takes', async () => (await text('.picker > .sel')) === '👍');
   await press('Escape');
   await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keyup', { key: 'f', bubbles: true })));
   await expect('Esc called it off: letting go gave nothing', async () => (await count('.picker')) === 0 && (await count('.msg.focused .chip')) === 0);
   await press('f');
   await expect('a tap on f offers six reactions above the message, the first selected, and they take the keys', async () =>
-    (await count('.msg.focused > .pickers > .picker.give > span')) === 6 &&
-    (await text('.picker.give')) === '👍❤️😂😮😢🙏' &&
-    (await text('.picker.give > .sel')) === '👍' &&
-    // Nothing is on the message yet, so there is no card over the choices.
-    (await count('.picker.given')) === 0 &&
-    (await focused()) === 'INPUT',
+    (await count('.msg.focused > .pickers > .picker > .choice')) === 6 &&
+    (await text('.picker')) === '👍❤️😂😮😢🙏' &&
+    (await text('.picker > .sel')) === '👍' &&
+        (await focused()) === 'INPUT',
   );
   await expect('the choices are in the received grey, the selection in the grey of a focused bubble (no blue), and everything else is darkened', () =>
     page.evaluate(() => {
-      const picker = getComputedStyle(document.querySelector('.picker.give')!);
+      const picker = getComputedStyle(document.querySelector('.picker')!);
       const theirs = getComputedStyle(document.querySelector('.msg:not(.me):not(.notice):not(.focused) > .body')!).backgroundColor;
-      const sel = getComputedStyle(document.querySelector('.picker.give > .sel')!);
+      const sel = getComputedStyle(document.querySelector('.picker > .sel')!);
       const msg = document.querySelector('.msg.reacting')!;
       return (
         picker.backgroundColor === theirs &&
@@ -441,7 +439,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await type('🎉');
   await expect('any emoji typed is the reaction', async () => (await text('.msg.focused .chipset')).includes('🎉') && (await count('.picker')) === 0);
   await press('f');
-  await expect('what was used most recently comes first next time', async () => (await text('.picker.give')).startsWith('🎉😂❤️'));
+  await expect('what was used most recently comes first next time', async () => (await text('.picker')).startsWith('🎉😂❤️'));
   await press('2');
   await expect('picking one already given takes it back', async () => !(await text('.msg.focused .chipset')).includes('😂'));
   await press('f', '2', 'f', '3');
@@ -449,44 +447,43 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('f', 'Enter');
   await expect('reacted', async () => (await count('.msg.focused .chip')) === 1);
 
-  // Over the choices, while they are open: a card of what is already on the message, and who gave each.
+  // Under each reaction offered, whoever has already given it.
   const given = await text('.msg.focused .chip');
   await press('f');
-  await expect('over the choices, a card of the reactions already on it with who gave each; yours have a ring, nothing is blue; the chips stay', async () =>
-    (await text('.picker.given')) === given &&
-    (await count('.picker.given > .group > .person > .avatar')) === 1 &&
+  await expect('under the one given, who gave it, all in one row; yours have a ring, nothing is blue; the chips stay', async () =>
+    (await count('.picker')) === 1 &&
+    (await count('.picker > .choice')) === 6 &&
+    (await count('.picker > .given')) === 1 &&
+    (await text('.picker > .given > .face')) === given &&
+    (await count('.picker > .given > .people > .person > .avatar')) === 1 &&
     (await page.evaluate(() => {
       const blue = getComputedStyle(document.querySelector('.dot')!).backgroundColor;
       const msg = document.querySelector('.msg.focused')!.getBoundingClientRect();
-      const card = document.querySelector('.picker.given')!.getBoundingClientRect();
-      const choices = document.querySelector('.picker.give')!.getBoundingClientRect();
+      const choices = document.querySelector('.picker')!.getBoundingClientRect();
       return (
         [...document.querySelectorAll('.picker, .picker > span')].every((el) => getComputedStyle(el).backgroundColor !== blue) &&
-        /inset/.test(getComputedStyle(document.querySelector('.picker.given > .mine')!).boxShadow) &&
-        /inset/.test(getComputedStyle(document.querySelector('.picker.give > .mine')!).boxShadow) &&
+        /inset/.test(getComputedStyle(document.querySelector('.picker > .mine')!).boxShadow) &&
         getComputedStyle(document.querySelector('.msg.focused > .chipset')!).visibility === 'visible' &&
-        card.bottom <= choices.top &&
         choices.bottom <= msg.top
       );
     })),
   );
-  await press('j');
-  await expect('j does not leave the choices: the card is above them', async () => (await count('.picker.give > .sel')) === 1 && (await count('.picker.given > .sel')) === 0);
-  await press('k');
-  await expect('k goes up to the card, and the group it lands on spreads out: the count, and a name under the picture', async () =>
-    (await count('.picker.given > .sel')) === 1 && (await count('.picker.give > .sel')) === 0 && (await text('.picker.given > .sel')) === `${given}1Me`,
-  );
+  await expect('the selection is on it, so its people are spread out and named', async () => (await text('.picker > .sel')) === `${given}Me`);
   await shot('react-given');
-  await press('j');
-  await expect('j goes back down to the choices, and the group closes up again', async () => (await count('.picker.give > .sel')) === 1 && (await count('.picker.given > .sel')) === 0 && (await text('.picker.given')) === given);
-  await press('k', 'Enter');
-  await expect('Enter on one of yours there takes it back', async () => (await count('.msg.focused .chip')) === 0 && (await count('.picker')) === 0);
+  await press('k', 'j');
+  await expect('one row: k and j go nowhere and close nothing', async () => (await count('.picker > .sel')) === 1 && (await text('.picker > .sel')) === `${given}Me`);
+  await press('l');
+  await expect('moved off it, they close up again: a picture and no name', async () =>
+    (await text('.picker > .given')) === given && (await count('.picker small')) === 0 && (await count('.picker > .given .avatar')) === 1,
+  );
+  await press('h', 'Enter');
+  await expect('Enter on one of yours takes it back', async () => (await count('.msg.focused .chip')) === 0 && (await count('.picker')) === 0);
 
   // Held: h and l move, letting go gives what the selection is on.
   await page.keyboard.down('f');
   await page.waitForTimeout(300);
-  await expect('held, the choices are open with the leftmost selected', async () => (await page.evaluate(() => document.querySelector('.picker.give > span')?.classList.contains('sel') ?? false)));
-  const second = await page.evaluate(() => document.querySelectorAll('.picker.give > span')[1]!.textContent!);
+  await expect('held, the choices are open with the leftmost selected', async () => (await page.evaluate(() => document.querySelector('.picker > .choice')?.classList.contains('sel') ?? false)));
+  const second = await page.evaluate(() => document.querySelectorAll('.picker > .choice')[1]!.textContent!);
   await press('l');
   await shot('react-held');
   await page.keyboard.up('f');
@@ -499,7 +496,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('any other key calls a hold off: letting go then gives nothing', async () => (await text('.msg.focused .chipset')) === second && (await count('.picker')) === 0);
   await press('f');
   await page.waitForTimeout(450);
-  await expect('a tap leaves the choices open', async () => (await count('.picker.give')) === 1 && (await text('.msg.focused .chipset')) === second);
+  await expect('a tap leaves the choices open', async () => (await count('.picker')) === 1 && (await text('.msg.focused .chipset')) === second);
   await press('f');
   await expect('and a second tap puts them away', async () => (await count('.picker')) === 0 && (await count('.msg.focused .chip')) === 1);
   await press('r');
@@ -826,13 +823,14 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('no element was injected', () =>
     page.evaluate(
       () =>
-        // The only drawings are the app's own: its two glyphs, platform icons and tapbacks.
+        // The only drawings are the app's own: its glyphs, platform icons and tapbacks.
         document.querySelectorAll('svg:not(.glyph):not(.platform):not(.tapback), iframe, b, i, script:not([type=module])').length === 0 &&
         // The only images are pictures the app itself placed: avatars, attachments and link cards.
         [...document.querySelectorAll('img')].every(
           (img) => img.matches('.avatar, .pic, .card img') && img.src.startsWith('data:image/') && img.getAttributeNames().every((a) => !a.startsWith('on')),
         ) &&
-        document.querySelectorAll('.thread img').length === 0 &&
+        // (A group with no picture is headed by two of its people's pictures.)
+        document.querySelectorAll('.thread img:not(.avatar)').length === 0 &&
         !('__pwned' in window),
     ),
   );
@@ -1005,8 +1003,25 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   // ── Help ──
   await press('?');
   await expect('? shows the key list where the thread was; the list stays', async () =>
-    (await text('.help')).includes('move focus') && (await count('.thread')) === 0 && (await count('.list .row')) > 20,
+    (await text('.help')).includes('Next, previous chat') && (await count('.thread')) === 0 && (await count('.list .row')) > 20,
   );
+  await expect('each key is a keycap; the places are headed; the fine print is muted', async () =>
+    (await count('.help kbd')) >= 40 &&
+    (await page.evaluate(() => [...document.querySelectorAll('.help h3')].map((h) => h.textContent).join('|'))) === 'Chats|Anywhere|Writing|Messages|In the card|Commands in find' &&
+    (await page.evaluate(() => getComputedStyle(document.querySelector('.help .aside')!).color === getComputedStyle(document.querySelector('.help h3')!).color)),
+  );
+  await expect('two columns when the pane is wide enough, one when it is not', async () =>
+    page.evaluate(() => {
+      const cols = getComputedStyle(document.querySelector('.help-cols')!).gridTemplateColumns.split(' ').length;
+      return document.querySelector('.help')!.clientWidth >= 720 ? cols === 2 : cols === 1;
+    }),
+  );
+  await expect('Esc closes it too, and ? brings it back', async () => {
+    await press('Escape');
+    const gone = (await count('.help')) === 0;
+    await press('?');
+    return gone && (await count('.help')) === 1;
+  });
   await shot('help');
   await press('?');
   await expect('? again brings the thread back', async () => (await count('.help')) === 0 && (await count('.thread')) === 1);
@@ -1559,22 +1574,40 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await focusOn('seven works for me');
   await expect('a custom emoji is drawn as its picture', async () => (await count('.msg.focused .chip img.emoji')) === 1);
   await press('f');
-  await expect('at rest every group in the card is compact: the reaction and small overlapping pictures, no names', async () =>
-    (await text('.picker.given')) === '👍' && (await count('.picker.given .person')) === 3 && (await count('.picker.given small')) === 0 && (await count('.picker.given img.emoji')) === 1,
+  await expect('at rest everyone is compact: under 👍 its two pictures overlapping, and the custom emoji, not among the six, at the end of the same row after a line; no names', async () =>
+    (await count('.picker')) === 1 &&
+    (await count('.picker > .choice')) === 7 &&
+    (await count('.picker > .choice:last-child.extra img.emoji')) === 1 &&
+    (await count('.picker > .extra .person')) === 1 &&
+    (await count('.picker > .given:not(.extra) .person')) === 2 &&
+    (await count('.picker small')) === 0 &&
+    (await page.evaluate(() => {
+      const [a, b] = [...document.querySelectorAll('.picker > .given:not(.extra) .person')].map((p) => p.getBoundingClientRect());
+      return b!.left < a!.right && getComputedStyle(document.querySelector('.picker > .extra')!, '::before').content !== 'none';
+    })),
   );
   await shot('react-card');
-  await press('k');
-  await expect('one group is looked at at a time: it spreads out and names its people, the other stays compact', async () =>
-    (await text('.picker.given > .sel')) === '👍2PetraMilo' && (await text('.picker.given > .group:nth-child(2)')) === '' && (await count('.picker.given > .group:nth-child(2) small')) === 0,
+  for (let n = 0; n < 6 && (await count('.picker > .sel.given')) === 0; n++) await press('l');
+  await expect('on 👍 its people spread out side by side and are named', async () =>
+    (await text('.picker > .sel')) === '👍PetraMilo' &&
+    (await page.evaluate(() => {
+      const [a, b] = [...document.querySelectorAll('.picker > .sel .person')].map((p) => p.getBoundingClientRect());
+      return b!.left >= a!.right;
+    })),
   );
   await shot('react-who');
+  for (let n = 0; n < 7; n++) await press('l');
+  await expect('l runs on to the end of the row: the custom emoji spreads out and 👍 closes up', async () =>
+    (await text('.picker > .sel.extra')) === 'Yusuf' && (await count('.picker small')) === 1,
+  );
   const custom = (await sent('PUT')).length;
-  await press('l', 'Enter');
+  await press('Enter');
   await expect('picking a reaction someone else gave gives it from you too, custom emoji included', async () =>
     (await sent('PUT')).length === custom + 1 && (await text('.msg.focused .chipset')).replace(/\s+/g, ' ').trim() === '👍 2 2',
   );
-  await press('f', 'k', 'l');
-  await expect('and then you are there with them', async () => (await text('.picker.given > .sel')) === '2YusufMe' && (await text('.picker.given > .group:first-child')) === '👍');
+  await press('f');
+  for (let n = 0; n < 7; n++) await press('l');
+  await expect('and then you are there with them', async () => (await text('.picker > .sel.extra')) === 'YusufMe');
   await press('Enter', 'Escape');
   await expect('between two bubbles on the left the line is as clear of the one above as of the one below, round at both ends', () =>
     page.evaluate(() => {
@@ -1712,12 +1745,12 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await type('priya');
   await press('Enter');
   await expect('a person Beeper merged is one row, with a tab per network', async () => (await count('.search')) === 0 && (await row()).startsWith('Priya Raman') && (await focused()) === 'BODY');
-  await expect('each tab carries its platform\'s icon; the profile has none', async () =>
-    (await page.evaluate(() => [...document.querySelectorAll('.tabs > .tab')].map((t) => `${t.querySelector('svg.platform') ? '#' : ''}${t.textContent}`).join('|'))) === '#WhatsApp|#iMessage|Profile',
+  await expect('each tab carries its platform\'s icon, and there is no other tab', async () =>
+    (await page.evaluate(() => [...document.querySelectorAll('.tabs > .tab')].map((t) => `${t.querySelector('svg.platform') ? '#' : ''}${t.getAttribute('data-label')}`).join('|'))) === '#iMessage|#WhatsApp',
   );
-  for (let i = 0; i < 3 && (await text('.tabs > .tab.on')) !== 'iMessage'; i++) await press('L');
+  for (let i = 0; i < 3 && (await page.evaluate(() => document.querySelector('.tabs > .tab.on')?.getAttribute('data-label'))) !== 'iMessage'; i++) await press('L');
   // l focuses the newest message once the platform's thread is in.
-  await expect('the iMessage tab shows its own thread', async () => (await text('.tabs > .tab.on')) === 'iMessage' && (await transcriptHas('the jet lag is real')));
+  await expect('the iMessage tab shows its own thread', async () => (await page.evaluate(() => document.querySelector('.tabs > .tab.on')?.getAttribute('data-label'))) === 'iMessage' && (await transcriptHas('the jet lag is real')));
   await press('l');
   await expect('on iMessage a tapback is drawn as Messages draws it, not as the emoji it travels as', async () =>
     (await focusedText()).startsWith('the jet lag is real') &&
@@ -1726,7 +1759,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   );
   await press('f');
   await expect('the six on offer are drawn so too: heart, thumbs, HA HA, !!, ?', async () =>
-    (await count('.picker.give svg.tapback')) === 3 && (await text('.picker.give')) === 'HAHA!!?' && (await count('.picker.give .tapback.laugh')) === 1,
+    (await count('.picker svg.tapback')) === 3 && (await text('.picker')) === 'HAHA!!?' && (await count('.picker .tapback.laugh')) === 1,
   );
   await shot('tapbacks');
   await press('l', 'Enter');
@@ -1749,103 +1782,210 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('Enter');
   await expect('Hanna Sato is focused, on her row', async () => (await count('.search')) === 0 && (await row()).startsWith('Hanna Sato') && (await focused()) === 'BODY');
 
+  // ── gg and G: to the very top and bottom, and each a leap Ctrl+O comes back from ──
+  const firstRowFocused = (): Promise<boolean> => page.evaluate(() => document.querySelector('.list .row')!.classList.contains('focused'));
+  await press('G');
+  await expect('G on the chat row goes to the last chat', async () => !(await row()).startsWith('Hanna Sato') && !(await firstRowFocused()));
+  await press('Control+o');
+  await expect('a leap: Ctrl+O comes back to the row it was pressed on', async () => (await row()).startsWith('Hanna Sato') && (await focused()) === 'BODY');
+  await press('g');
+  await expect('one g does nothing yet', async () => (await row()).startsWith('Hanna Sato'));
+  await press('g');
+  await expect('gg goes to the first chat', firstRowFocused);
+  await press('Control+o');
+  await expect('and Ctrl+O comes back from there too', async () => (await row()).startsWith('Hanna Sato'));
+  await press('l');
+  const newestHere = await focusedText();
+  await press('g', 'g');
+  await expect('among the messages, gg goes to the oldest one held', async () => (await focusedText()) !== newestHere && (await row()).startsWith('Hanna Sato'));
+  await press('Control+o');
+  await expect('a leap as well: Ctrl+O is back on the message it began from', async () => (await focusedText()) === newestHere);
+  await press('g', 'g', 'G');
+  await expect('and G goes to the newest', async () => (await focusedText()) === newestHere);
+  await press('Escape');
+  await expect('Hanna Sato is focused, on her row, again', async () => (await row()).startsWith('Hanna Sato') && (await focused()) === 'BODY');
+
   // ── A person reached on two networks is one row, with a tab for each platform ──
-  const tabOn = (): Promise<string> => text('.tabs > .tab.on');
-  await expect('someone on one network has their platform and their profile in the pill', async () => (await page.evaluate(() => [...document.querySelectorAll('.tabs > .tab')].map((t) => t.textContent).length)) === 2 && (await text('.tabs > .tab:last-child')) === 'Profile');
+  const tabOn = (): Promise<string> => page.evaluate(() => document.querySelector('.tabs > .tab.on')?.getAttribute('data-label') ?? '');
+  const tabs = (): Promise<string> => page.evaluate(() => [...document.querySelectorAll('.tabs > .tab')].map((t) => t.getAttribute('data-label')).join('|'));
+  await expect('someone on one network has no tabs: the line under their name says the network', async () => (await count('.tabs > .tab')) === 0 && (await count('.head .reach-line > .platform')) === 1 && (await text('.head .who .muted')) !== '');
   await press('/');
   await type('marcus bell');
   await expect('a full name on two networks is one person: one row, which does not say a network', async () =>
     (await page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => r.textContent!.startsWith('Marcus Bell')).map((r) => r.querySelector('.name')!.textContent).join('|'))) === 'Marcus Bell',
   );
   await press('Enter');
-  await expect('a pill floats over the top of the thread: a tab per platform, the most recently active first and showing', async () =>
-    (await page.evaluate(() => [...document.querySelectorAll('.tabs > .tab')].map((t) => t.textContent).join('|'))) === 'Signal|Instagram|Profile' &&
+  await expect('the bar has each platform as itself from the left: picture, name and how they are reached there; the most recently active first, and showing in ink', async () =>
+    (await tabs()) === 'Signal|Instagram' &&
     (await tabOn()) === 'Signal' &&
     (await thread()).includes('still have that drill?') &&
     !(await thread()).includes('is this still your account?') &&
     (await page.evaluate(() => {
-      const pill = document.querySelector('.tabs')!.getBoundingClientRect();
-      const pane = document.querySelector('.pane')!.getBoundingClientRect();
-      const on = getComputedStyle(document.querySelector('.tab.on')!);
-      const blue = getComputedStyle(document.querySelector('.dot')!).backgroundColor;
-      return Math.abs(pill.left + pill.width / 2 - (pane.left + pane.width / 2)) < 1 && pill.top - pane.top === 10 && on.backgroundImage.startsWith('linear-gradient') && on.backgroundColor !== blue;
+      const head = document.querySelector('.head')!.getBoundingClientRect();
+      const blocks = [...document.querySelectorAll<HTMLElement>('.head > .tabs > .tab')];
+      const [first, second] = blocks.map((b) => b.getBoundingClientRect());
+      return (
+        // Left justified: the first begins where a lone person's picture would, and the next follows it.
+        first!.left - head.left < 24 && second!.left > first!.right && second!.right < head.left + head.width / 2 + 200 &&
+        blocks.every((b) => b.querySelector('.avatar') && b.querySelector('.strong')!.textContent === 'Marcus Bell' && b.querySelector('svg.platform')) &&
+        blocks.map((b) => b.querySelector('.reach-line')!.textContent).join('|') === 'marcus.bell|marcus.bell' &&
+        // The one showing is on the grey of the focused row; the other is not faded, and has no ground.
+        getComputedStyle(blocks[0]!).backgroundColor === getComputedStyle(document.querySelector('.row.focused')!).backgroundColor &&
+        getComputedStyle(blocks[1]!).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(blocks[1]!).opacity === '1' &&
+        // The first is the primary one, and a thin line stands between it and the rest.
+        blocks[0]!.classList.contains('primary') && getComputedStyle(blocks[1]!, '::before').width !== 'auto' && parseFloat(getComputedStyle(blocks[1]!, '::before').width) <= 1 &&
+        // The icons are in their platforms' own colours, not the ink.
+        new Set(blocks.map((b) => getComputedStyle(b.querySelector('svg.platform')!).color)).size === 2
+      );
     })),
   );
   await shot('person-tabs');
   await press('L');
-  await expect('Shift+L goes to the next platform: its messages alone, and the header says how they are reached there', async () =>
-    (await tabOn()) === 'Instagram' && (await thread()).includes('is this still your account?') && !(await thread()).includes('still have that drill?') && (await text('.head .who')).includes('Instagram'),
+  await expect('Shift+L goes to the next platform: its messages alone, and its block is the one in ink', async () =>
+    (await tabOn()) === 'Instagram' && (await thread()).includes('is this still your account?') && !(await thread()).includes('still have that drill?') && (await text('.tabs > .tab.on .reach-line')) === 'marcus.bell',
   );
+  // ── The primary chat: whose name and picture stand for the person; it leads the bar ──
+  const primaryTab = (): Promise<string> => page.evaluate(() => [...document.querySelectorAll('.tabs > .tab.primary')].map((t) => t.getAttribute('data-label')).join('|'));
+  await expect('until one is chosen, the primary is the one higher in the order of platforms (Signal before Instagram)', async () => (await primaryTab()) === 'Signal' && (await tabs()) === 'Signal|Instagram');
+  await press('p');
+  await expect('p makes the platform showing the primary one: it moves to the front, and stays the one showing', async () =>
+    (await primaryTab()) === 'Instagram' && (await tabs()) === 'Instagram|Signal' && (await tabOn()) === 'Instagram' && (await status()).includes('Instagram is primary'),
+  );
+  await press('p');
+  await expect('p on the primary one says it already is', async () => (await primaryTab()) === 'Instagram' && (await status()).includes('already primary'));
+  await press('i');
+  await expect('the card lists the primary first, and says which it is', async () =>
+    (await page.evaluate(() => [...document.querySelectorAll('.info-card .reach')].map((r) => `${r.querySelector('.primary') ? '*' : ''}${r.querySelector('span')!.textContent}`).join('|'))) === '*Instagram|Signal',
+  );
+  await expect('the card does not animate in', () => page.evaluate(() => getComputedStyle(document.querySelector('.info-card')!).animationName === 'none' && getComputedStyle(document.querySelector('.info-veil')!).animationName === 'none'));
+  await press('Escape', 'L', 'p');
+  await expect('p on another moves it: one primary at a time', async () => (await primaryTab()) === 'Signal' && (await tabs()) === 'Signal|Instagram' && (await status()).includes('Signal is primary'));
+  await press('L');
   await expect('the row is the same row, still focused, and speaks for every platform: the newest message of any', async () =>
     (await row()).startsWith('Marcus Bell') && (await row()).includes('yes, come by whenever'),
   );
-  // ── The profile: the last tab ──
-  await press('L');
-  await expect('after the platforms comes the profile: over the messages, with no message box; the row stays focused', async () =>
-    (await tabOn()) === 'Profile' && (await count('.profile')) === 1 && (await count('textarea.box, .thread > form textarea')) === 0 && (await row()).startsWith('Marcus Bell') && (await count('.profile .focused')) === 0,
+
+  // ── Labels and notes: `i` lays them over the thread; held, a glance; tapped, they stay ──
+  const cardLabels = (): Promise<string> => page.evaluate(() => [...document.querySelectorAll('.info-card .labels > .tag')].map((i) => i.textContent).join('|'));
+  const cardNote = (): Promise<string> => page.evaluate(() => document.querySelector<HTMLTextAreaElement>('.info-card textarea')?.value ?? '');
+  await page.keyboard.down('i');
+  await page.waitForTimeout(300);
+  await expect('held, i lays the labels and the note kept about the person over the thread, from whichever chat holds them', async () =>
+    (await count('.info-card')) === 1 && (await cardLabels()) === 'friend|tools' && (await cardNote()) === 'Borrowed the drill in October.' && (await count('.info-veil')) === 1 && !(await blurred()),
   );
-  await expect('it lists the platforms, the labels and the note kept about the person, from whichever chat holds them', async () =>
-    (await page.evaluate(() => [...document.querySelectorAll('.profile .item')].map((i) => i.textContent).join('|'))) === 'Signalmarcus.bell|Instagrammarcus.bell' &&
-    (await page.evaluate(() => [...document.querySelectorAll('.profile .field > .tag')].map((i) => i.textContent).join('|'))) === 'friend|tools' &&
-    (await page.evaluate(() => document.querySelector<HTMLTextAreaElement>('.profile textarea')!.value)) === 'Borrowed the drill in October.',
+  await expect("at its top, the person's platforms and how they are reached on each, the one showing in ink", async () =>
+    (await page.evaluate(() => [...document.querySelectorAll('.info-card .who > .reach')].map((r) => `${r.classList.contains('on') ? '*' : ''}${[...r.querySelectorAll('span:not(.primary), bdi')].map((e) => e.textContent).join('')}`).join('|'))) === `${(await tabOn()) === 'Signal' ? '*' : ''}Signalmarcus.bell|${(await tabOn()) === 'Instagram' ? '*' : ''}Instagrammarcus.bell`,
   );
-  await press('j', 'k');
-  await expect('a profile lists each platform with its icon', async () => (await count('.profile .item > svg.platform')) === 2);
-  await expect('the profile is remembered like a platform is', async () => (await row()).startsWith('Marcus Bell') && (await tabOn()) === 'Profile');
-  await press('l');
-  await expect('l goes into the profile, onto the first platform', async () => (await text('.profile .item.focused')).startsWith('Signal'));
-  await press('j', 'j');
-  await expect('j and k move through platforms, labels, notes', async () => (await count('.profile .labels.focused')) === 1 && (await count('.profile .item.focused')) === 0);
+  await expect('a glance: nothing in it focused, no keys said, nothing to type into, and the message box stays', async () =>
+    (await count('.info-card.open, .info-card .focused')) === 0 &&
+    (await page.evaluate(() => document.querySelector<HTMLTextAreaElement>('.info-card textarea')!.readOnly)) &&
+    (await count('.box textarea')) === 1,
+  );
+  await shot('labels-notes-peek');
+  await press('j');
+  await expect('held, j still moves through the chats, and the glance goes along', async () => !(await row()).startsWith('Marcus Bell') && (await count('.info-card')) === 1);
+  await press('k');
+  await page.keyboard.up('i');
+  await expect('let go, they are gone', async () => (await count('.info-card')) === 0 && (await count('.info-veil')) === 0 && (await row()).startsWith('Marcus Bell'));
+  await press('i');
+  await expect('tapped, they stay, with the labels focused; no keys are said in it (the key list says them); the row stays focused', async () =>
+    (await count('.info-card.open')) === 1 && (await count('.info-card .labels.focused')) === 1 && (await count('.info-card .hint')) === 0 && (await row()).startsWith('Marcus Bell'),
+  );
+  const whoFocused = (): Promise<string> => page.evaluate(() => document.querySelector('.info-card .who > .reach.focused')?.textContent ?? '');
+  const platformWas = await tabOn();
+  await press('k', 'k');
+  await expect('k goes up from the labels through the platforms, one at a time', async () => (await whoFocused()).startsWith('Signal') && (await count('.info-card .labels.focused')) === 0);
   await press('Enter');
+  await expect('Enter on a platform goes to it; the card stays, focus still on that platform', async () => (await tabOn()) === 'Signal' && (await count('.info-card.open')) === 1 && (await whoFocused()).startsWith('Signal'));
+  await press('j');
+  await expect('j to the next platform', async () => (await whoFocused()).startsWith('Instagram'));
+  if (platformWas === 'Instagram') await press('Enter');
+  await press('j');
+  await expect('and on down to the labels, on the platform it began on', async () => (await count('.info-card .labels.focused')) === 1 && (await whoFocused()) === '' && (await tabOn()) === platformWas);
+  await press('j');
+  await expect('open, they take the keys: j goes to the notes, not to the next chat', async () => (await count('.info-card .notes.focused')) === 1 && (await row()).startsWith('Marcus Bell'));
+  await press('k', 'Enter');
   await type('wo');
   await expect('typing a label offers the ones in use that start that way, the first in the focused grey', async () =>
-    (await focused()) === 'INPUT' && (await text('.profile .offered')) === 'work' &&
+    (await focused()) === 'INPUT' && (await text('.info-card .offered')) === 'work' &&
     (await page.evaluate(() => {
-      const chip = getComputedStyle(document.querySelector('.profile .field > .tag')!);
-      const first = getComputedStyle(document.querySelector('.profile .offered > .tag.focused')!);
-      const theirs = getComputedStyle(document.querySelector('.msg:not(.me):not(.notice) > .body') ?? document.body).backgroundColor;
-      return chip.backgroundImage === 'none' && first.backgroundImage.startsWith('linear-gradient') && (theirs === 'rgba(0, 0, 0, 0)' || chip.backgroundColor === theirs);
+      const chip = getComputedStyle(document.querySelector('.info-card .labels > .tag')!);
+      const first = getComputedStyle(document.querySelector('.info-card .offered > .tag.focused')!);
+      return chip.backgroundImage === 'none' && first.backgroundImage.startsWith('linear-gradient');
     })),
   );
   await press('Tab');
-  await expect('Tab takes the one offered', async () => (await page.evaluate(() => [...document.querySelectorAll('.profile .field > .tag')].map((i) => i.textContent).join('|'))) === 'friend|tools|work');
+  await expect('Tab takes the one offered', async () => (await cardLabels()) === 'friend|tools|work');
   await type('Old_Flat');
   await press('Enter');
-  await expect('a new label is made by typing it: lower case, one word', async () => (await page.evaluate(() => [...document.querySelectorAll('.profile .field > .tag')].map((i) => i.textContent).join('|'))) === 'friend|tools|work|old-flat');
-  await shot('profile');
+  await expect('a new label is made by typing it: lower case, one word', async () => (await cardLabels()) === 'friend|tools|work|old-flat');
+  await shot('labels-notes');
   await press('Backspace', 'Backspace');
-  await expect('Backspace in the empty field takes the last label off', async () => (await page.evaluate(() => [...document.querySelectorAll('.profile .field > .tag')].map((i) => i.textContent).join('|'))) === 'friend|tools');
+  await expect('Backspace in the empty field takes the last label off', async () => (await cardLabels()) === 'friend|tools');
   await press('Escape', 'j', 'Enter');
+  await page.keyboard.press('End');
   await type(' Returned it.');
   await press('Escape');
   await expect('the note is saved as it is typed, and none of this is sent anywhere but core', async () =>
-    ((await sent('PATCH')) as { notes?: string }[]).some((b) => b.notes === 'Borrowed the drill in October. Returned it.') && (await focused()) === 'BODY' && (await count('.profile .notes.focused')) === 1,
+    ((await sent('PATCH')) as { notes?: string }[]).some((b) => b.notes === 'Borrowed the drill in October. Returned it.') && (await focused()) === 'BODY' && (await count('.info-card .notes.focused')) === 1,
   );
-  await press('k', 'k');
-  await expect('k back up to the second platform', async () => (await text('.profile .item.focused')).startsWith('Instagram'));
   await press('x');
-  await expect('x splits the focused platform off: a person of its own, and a row of its own', async () =>
-    (await page.evaluate(() => [...document.querySelectorAll('.tabs > .tab')].map((t) => t.textContent).join('|'))) === 'Signal|Profile' && (await tabOn()) === 'Profile' && (await row()).startsWith('Marcus Bell Signal') &&
-    (await page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => r.textContent!.startsWith('Marcus Bell')).length)) === 2,
+  await expect('x splits the platform showing off: a person of its own, a row of its own; what stays is shown (one network now: no tabs), the card still up', async () =>
+    (await count('.tabs > .tab')) === 0 && (await text('.head .who .muted')) === 'marcus.bell' && (await row()).startsWith('Marcus Bell Signal') &&
+    (await page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => r.textContent!.startsWith('Marcus Bell')).length)) === 2 &&
+    (await count('.info-card.open')) === 1,
   );
   await press('m');
   await expect('m opens search to find who to merge with', async () => (await page.locator('input.search').getAttribute('placeholder')) === 'Merge with…');
   await type('marcus bell');
   await expect('both are found, as two people', async () => (await page.evaluate(() => [...document.querySelectorAll('.list .row')].slice(0, 2).every((r) => r.textContent!.startsWith('Marcus Bell')))));
   await press('ArrowDown', 'Enter');
-  await expect('Enter merges the person found into this one: one row again, both platforms, and the profile still showing', async () =>
-    (await page.evaluate(() => [...document.querySelectorAll('.tabs > .tab')].map((t) => t.textContent).join('|'))) === 'Signal|Instagram|Profile' &&
+  await expect('Enter merges the person found into this one: one row again, both platforms, and the card still up', async () =>
+    (await tabs()) === 'Signal|Instagram' &&
     (await page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => r.textContent!.startsWith('Marcus Bell')).length)) === 1 &&
-    (await tabOn()) === 'Profile',
+    (await count('.info-card.open')) === 1,
   );
   await press('Escape');
-  await expect('h or Esc goes back to the row', async () => (await count('.profile .focused')) === 0 && (await count('.profile')) === 1);
+  await expect('Esc puts them away', async () => (await count('.info-card')) === 0 && (await row()).startsWith('Marcus Bell'));
+  await press('i');
+  await expect('tapped again, the card opens on the part it was left on (the notes), with nothing being typed into', async () =>
+    (await count('.info-card.open .notes.focused')) === 1 && (await focused()) === 'BODY',
+  );
+  await press('Control+o');
+  await expect('a jump puts the card away: it would keep the keys', async () => (await count('.info-card')) === 0);
+  await press('Control+i');
+  await expect('and forward again is back on the person, the card still away', async () => (await row()).startsWith('Marcus Bell') && (await count('.info-card')) === 0);
+  await press('i', 'i');
+  await expect('and i, tapped once more, puts it away', async () => (await count('.info-card')) === 0);
+  await page.click('.head .info');
+  await expect('the info mark at the right of the bar opens them by mouse, as a tap of i does, and shows it is on', async () =>
+    (await count('.info-card.open')) === 1 && (await count('.head .info.on[aria-pressed="true"]')) === 1 &&
+    (await page.evaluate(() => { const b = document.querySelector('.head .info')!.getBoundingClientRect(); const h = document.querySelector('.head')!.getBoundingClientRect(); return h.right - b.right < 24; })),
+  );
+  await page.click('.head .info');
+  await expect('and again closes them', async () => (await count('.info-card')) === 0 && (await count('.head .info.on')) === 0);
+  await press('x');
+  await expect('x splits the platform showing off without the card too, from the row', async () =>
+    (await count('.tabs > .tab')) === 0 && (await count('.info-card')) === 0 &&
+    (await page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => r.textContent!.startsWith('Marcus Bell')).length)) === 2,
+  );
+  await press('m');
+  await expect('and m merges from the row', async () => (await page.locator('input.search').getAttribute('placeholder')) === 'Merge with…');
+  await type('marcus bell');
+  await expect('both are found again', async () => (await page.evaluate(() => [...document.querySelectorAll('.list .row')].slice(0, 2).every((r) => r.textContent!.startsWith('Marcus Bell')))));
+  // The one split off is the row focus is on, so the other is first.
+  await press('Enter');
+  await expect('one person again, on both platforms; the one merged into is the primary, and leads', async () =>
+    (await tabs()).split('|').sort().join('|') === 'Instagram|Signal' && (await tabs()).split('|')[0] === (await tabOn()) && (await primaryTab()) === (await tabOn()) && (await page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => r.textContent!.startsWith('Marcus Bell')).length)) === 1,
+  );
+  if ((await tabOn()) !== 'Signal') await press('L');
+  await expect('back on Signal for what follows', async () => (await tabOn()) === 'Signal');
   await press('L');
-  await expect('Shift+L goes round: after the profile, the first platform again', async () => (await tabOn()) === 'Signal' && (await count('.profile')) === 0);
+  await expect('Shift+L goes to the next platform', async () => (await tabOn()) === 'Instagram');
+  await press('L');
+  await expect('and round: after the last, the first again', async () => (await tabOn()) === 'Signal');
   await press('H');
-  await expect('and Shift+H back round to the profile', async () => (await tabOn()) === 'Profile');
-  await press('H');
-  await expect('then the last platform', async () => (await tabOn()) === 'Instagram');
+  await expect('and Shift+H back round to the last platform', async () => (await tabOn()) === 'Instagram');
   await press('j', 'k');
   await expect('the platform a person was left on is the one they come back on', async () => (await row()).startsWith('Marcus Bell') && (await tabOn()) === 'Instagram');
   await press('l');
@@ -1866,10 +2006,51 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('Enter', 'Enter');
   await expect('Enter on what was found goes to it, on its platform', async () => (await tabOn()) === 'Instagram' && (await focusedText()).startsWith('is this still your account?'));
   await page.mouse.click(...(await page.evaluate(() => {
-    const r = [...document.querySelectorAll('.tabs > .tab')].find((t) => t.textContent === 'Signal')!.getBoundingClientRect();
+    const r = [...document.querySelectorAll('.tabs > .tab')].find((t) => t.getAttribute('data-label') === 'Signal')!.getBoundingClientRect();
     return [r.left + r.width / 2, r.top + r.height / 2] as [number, number];
   })));
   await expect('a click on a tab shows that platform', async () => (await tabOn()) === 'Signal' && (await thread()).includes('still have that drill?'));
+  await press('Escape', 'Escape');
+
+  // ── A group has no pill of platforms: everyone in it instead ──
+  await press('ControlOrMeta+k');
+  await type('climbing crew');
+  await press('Enter');
+  await expect('a group has no tabs; under its name, the network and who is in it, by first name, with room up to the info mark', async () =>
+    (await count('.tabs > .tab')) === 0 && (await text('.head .who .muted')) === 'Signal · Kenji, Sofia, Oskar and Rhea' &&
+    (await page.evaluate(() => document.querySelector('.head .id')!.getBoundingClientRect().right > document.querySelector('.head')!.getBoundingClientRect().left + document.querySelector('.head')!.getBoundingClientRect().width * 0.8)),
+  );
+  await shot('group-members');
+  await press('i');
+  await expect('a group has labels and notes too, hanging from the bar, but nothing to merge or split', async () =>
+    (await count('.info-card.open')) === 1 &&
+    (await page.evaluate(() => [...document.querySelectorAll('.info-card .members > .reach')].map((m) => m.textContent).join('|'))) === 'Kenji Mori|Sofia Alvarez|Oskar Nyberg|Rhea Banerjee' &&
+    (await page.evaluate(() => document.querySelector('.info-card')!.getBoundingClientRect().top >= document.querySelector('.head')!.getBoundingClientRect().bottom)),
+  );
+  // Let the card finish arriving, so the picture is of it at rest.
+  await page.waitForTimeout(200);
+  await expect('an empty part says so; the one focus is on invites instead', async () =>
+    (await page.evaluate(() => `${document.querySelector<HTMLInputElement>('.info-card .labels input')!.placeholder}|${document.querySelector<HTMLTextAreaElement>('.info-card textarea')!.placeholder}`)) ===
+    ((await count('.info-card .labels.focused')) === 1 ? 'Add a label|No notes' : 'No labels|Anything worth remembering'),
+  );
+  await shot('group-card');
+  await expect("a group's people are one to a line", async () =>
+    page.evaluate(() => new Set([...document.querySelectorAll('.info-card .members > .reach')].map((r) => Math.round(r.getBoundingClientRect().left))).size === 1),
+  );
+  await press(...(((await count('.info-card .labels.focused')) === 1 ? ['k'] : ['k', 'k']) as string[]));
+  await expect('k from the labels goes onto the people, the last first', async () => (await whoFocused()) === 'Rhea Banerjee');
+  await press('x');
+  await expect('there is nothing of a group to split', async () => (await count('.info-card.open')) === 1 && (await row()).startsWith('Climbing crew'));
+  await press('Enter');
+  await expect('Enter on someone there is no chat with on this network says so, and stays', async () =>
+    (await status()).includes('no chat with Rhea Banerjee') && (await count('.info-card.open')) === 1 && (await row()).startsWith('Climbing crew'),
+  );
+  await press('k', 'k', 'k');
+  await expect('k goes up through them', async () => (await whoFocused()) === 'Kenji Mori');
+  await press('Enter');
+  await expect('Enter on a person goes to the chat with them, and the card is put away', async () => (await row()).startsWith('Kenji Mori') && (await count('.info-card')) === 0);
+  await press('Control+o');
+  await expect('a leap: Ctrl+O is back on the group', async () => (await row()).startsWith('Climbing crew'));
   await press('Escape', 'Escape');
 
   // ── Labels in search: label:xxx, completed, becomes a chip ──
@@ -1952,7 +2133,10 @@ const listen = { port, strictPort: true, host: '127.0.0.1' };
 const server = dev
   ? await (await createServer({ root, logLevel: 'silent', server: listen })).listen()
   : await preview({ root, logLevel: 'silent', preview: listen });
-const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+// Chrome where Linux has it, or where macOS does.
+const chrome = ['/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((path) => existsSync(path));
+if (!chrome) throw new Error('Google Chrome is not installed where shots.ts looks for it');
+const browser = await chromium.launch({ executablePath: chrome });
 
 for (const colorScheme of one ? THEMES.slice(0, 1) : THEMES) {
   for (const viewport of one ? SIZES.slice(0, 1) : SIZES) {

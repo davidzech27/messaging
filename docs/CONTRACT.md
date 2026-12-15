@@ -229,12 +229,31 @@ empties a DM's identity until it is linked again or `split: false`. `GET
 /api/labels` lists the labels in use, most used first. In chat search a word
 `label:xxx` narrows to chats carrying that label.
 
+**A person's primary chat.** `Chat.primary` (set with `PATCH` `primary`) says
+the user made this chat the primary one of its person: the one whose name and
+picture stand for them in a list. Like notes and labels it is kept by core
+alone. Core does not keep it to one chat per person (who is one person is
+worked out from `identity`, which merges and splits change): a UI clears it on
+the person's other chats when it sets it, and takes the first if it finds two.
+
+**A group's faces.** `Chat.faces` is what a UI draws for a group with no
+picture (`avatar` null): the last two other people to have sent something (the
+latest first; from the 40 newest messages core holds), made up to two from the
+group's members. Empty for a DM.
+
+**A group's people.** Each `Participant` of a chat read whole (`GET chat`)
+carries `chatId`: the one-to-one chat with that person on the same network, if
+core holds one (matched by the person's id there), else null. It is how a UI
+goes from a group's member to the chat with them.
+
 **The owner's icons.** `GET /api/icons` says which of the owner's own icon
 files core can serve (`IconsResponse`): Beeper's platform tiles and the
 pictures Messages draws iMessage's six tapbacks with. They are other people's
 artwork, so they live outside the repository, in a gitignored folder
 (`BXS_ICONS_DIR`, default `local/icons`, laid out as Beeper's export is:
-`platform-icons/*.svg`, `imessage-reactions/*.png`). Each listed file is served
+`platform-icons/*.svg`, `imessage-reactions/*.png`). Both lists are the
+files' own names without the extension; which file is for which platform or
+tapback is the UI's to know. Each listed file is served
 same-origin (`routes.platformIcon`, `routes.tapbackIcon`), sandboxed, read
 afresh on every request. With no folder both lists are empty and the UI draws
 its own icons.

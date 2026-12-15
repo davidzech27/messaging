@@ -1,12 +1,10 @@
 /**
- * Platform icons and the glyphs of iMessage's tapbacks. Generated; do not edit by hand.
+ * Platform icons. Generated; do not edit by hand.
  *
  * Platform icons: Simple Icons 16.40.0 (CC0-1.0, https://simpleicons.org), and for
  * Slack and LinkedIn, which Simple Icons no longer carries, svg-logos via
  * @iconify-json/logos 1.2.21 (CC0-1.0). The brands are their owners' trademarks;
  * here they only say which network a chat is on.
- * Tapback glyphs (heart, thumbs up, thumbs down): Phosphor Icons via
- * @iconify-json/ph 1.2.2 (MIT, Copyright (c) 2023 Phosphor Icons).
  */
 
 export interface IconData {
@@ -122,10 +120,3 @@ export const PLATFORM_ICONS: Record<string, IconData> = {
     "body": "<path fill=\"#0a66c2\" d=\"M218.123 218.127h-37.931v-59.403c0-14.165-.253-32.4-19.728-32.4c-19.756 0-22.779 15.434-22.779 31.369v60.43h-37.93V95.967h36.413v16.694h.51a39.91 39.91 0 0 1 35.928-19.733c38.445 0 45.533 25.288 45.533 58.186zM56.955 79.27c-12.157.002-22.014-9.852-22.016-22.009s9.851-22.014 22.008-22.016c12.157-.003 22.014 9.851 22.016 22.008A22.013 22.013 0 0 1 56.955 79.27m18.966 138.858H37.95V95.967h37.97zM237.033.018H18.89C8.58-.098.125 8.161-.001 18.471v219.053c.122 10.315 8.576 18.582 18.89 18.474h218.144c10.336.128 18.823-8.139 18.966-18.474V18.454c-.147-10.33-8.635-18.588-18.966-18.453\"/>"
   }
 };
-
-/** 256 x 256, filled with the current colour. */
-export const TAPBACK_GLYPHS = {
-  "heart": "<path d=\"M240 102c0 70-103.79 126.66-108.21 129a8 8 0 0 1-7.58 0C119.79 228.66 16 172 16 102a62.07 62.07 0 0 1 62-62c20.65 0 38.73 8.88 50 23.89C139.27 48.88 157.35 40 178 40a62.07 62.07 0 0 1 62 62\"/>",
-  "like": "<path d=\"M234 80.12A24 24 0 0 0 216 72h-56V56a40 40 0 0 0-40-40a8 8 0 0 0-7.16 4.42L75.06 96H32a16 16 0 0 0-16 16v88a16 16 0 0 0 16 16h172a24 24 0 0 0 23.82-21l12-96A24 24 0 0 0 234 80.12M32 112h40v88H32Z\"/>",
-  "dislike": "<path d=\"m239.82 157l-12-96A24 24 0 0 0 204 40H32a16 16 0 0 0-16 16v88a16 16 0 0 0 16 16h43.06l37.78 75.58A8 8 0 0 0 120 240a40 40 0 0 0 40-40v-16h56a24 24 0 0 0 23.82-27M72 144H32V56h40Z\"/>"
-} as const;

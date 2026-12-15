@@ -1,3 +1,4 @@
+import type { ChatFace } from '@bxs/contract';
 import { createEffect, createMemo, Show } from 'solid-js';
 import { revealRow } from './dom.ts';
 import { Avatar } from './Avatar.tsx';
@@ -6,8 +7,12 @@ import { PlatformIcon } from './Platform.tsx';
 interface Props {
   name: string;
   avatar: string | null;
+  /** A group's two faces, drawn when it has no picture. */
+  faces?: readonly ChatFace[];
   /** The network, said only when another row has the same name. */
   network?: string | null;
+  /** The handle, said only when that other row is on the same network too. */
+  handle?: string | null;
   unread?: boolean;
   /** What was said last, and how long ago. */
   preview?: string;
@@ -29,7 +34,7 @@ export function Row(props: Props) {
       class={['row', { focused: focused(), unread: props.unread }]}
       onClick={() => props.onFocusChat()}
     >
-      <Avatar src={props.avatar} name={props.name} />
+      <Avatar src={props.avatar} name={props.name} faces={props.faces} />
       <div class="who">
         <div class="name">
           <bdi class={{ strong: props.unread }}>{props.name}</bdi>
@@ -37,6 +42,7 @@ export function Row(props: Props) {
             {(network) => (
               <span class="muted network">
                 <PlatformIcon network={network()} /> {network()}
+                {props.handle ? ` · ${props.handle}` : ''}
               </span>
             )}
           </Show>

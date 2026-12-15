@@ -3,7 +3,7 @@
  * the search input and the status-line prompt handle their own.
  */
 import type { Chat, Message } from '@bxs/contract';
-import { openInBeeper, remove, retry, toggleUnread } from './actions.ts';
+import { openInBeeper, remove, retry, makePrimary, toggleUnread } from './actions.ts';
 import { safeHref, shown, threadMessages, threadsOf, toRuns } from './model.ts';
 import {
   backToChatField,
@@ -26,6 +26,9 @@ import {
   replyInThread,
   toggleHelp,
   moveTab,
+  leapToRow,
+  splitPlatform,
+  startMerge,
 } from './nav.ts';
 import { chats, getMessage, threads } from './store.ts';
 import { loadThread } from './sync.ts';
@@ -46,9 +49,10 @@ import {
   times,
   unsending,
   type ChatSearch,
-  profileShown,
+  info,
+  infoFor,
 } from './ui/state.ts';
-import { profileKey } from './ui/Profile.tsx';
+import { cardKey } from './ui/InfoCard.tsx';
 
 /** How long Backspace is held before a message is unsent. The ring beside the bubble fills over this time. */
 export const UNSEND_HOLD_MS = 1000;
@@ -63,6 +67,9 @@ const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
  */
 let burst: string | null = null;
 
+/** `g` went down and waits for its second (`gg`). Any other key lets it go. */
+let gPending = false;
+
 /** Runs out when Backspace has been held long enough. */
 let unsendTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -75,6 +82,36 @@ function timesKey(repeat: boolean): void {
   times.set(!times.get());
 }
 
+/** When `i` went down and showed the card; null when it is not down, or put the card away. */
+let infoHeld: number | null = null;
+
+/**
+ * `i`: the person's labels and notes, laid over the thread. Down shows them as
+ * a glance; let go quickly (a tap) and they stay, taking the keys; held longer
+ * (a peek) and they go on release. Down again on an open card puts it away.
+ */
+function infoDown(chatId: string, repeat: boolean): void {
+  if (repeat) return;
+  if (infoFor(chatId)?.mode === 'open') {
+    infoHeld = null;
+    info.set(null);
+    return;
+  }
+  infoHeld = performance.now();
+  info.set({ chatId, mode: 'peek' });
+}
+
+function infoUp(): void {
+  if (infoHeld === null) return;
+  const held = performance.now() - infoHeld >= PEEK_MS;
+  infoHeld = null;
+  const c = info.get();
+  if (c === null) return;
+  // Peeking may have moved on to another chat meanwhile (j/k with `i` held): the card went with it.
+  if (held) info.set(null);
+  else info.set({ ...c, chatId: shownChatId() ?? c.chatId, mode: 'open' });
+}
+
 /** Backspace came up, or anything else happened, before the ring filled: nothing is unsent. */
 function letGo(): void {
   clearTimeout(unsendTimer);
@@ -84,6 +121,7 @@ function letGo(): void {
 function onKeyUp(e: KeyboardEvent): void {
   if (e.key === 'Backspace') letGo();
   if (e.key.toLowerCase() === 'f') reactionUp();
+  if (e.key.toLowerCase() === 'i') infoUp();
   if (e.key.toLowerCase() !== 't' || timesDown === null) return;
   if (performance.now() - timesDown >= PEEK_MS) times.set(false);
   timesDown = null;
@@ -93,6 +131,8 @@ function onKeyUp(e: KeyboardEvent): void {
 function onBlur(): void {
   letGo();
   reactionBlur();
+  if (infoHeld !== null && info.get()?.mode === 'peek') info.set(null);
+  infoHeld = null;
   if (timesDown !== null) times.set(false);
   timesDown = null;
 }
@@ -104,6 +144,7 @@ function isTyping(target: EventTarget | null): boolean {
 function onKeyDown(e: KeyboardEvent): void {
   if (isComposing(e) || MODIFIERS.has(e.key)) return;
   if (e.key !== 'J' && e.key !== 'K') burst = null;
+  if (e.key !== 'g') gPending = false;
   // Held Backspace repeats; any other key while it is held calls the unsend off.
   if (e.key === 'Backspace' && e.repeat && unsending.get() !== null) return void e.preventDefault();
   if (e.key !== 'Backspace') letGo();
@@ -122,6 +163,9 @@ function onKeyDown(e: KeyboardEvent): void {
   if (e.key === 't' && !search.get() && !((chatSearch.get()?.at ?? 0) < 0) && !help.get()) {
     e.preventDefault();
     timesKey(e.repeat);
+  } else if (e.key === 'i' && !search.get() && !chatSearch.get() && !help.get() && reacting.get() === null && shownChatId() !== null) {
+    e.preventDefault();
+    infoDown(shownChatId()!, e.repeat);
   } else if (dispatch(e.key)) e.preventDefault();
 }
 
@@ -154,9 +198,44 @@ function dispatch(key: string): boolean {
   }
   const chatId = shownChatId();
   const chat = chatId === null ? undefined : chats.get().get(chatId);
-  // A profile is on screen in place of the messages: its keys first, then the row's.
-  if (chat && profileShown(chat.id)) return profileKey(key, chat.id) || rowKey(key, chat);
+  // The card, tapped on, takes the keys until it is put away. A peek takes none.
+  if (chat && infoFor(chat.id)?.mode === 'open') return cardKey(key, chat.id);
+  // Who the person is, from the row or from among the messages (and in the card: cardKey).
+  if (chat && (key === 'm' || key === 'x' || key === 'p')) {
+    if (key === 'm') startMerge(chat.id);
+    else if (key === 'x') splitPlatform(chat.id);
+    else makePrimary(chat);
+    return true;
+  }
+  // To the very top or bottom, as in vim: of the messages when among them, else of the chats.
+  if (key === 'G') {
+    toEdge(chat, 1);
+    return true;
+  }
+  if (key === 'g') {
+    if (gPending) toEdge(chat, -1);
+    gPending = !gPending;
+    return true;
+  }
   return chat && focusedMessage.get() !== null ? transcriptKey(key, chat) : rowKey(key, chat);
+}
+
+/**
+ * `gg` (-1) and `G` (1). Among the messages: the oldest held or the newest (in a
+ * thread, its first or last), asking for older ones at the top. On the chat row:
+ * the first or the last chat. A leap either way: where it began is a jump point.
+ */
+function toEdge(chat: Chat | undefined, end: -1 | 1): void {
+  if (!chat || focusedMessage.get() === null) return leapToRow(end);
+  const all = shown(threads.get().get(chat.id)?.messages ?? []);
+  const inThread = threadMessages(all, threadRoot.get());
+  const messages = inThread ?? all;
+  const to = end < 0 ? messages[0] : messages.at(-1);
+  if (to && to.id !== focusedMessage.get()) {
+    leapFrom();
+    focusMessage(to.id, 'series');
+  }
+  if (end < 0 && !inThread) loadThread(chat.id, true, false);
 }
 
 function rowKey(key: string, chat: Chat | undefined): boolean {

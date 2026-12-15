@@ -61,6 +61,17 @@ export interface Participant {
   id: string;
   name: string;
   isMe: boolean;
+  /** Same-origin GET url of their picture, served by core. null if they have none. */
+  avatar: string | null;
+  /** The one-to-one chat with them on this chat's network, if core holds one. null for you, and when there is none. */
+  chatId: string | null;
+}
+
+/** One of the people a group is pictured by when it has no picture of its own. */
+export interface ChatFace {
+  name: string;
+  /** Same-origin GET url of their picture, served by core. null if they have none. */
+  avatar: string | null;
 }
 
 export interface Chat {
@@ -73,6 +84,12 @@ export interface Chat {
   network: string;
   /** Same-origin GET url of the chat's picture (the other person's, in a DM), served by core. null if there is none. */
   avatar: string | null;
+  /**
+   * A group's faces, for a UI to draw when `avatar` is null: the last two other
+   * people to have sent something, the latest first, made up to two from its
+   * members when fewer have. Empty for a DM, and for a group nobody else is known in.
+   */
+  faces: ChatFace[];
   /** In a DM, how the other person is reached: their username, else phone number, else email. null for groups or when unknown. */
   handle: string | null;
   /**
@@ -97,6 +114,12 @@ export interface Chat {
   lowPriority: boolean;
   /** Composer draft, stored by core only (never sent to Beeper). */
   draft: string | null;
+  /**
+   * The user made this the primary chat of its person: the one whose name and
+   * picture stand for them. Stored by core only; which chats are one person's
+   * is the UI's to work out (see `identity`), so core does not keep it to one.
+   */
+  primary: boolean;
   /** The user's own note about this chat's person. Stored by core only. '' when there is none. */
   notes: string;
   /** The user's own labels: lower-case single words (letters, digits, hyphens). Stored by core only. */
@@ -318,6 +341,8 @@ export interface ChatPatch {
   notes?: string;
   /** Replaces the labels. Each is a lower-case single word: letters, digits, hyphens. Never leaves core. */
   labels?: string[];
+  /** Whether this is the primary chat of its person (Chat.primary). Never leaves core. */
+  primary?: boolean;
   /**
    * The id of another DM: the two are from now on the same person (they share
    * an identity key of core's making), whatever else is known. Never leaves core.
@@ -425,26 +450,23 @@ export type ServerEvent =
 
 // ───────────────────────────── Icons ─────────────────────────────
 
-/** iMessage's six classic tapbacks, which Messages draws as pictures of its own rather than as the emoji they travel as. */
-export type TapbackKind = 'heart' | 'like' | 'dislike' | 'laugh' | 'emphasis' | 'question';
-
 /**
  * Which of the owner's own icon files core can serve (Beeper's platform tiles,
  * Messages' tapback pictures). They are kept out of the repository, so both
  * lists are empty when they are absent, and the UI then draws its own.
- * `platforms` are file names without `.svg`, as Beeper names them (`imessage`,
- * `facebook`, `gmessages`, `twitter`, ...).
+ * Both are file names without their extension, as Beeper's export names them
+ * (`imessage`, `facebook`, `gmessages`, ...; `heart`, `thumbsUp`, `haha`, ...):
+ * core does not know which file is for what; the UI does.
  */
 export interface IconsResponse {
   platforms: string[];
-  tapbacks: TapbackKind[];
+  tapbacks: string[];
 }
 
 // ───────────────────────────── Routes ─────────────────────────────
 
 const e = encodeURIComponent;
 
-/** Build every URL from here so the two sides cannot drift. */
 /**
  * A reaction key with its emoji variation selectors (U+FE0F) taken out. Keys
  * that differ only in those are one reaction: networks write a thumbs up as 👍
@@ -459,6 +481,7 @@ export function sameReaction(a: string, b: string): boolean {
   return reactionBase(a) === reactionBase(b);
 }
 
+/** Build every URL from here so the two sides cannot drift. */
 export const routes = {
   /** GET → Status */
   status: () => '/api/status',
@@ -514,7 +537,7 @@ export const routes = {
   /** GET → image/svg+xml: a platform tile listed in IconsResponse.platforms. */
   platformIcon: (name: string) => `/api/icons/platforms/${e(name)}.svg`,
   /** GET → image/png: a tapback picture listed in IconsResponse.tapbacks. */
-  tapbackIcon: (kind: TapbackKind) => `/api/icons/tapbacks/${e(kind)}.png`,
+  tapbackIcon: (name: string) => `/api/icons/tapbacks/${e(name)}.png`,
   search: (q: string, limit?: number, chatId?: string) => {
     const p = new URLSearchParams({ q });
     if (limit) p.set('limit', String(limit));

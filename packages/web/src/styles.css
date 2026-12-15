@@ -23,10 +23,15 @@
    * pixel, so it is one pixel at any zoom and on any screen.
    */
   --hair: 0.5px;
-  /* Laid over a focused bubble, as Messages darkens the one you are acting on. */
-  --veil: rgba(0, 0, 0, 0.22);
-  --shade: rgba(0, 0, 0, 0.3);
-  --veil-mine: rgba(17, 17, 113, 0.4);
+  /*
+   * Laid over a focused bubble, as Messages darkens the one you are acting on,
+   * and over whatever else is picked (the platform showing, a label, a
+   * reaction). Light on white: a touch, not a stamp.
+   */
+  --veil: rgba(0, 0, 0, 0.1);
+  /* Behind the reactions while one is being chosen: a light grey over white (#e5e5e5). */
+  --shade: rgba(0, 0, 0, 0.1);
+  --veil-mine: rgba(17, 17, 113, 0.26);
   /* Outlines (quotes, the message box), and the line that ties a reply to what it answers: opaque, so overlapping pieces do not show. */
   --edge: #d4d4d9;
   /* The message box's placeholder, as Messages has it: fainter than muted text. */
@@ -270,6 +275,34 @@ body {
 .avatar::before {
   content: attr(data-initials);
 }
+/*
+ * A group with no picture: two of its people, as Instagram draws one. The one
+ * behind at the top left, the latest to send in front at the bottom right,
+ * ringed in the colour of what it lies on.
+ */
+.avatar.pair {
+  position: relative;
+  background: none;
+  font-size: inherit;
+}
+.avatar.pair > .avatar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 68%;
+  height: 68%;
+  font-size: 0.6em;
+}
+.avatar.pair > .avatar:last-child {
+  top: auto;
+  left: auto;
+  right: 0;
+  bottom: 0;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.row.focused .avatar.pair > .avatar:last-child {
+  box-shadow: 0 0 0 2px var(--row);
+}
 .who {
   flex: 1;
   min-width: 0;
@@ -323,6 +356,49 @@ body {
   column-gap: 12px;
   padding: 10px 20px;
   border-bottom: var(--hair) solid var(--line);
+}
+/*
+ * The bar over the thread: who it is from the left (each platform of someone on
+ * several), the info mark on the right.
+ */
+.head.bar > .id {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  column-gap: 12px;
+  min-width: 0;
+}
+.head.bar > .info {
+  flex: none;
+  margin-left: auto;
+}
+.info {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-right: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+  cursor: default;
+}
+/* Half the width of the picture beside the name, as Instagram's is. */
+.info .glyph {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.info .stem {
+  stroke-width: 2.3;
+}
+.info .dot-mark {
+  fill: currentColor;
+  stroke: none;
 }
 .head .avatar {
   width: 36px;
@@ -614,12 +690,12 @@ body {
 }
 /*
  * Choosing a reaction (`f`), laid out as Messages does. Everything but the
- * message darkens. Over the message, on its side, are the six to give; over
- * those, a card of the reactions already on it, each with whoever gave it. Both
- * are in the received-bubble grey. Whatever the selection is on is in the grey
- * of a focused bubble; a reaction you have given has a thin ring. In the card
- * the group the selection is on is spread out (the count, and a name under each
- * picture) and the others stay compact (small overlapping pictures). The field
+ * message darkens. Over the message, on its side, is one row: the six to give,
+ * then any other reaction already on it, each with whoever has given it under
+ * it, in the received-bubble grey. Whatever the selection is on is in the grey of a
+ * focused bubble; a reaction you have given has a thin ring. The people of the
+ * reaction the selection is on are spread out (a name under each picture); the
+ * others stay compact (small overlapping pictures). The field
  * that takes the keys (and any emoji typed) is out of sight.
  */
 .line:has(> .msg.reacting) {
@@ -659,23 +735,33 @@ body {
 }
 .picker {
   display: flex;
-  align-items: center;
-  column-gap: 2px;
-  padding: 4px 5px;
-  border-radius: 21px;
+  align-items: flex-start;
+  column-gap: 8px;
+  padding: 10px 12px;
+  border-radius: 30px;
   background: var(--tint);
   color: var(--ink);
   white-space: nowrap;
 }
-.picker > span {
+/*
+ * One reaction offered: the reaction, and under it whoever has already given
+ * it. Their pictures overlap until the selection is on it; then the option
+ * widens and they spread out, each with their first name under it.
+ */
+.picker > .choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 46px;
+  border-radius: 23px;
+  font-size: 26px;
+  line-height: 1;
+}
+.choice > .face {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 32px;
-  height: 32px;
-  border-radius: 16px;
-  font-size: 20px;
-  line-height: 1;
+  height: 46px;
 }
 .picker > .sel {
   background: linear-gradient(var(--veil), var(--veil)), var(--tint);
@@ -690,193 +776,290 @@ body {
   opacity: 0;
   pointer-events: none;
 }
-.picker.given {
-  align-items: flex-end;
-  column-gap: 4px;
-  padding: 5px 6px;
-  border-radius: 22px;
+/* The reactions already on the message that are not among the six, after a hairline. */
+.choice:not(.extra) + .extra {
+  position: relative;
+  margin-left: 13px;
 }
-.picker > .group {
-  column-gap: 0;
-  padding: 0 8px 0 6px;
-  font-size: 18px;
+.choice:not(.extra) + .extra::before {
+  content: '';
+  position: absolute;
+  left: -11px;
+  top: 12px;
+  width: 1px;
+  height: 22px;
+  background: var(--edge);
 }
-.group > .what {
+.choice > .people {
+  padding: 0 6px 9px;
+}
+.choice.sel > .people {
+  column-gap: 10px;
+  padding: 2px 12px 8px;
+}
+.people {
   display: flex;
-  align-items: center;
-  column-gap: 4px;
-  margin-right: 6px;
+  align-items: flex-start;
+  line-height: 1;
 }
-.group b {
+.people b {
+  align-self: center;
+  margin-left: 3px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 600;
 }
-.group > .person {
+.people > .person {
   display: flex;
   flex-direction: column;
   align-items: center;
-  row-gap: 3px;
+  row-gap: 4px;
+  transition: margin 0.12s ease-out;
 }
-.group .avatar {
-  width: 20px;
-  height: 20px;
+.people .avatar {
+  width: 22px;
+  height: 22px;
   box-shadow: 0 0 0 1.5px var(--tint);
   font-size: 9px;
+  transition: width 0.12s ease-out, height 0.12s ease-out;
 }
-.group > .person + .person {
-  margin-left: -6px;
+.people > .person + .person {
+  margin-left: -7px;
 }
-/* The group the selection is on, spread out. */
-.picker > .group.sel {
-  column-gap: 10px;
-  height: 62px;
-  padding: 0 12px 0 10px;
-  border-radius: 18px;
-  font-size: 22px;
-}
-.group.sel > .what {
-  margin-right: 2px;
-}
-.group.sel > .person + .person {
+/* Whoever gave the reaction the selection is on, spread out and named. */
+.sel > .people > .person + .person {
   margin-left: 0;
 }
-.group.sel .avatar {
-  width: 34px;
-  height: 34px;
+.sel > .people .avatar {
+  width: 26px;
+  height: 26px;
   box-shadow: none;
-  font-size: 13px;
+  font-size: 10px;
 }
-.group small {
+.sel > .people small {
   max-width: 64px;
   overflow: hidden;
-  color: var(--ink);
-  font-size: 11px;
-  line-height: 13px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 12px;
   text-overflow: ellipsis;
 }
 /*
- * A person's platforms: a pill floating over the top of the thread, one tab per
- * chat of theirs. The one showing is in the grey of a focused bubble; a tab with
- * something unread has the unread dot. Made of what the status pill is made of.
+ * Someone on several networks: each platform as itself in the bar, from the
+ * left, with the picture, name and handle it has there. The primary one is
+ * first, a thin line after it. The one showing is on the grey of a focused
+ * row; one with something unread has the unread dot by its name.
  */
 .tabs {
-  position: absolute;
-  z-index: 2;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
+  flex: 1;
   display: flex;
-  column-gap: 2px;
-  max-width: calc(100% - 40px);
-  padding: 3px;
-  border: var(--hair) solid var(--line);
-  border-radius: 17px;
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
-  -webkit-backdrop-filter: blur(16px) saturate(1.6);
-  backdrop-filter: blur(16px) saturate(1.6);
+  column-gap: 4px;
+  min-width: 0;
+  /* The grey reaches past the picture; the picture stays where a lone person's is. */
+  margin: -6px 0 -6px -8px;
+  overflow-x: auto;
+  scrollbar-width: none;
   white-space: nowrap;
   user-select: none;
 }
 .tab {
+  position: relative;
+  flex: 0 1 auto;
   display: flex;
   align-items: center;
-  column-gap: 6px;
-  padding: 4px 12px;
-  border-radius: 13px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 18px;
+  column-gap: 12px;
+  min-width: 0;
+  padding: 6px 14px 6px 8px;
+  border-radius: 12px;
   cursor: default;
 }
 .tab.on {
-  background: linear-gradient(var(--veil), var(--veil)), var(--tint);
-  color: var(--ink);
+  background: var(--row);
 }
-.tab.unread::before {
+/* Between the primary platform and the rest. */
+.tab.primary:first-child + .tab {
+  margin-left: 13px;
+}
+.tab.primary:first-child + .tab::before {
   content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -9px;
+  width: var(--hair);
+  background: var(--line);
+}
+.head .avatar {
+  flex: none;
+}
+.head .who {
+  min-width: 0;
+}
+.reach-line {
+  display: flex;
+  align-items: center;
+  column-gap: 5px;
+}
+.reach-line > .platform {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.reach-line > bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tab.unread .strong::after {
+  content: '';
+  display: inline-block;
   width: 7px;
   height: 7px;
+  margin-left: 6px;
   border-radius: 50%;
   background: var(--blue);
-}
-/* Room under the pill, so the oldest message is not behind it. */
-.transcript:not(.over) {
-  padding-top: 52px;
+  vertical-align: 1px;
 }
 
 /*
- * A profile: the last tab. It lies over the messages, under the pill. Sections
- * of what the user keeps about the person; the item focus is on is in the row
- * grey. A label is a chip (`.tag`) in the grey of a received bubble, darker (the grey of
- * a focused bubble) when it is the focused one.
+ * A person's labels and notes, laid over the thread by `i` (or the info mark),
+ * hanging from the bar: a frosted card. A peek shows them; an open one (tapped)
+ * marks the part focus is on in the row grey and says its keys.
  */
-.profile {
+/*
+ * Behind the card the transcript stays readable, darkened as it is behind a
+ * message being reacted to. A peek lets the mouse through; behind an open card
+ * a click puts the card away.
+ */
+.info-veil {
   position: absolute;
-  z-index: 1;
+  z-index: 2;
   inset: 0;
+  background: var(--shade);
+  pointer-events: none;
+}
+.info-veil.open {
+  pointer-events: auto;
+}
+.info-card {
+  position: absolute;
+  z-index: 3;
+  top: 10px;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
-  row-gap: 20px;
-  padding: 64px max(20px, calc(50% - 280px)) 20px;
-  overflow-y: auto;
-  background: var(--bg);
+  row-gap: 2px;
+  width: min(420px, calc(100% - 40px));
+  padding: 6px;
+  border: var(--hair) solid var(--line);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.18);
 }
-.profile h3 {
-  margin: 0 0 6px;
-  padding: 0 10px;
+.info-card section {
+  border-radius: 12px;
+}
+/* Who it is, one to a line: a person's platforms, the one showing in ink; a group's people. The one focus is on is in the row grey. */
+.info-card .who {
+  display: flex;
+  flex-direction: column;
+  max-height: 30vh;
+  padding-bottom: 2px;
+  overflow-y: auto;
+  border-bottom: var(--hair) solid var(--line);
+  border-radius: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.info-card .who > .reach {
+  flex: none;
+  display: flex;
+  align-items: center;
+  column-gap: 8px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  color: var(--muted);
+  cursor: default;
+}
+.info-card .who > .reach.on {
+  color: var(--ink);
+  font-weight: 600;
+}
+.info-card .who > .reach.member {
+  color: var(--ink);
+}
+.info-card .who > .reach > .primary {
+  margin-left: auto;
   color: var(--muted);
   font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
+  font-weight: 400;
 }
-.profile .item {
-  display: flex;
-  column-gap: 8px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  font-size: 14px;
-  line-height: 18px;
-}
-.profile .item.focused,
-.profile section.focused > .field,
-.profile section.focused > textarea {
+.info-card .who > .reach.focused {
   background: var(--row);
 }
-.profile .hint {
-  margin: 6px 0 0;
-  padding: 0 10px;
+.info-card .who > .reach > bdi {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.profile .field {
+.info-card .avatar {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
+.info-card .labels {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  min-height: 38px;
-  padding: 6px 10px;
-  border-radius: 10px;
+  min-height: 36px;
+  padding: 6px 8px;
 }
-.profile .field > input {
+.info-card .labels > input {
   flex: 1;
-  min-width: 8em;
+  min-width: 6em;
   font-size: 14px;
   line-height: 22px;
 }
-.profile .offered {
-  display: flex;
-  column-gap: 6px;
-  padding: 6px 10px 0;
+.info-card .notes {
+  border-top: var(--hair) solid var(--line);
+  border-radius: 0 0 12px 12px;
 }
-.profile textarea {
+.info-card .labels.focused,
+.info-card .notes.focused {
+  background: var(--row);
+}
+.info-card .notes.focused {
+  border-top-color: transparent;
+  border-radius: 12px;
+}
+.info-card textarea {
   display: block;
   width: 100%;
-  min-height: 160px;
-  padding: 8px 10px;
-  border-radius: 10px;
+  min-height: 44px;
+  max-height: 40vh;
+  padding: 8px;
+  field-sizing: content;
   font-size: 14px;
   line-height: 20px;
   resize: none;
+  background: transparent;
+}
+.info-card:not(.open) input,
+.info-card:not(.open) textarea {
+  cursor: default;
+  caret-color: transparent;
+}
+.info-card .offered {
+  display: flex;
+  column-gap: 6px;
+  padding: 2px 8px 6px;
 }
 .tag {
   padding: 2px 10px;
@@ -911,13 +1094,6 @@ img.platform {
   object-fit: contain;
   user-select: none;
 }
-.profile .item > img.platform {
-  height: 16px;
-}
-.profile .item > .platform {
-  width: 16px;
-  height: 18px;
-}
 .name .network {
   display: inline-flex;
   align-items: center;
@@ -949,6 +1125,10 @@ img.platform {
 svg.tapback {
   width: 0.92em;
   height: 0.92em;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
 }
 /* Messages' own tapback pictures, in their own colours, mine or not. */
 img.tapback {
@@ -968,7 +1148,7 @@ span.tapback.laugh {
   line-height: 0.95;
   letter-spacing: 0.02em;
 }
-.picker > .sel .tapback {
+.picker .sel .tapback {
   color: var(--ink);
 }
 .chip.apple.mine {
@@ -1446,18 +1626,89 @@ a {
   text-underline-offset: 3px;
 }
 
+/*
+ * The key list, where the thread was: two columns (one when the pane is
+ * narrow), a small muted heading per place, each key a keycap, what it does in
+ * ink and the fine print muted after it.
+ */
 .help {
-  padding: 20px;
+  container-type: inline-size;
+  padding: 24px 28px 20px;
   overflow-y: auto;
+  font-size: 13px;
+}
+.help-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 40px;
+}
+@container (min-width: 720px) {
+  .help-cols {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.help section {
+  margin-bottom: 22px;
+}
+.help h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
 }
 .help dl {
   display: grid;
-  grid-template-columns: 8em 1fr;
-  column-gap: 16px;
-  margin-bottom: 24px;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 7px;
+  margin: 0;
+  align-items: baseline;
 }
-.place {
-  grid-column: 1 / -1;
+.help dt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.help dd {
+  margin: 0;
+  line-height: 1.45;
+}
+.help .aside {
+  color: var(--muted);
+}
+.help kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 19px;
+  height: 20px;
+  padding: 0 5px;
+  border: var(--hair) solid var(--edge);
+  border-bottom-width: 1.5px;
+  border-radius: 5px;
+  background: var(--row);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1;
+}
+.help code {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.help-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 12px;
+  border-top: var(--hair) solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+.help-foot kbd {
+  margin: 0 2px;
 }
 
 /*

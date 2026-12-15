@@ -11,8 +11,8 @@ import { ago } from '../time.ts';
 import { isComposing } from './dom.ts';
 import { Back, Lens } from './Glyph.tsx';
 import { Row } from './Row.tsx';
-import { asLabel, labelsFrom, mergeWith } from './Profile.tsx';
-import { inbox, merging, now, search, searchRows, tabsOf } from './state.ts';
+import { asLabel, labelsFrom, mergeWith } from './InfoCard.tsx';
+import { inbox, merging, now, pictureOf, primaryOf, rowHints, search, searchRows, tabsOf } from './state.ts';
 
 const NEAR_END_PX = 600;
 const TYPE_AHEAD_MS = 60;
@@ -30,12 +30,7 @@ export function List(props: { shown: string | null }) {
   const searching = createMemo(() => search.get() !== null);
   const found = createMemo(() => search.get()?.results ?? null);
   /** Names that more than one row has: those rows also say their network. */
-  const shared = createMemo(() => {
-    const seen = new Set<string>();
-    const twice = new Set<string>();
-    for (const c of items()) (seen.has(c.title) ? twice : seen).add(c.title);
-    return twice;
-  });
+  const hints = createMemo(() => rowHints(items()));
   // Fetch the next page as the scroll position nears the end (the focus does the same in nav.ts).
   const onScroll = (): void => {
     if (el.scrollTop + el.clientHeight > el.scrollHeight - NEAR_END_PX) loadList(true);
@@ -61,7 +56,7 @@ export function List(props: { shown: string | null }) {
               {(chat, i) => (
                 <ChatRow
                   chat={chat()}
-                  network={shared().has(chat().title)}
+                  hint={hints().get(chat().id)}
                   focused={chat().id === props.shown}
                   onFocusChat={() => {
                     if (search.get()) return void search.set({ results: null, at: i() });
@@ -82,10 +77,10 @@ export function List(props: { shown: string | null }) {
 
 /**
  * A row is a person: with chats on several networks it speaks for all of them
- * (the newest message of any, unread if any is), and the pill over the thread
- * says which one is showing.
+ * (the newest message of any, unread if any is) under the name and picture of
+ * their primary chat; the bar over the thread says which one is showing.
  */
-function ChatRow(props: { chat: Chat; network?: boolean; focused: boolean; onFocusChat(): void }) {
+function ChatRow(props: { chat: Chat; hint?: { network: string; handle: string | null }; focused: boolean; onFocusChat(): void }) {
   const all = createMemo(() => {
     const group = tabsOf(props.chat.id);
     return group.length > 0 ? group : [props.chat];
@@ -93,9 +88,11 @@ function ChatRow(props: { chat: Chat; network?: boolean; focused: boolean; onFoc
   const newest = (): Chat => all()[0]!;
   return (
     <Row
-      name={props.chat.title}
-      avatar={props.chat.avatar ?? all().find((c) => c.avatar)?.avatar ?? null}
-      network={props.network && all().length === 1 ? props.chat.network : null}
+      name={primaryOf(props.chat).title}
+      avatar={pictureOf(props.chat)}
+      faces={props.chat.faces}
+      network={props.hint?.network ?? null}
+      handle={props.hint?.handle ?? null}
       unread={all().some((c) => c.unread)}
       preview={previewLine(newest())}
       ago={ago(newest().lastActivity, now.get())}
@@ -375,19 +372,14 @@ function Results() {
   });
   const at = createMemo(() => search.get()?.at ?? 0);
   /** Names that more than one result has: those rows also say their network. */
-  const shared = createMemo(() => {
-    const seen = new Set<string>();
-    const twice = new Set<string>();
-    for (const c of found()) (seen.has(c.title) ? twice : seen).add(c.title);
-    return twice;
-  });
+  const hints = createMemo(() => rowHints(found()));
   const show = (index: number): void => {
     const s = search.get();
     if (s) search.set({ results: s.results, at: index });
   };
   return (
     <For each={found()} keyed={(hit) => hit.id}>
-      {(hit, i) => <ChatRow chat={hit()} network={shared().has(hit().title)} focused={i() === at()} onFocusChat={() => show(i())} />}
+      {(hit, i) => <ChatRow chat={hit()} hint={hints().get(hit().id)} focused={i() === at()} onFocusChat={() => show(i())} />}
     </For>
   );
 }

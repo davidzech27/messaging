@@ -16,6 +16,7 @@ const chat = (over: Partial<Chat> = {}): Chat => ({
   avatar: null,
   handle: 'juniper',
   identity: [],
+  primary: false,
   notes: '',
   labels: [],
   view: 'inbox',
@@ -29,6 +30,7 @@ const chat = (over: Partial<Chat> = {}): Chat => ({
   lowPriority: false,
   draft: null,
   can: { send: true, reply: true, react: true, edit: true, delete: true },
+  faces: [],
   participantCount: 2,
   participants: null,
   localOnly: false,
@@ -78,7 +80,7 @@ describe('accepts what the contract describes', () => {
   test('a chat, a message, pages, a search response, a status, every event type, an error body', () => {
     const c = check();
     c.chat(chat(), 't', 'null');
-    c.chat(chat({ id: 'c2', participants: [{ id: 'u', name: 'n', isMe: true }] }), 't', 'array');
+    c.chat(chat({ id: 'c2', participants: [{ id: 'u', name: 'n', isMe: true, avatar: null, chatId: null }] }), 't', 'array');
     c.message(message(), 't');
     c.message(message({ id: 'local:abcdefgh', sender: { id: 'me', name: 'Me', isMe: true }, delivery: 'queued', sendAt: 1_764_000_000_500, rev: 10 }), 't');
     c.message(message({ id: 'm3', deleted: true, text: '', rev: 11 }), 't');
@@ -142,7 +144,7 @@ describe('catches drift', () => {
   test('the same content at the same rev is fine, with or without participants', () => {
     const c = check();
     c.chat(chat(), 'list', 'null');
-    c.chat(chat({ participants: [{ id: 'u', name: 'n', isMe: true }] }), 'GET chat', 'array');
+    c.chat(chat({ participants: [{ id: 'u', name: 'n', isMe: true, avatar: null, chatId: null }] }), 'GET chat', 'array');
     c.event({ type: 'chat.upserted', seq: 7, chat: chat() }, 'event');
     expect(violations).toEqual([]);
   });

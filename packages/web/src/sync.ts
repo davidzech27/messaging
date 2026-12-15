@@ -113,6 +113,15 @@ function loadChat(chatId: string): void {
   if (!chats.get().has(chatId)) void load(`chat ${chatId}`, () => api.chat(chatId), (chat) => applyChats([chat]));
 }
 
+/**
+ * A group's members come only with the chat itself, not with the list: asked
+ * for when the group is shown, until they are held.
+ */
+function loadMembers(chatId: string): void {
+  const chat = chats.get().get(chatId);
+  if (chat?.kind === 'group' && chat.participants === null) void load(`chat ${chatId}`, () => api.chat(chatId), (whole) => applyChats([whole]));
+}
+
 let showing: { chatId: string; fetch: AbortController } | null = null;
 
 /**
@@ -125,6 +134,7 @@ export function loadShown(chatId: string): void {
     showing = { chatId, fetch: new AbortController() };
   }
   loadChat(chatId);
+  loadMembers(chatId);
   loadThread(chatId, false, false, showing.fetch.signal);
 }
 

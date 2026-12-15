@@ -169,6 +169,55 @@ describe('projection: overlays over the mirror', () => {
     expect(taken.reactions).toMatchObject([{ key: '\u{1F44D}\ufe0f', count: 1, mine: false }]);
   });
 
+  test('the primary chat of a person is kept by core, and is the user\'s alone', async () => {
+    const rig = await makeRig({ seed: (b) => b.addChat('a') });
+    await rig.live();
+    expect((await rig.call('GET', '/api/chats/a')).body.primary).toBe(false);
+    const patched = await rig.call('PATCH', '/api/chats/a', { primary: true });
+    expect(patched.body.primary).toBe(true);
+    expect((await rig.call('GET', '/api/chats/a')).body.primary).toBe(true);
+    expect((await rig.call('PATCH', '/api/chats/a', { primary: 'yes' })).status).toBe(400);
+  });
+
+  test('a group is pictured by the last two others to send, the latest first, made up to two from its members', async () => {
+    const people = (ids: string[]) => ({ items: [{ id: ME, fullName: 'Me', isSelf: true }, ...ids.map((id) => ({ id, fullName: id.slice(1) }))], total: ids.length + 1, hasMore: false });
+    const rig = await makeRig({
+      seed: (b) => {
+        b.addChat('g', { type: 'group', participants: people(['@ada', '@bo', '@cy']) });
+        b.addMessage('g', 'first', { senderID: '@cy' });
+        b.addMessage('g', 'second', { senderID: '@bo' });
+        b.addMessage('g', 'mine', { senderID: ME });
+        b.addMessage('g', 'again', { senderID: '@bo' });
+        b.addChat('quiet', { type: 'group', participants: people(['@ada', '@bo', '@cy']) });
+        b.addMessage('quiet', 'only me', { senderID: ME });
+        b.addChat('one');
+      },
+    });
+    await rig.live();
+    const faces = async (id: string) => ((await rig.call('GET', `/api/chats/${id}`)).body.faces as { name: string }[]).map((f) => f.name);
+    expect(await faces('g')).toEqual(['bo', 'cy']);
+    expect(await faces('quiet')).toEqual(['ada', 'bo']);
+    expect(await faces('one')).toEqual([]);
+  });
+
+  test("a group's member leads to the one-to-one chat with them on that network, when there is one", async () => {
+    const rig = await makeRig({
+      seed: (b) => {
+        b.addChat('dm');
+        b.addChat('elsewhere', { network: 'OtherNet', participants: { items: [{ id: '@me:x', fullName: 'Me', isSelf: true }, { id: '@far:x', fullName: 'Far' }], total: 2, hasMore: false } });
+        b.addChat('g', {
+          type: 'group',
+          participants: { items: [{ id: '@me:x', fullName: 'Me', isSelf: true }, { id: '@other:dm', fullName: 'Other dm' }, { id: '@far:x', fullName: 'Far' }, { id: '@nobody:x', fullName: 'No Chat' }], total: 4, hasMore: false },
+        });
+      },
+    });
+    await rig.live();
+    const people = (await rig.call('GET', '/api/chats/g')).body.participants as { name: string; chatId: string | null }[];
+    expect(people.map((p) => [p.name, p.chatId])).toEqual([['Me', null], ['Other dm', 'dm'], ['Far', null], ['No Chat', null]]);
+    const pair = (await rig.call('GET', '/api/chats/dm')).body.participants as { chatId: string | null }[];
+    expect(pair.every((p) => p.chatId === null)).toBe(true);
+  });
+
   test('whoever reacted has a picture when the chat knows one for them, served by core', async () => {
     const png = 'data:image/png;base64,iVBORw0KGgo=';
     const rig = await makeRig({

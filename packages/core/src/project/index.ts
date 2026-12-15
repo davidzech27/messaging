@@ -115,6 +115,6 @@ export class Projector {
 
   /** GET /api/chats/:id is the one place participants are populated. */
   chatWithParticipants(row: ChatRow): Chat {
-    return { ...readChat(row), participants: participantsOf(this.store, row) };
+    return { ...readChat(row), participants: participantsOf(this.store, row, true) };
   }
 }

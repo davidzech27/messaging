@@ -88,7 +88,8 @@ const attachmentKind = literal('image', 'video', 'audio', 'file');
 
 const chatPreview = obj({ text: str, media: nullable(attachmentKind), senderName: str, isMe: bool, ts: ms });
 const chatCan = obj({ send: bool, reply: bool, react: bool, edit: bool, delete: bool });
-const participant = obj({ id: nonEmptyStr, name: str, isMe: bool });
+const chatFace = obj({ name: str, avatar: nullable(str) });
+const participant = obj({ id: nonEmptyStr, name: str, isMe: bool, avatar: nullable(str), chatId: nullable(nonEmptyStr) });
 
 const chat = obj({
   id: nonEmptyStr,
@@ -99,6 +100,7 @@ const chat = obj({
   avatar: nullable(nonEmptyStr),
   handle: nullable(nonEmptyStr),
   identity: arr(nonEmptyStr),
+  primary: bool,
   notes: str,
   labels: arr(nonEmptyStr),
   view: literal('inbox', 'archive', 'low'),
@@ -112,6 +114,7 @@ const chat = obj({
   lowPriority: bool,
   draft: nullable(str),
   can: chatCan,
+  faces: arr(chatFace),
   participantCount: count,
   participants: nullable(arr(participant)),
   localOnly: bool,

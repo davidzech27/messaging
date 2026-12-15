@@ -1,6 +1,6 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { IconsResponse, TapbackKind } from '@bxs/contract';
+import type { IconsResponse } from '@bxs/contract';
 import { notFound } from '../util.ts';
 import { locate } from './static.ts';
 
@@ -13,44 +13,30 @@ import { locate } from './static.ts';
  *   platform-icons/<name>.svg        imessage.svg, facebook.svg, gmessages.svg, ...
  *   imessage-reactions/<name>.png    heart, thumbsUp, thumbsDown, haha, exclamation, question
  *
- * Read on every request, so files dropped in show without a restart. Absent,
- * every list is empty and the UI draws its own icons.
+ * Core lists and serves what is there under the names the files have; which
+ * file is for which platform or tapback is the UI's to know. Read on every
+ * request, so files dropped in show without a restart. Absent, every list is
+ * empty and the UI draws its own icons.
  */
-const PLATFORMS = 'platform-icons';
-const TAPBACKS = 'imessage-reactions';
-const TAPBACK_FILES: Record<TapbackKind, string> = {
-  heart: 'heart',
-  like: 'thumbsUp',
-  dislike: 'thumbsDown',
-  laugh: 'haha',
-  emphasis: 'exclamation',
-  question: 'question',
-};
-const NAME = /^[a-z0-9]{1,40}$/;
-
-function headers(type: string): Headers {
-  return new Headers({
-    'Content-Type': type,
-    // The files may be replaced while core runs.
-    'Cache-Control': 'no-cache',
-    'X-Content-Type-Options': 'nosniff',
-    // An SVG opened on its own must not run anything as this origin.
-    'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'",
-  });
+interface Kind {
+  folder: string;
+  ext: string;
+  type: string;
 }
+const PLATFORMS: Kind = { folder: 'platform-icons', ext: '.svg', type: 'image/svg+xml' };
+const TAPBACKS: Kind = { folder: 'imessage-reactions', ext: '.png', type: 'image/png' };
+const NAME = /^[A-Za-z0-9]{1,40}$/;
 
 export class LocalIcons {
   constructor(private dir: string | null) {}
 
-  private root(): string | null {
-    return this.dir ? locate(this.dir) : null;
-  }
-
-  private platformNames(root: string): string[] {
+  private names(kind: Kind): string[] {
+    const root = this.dir ? locate(this.dir) : null;
+    if (!root) return [];
     try {
-      return readdirSync(join(root, PLATFORMS))
-        .filter((f) => f.endsWith('.svg'))
-        .map((f) => f.slice(0, -4))
+      return readdirSync(join(root, kind.folder))
+        .filter((f) => f.endsWith(kind.ext))
+        .map((f) => f.slice(0, -kind.ext.length))
         .filter((name) => NAME.test(name))
         .sort();
     } catch {
@@ -58,28 +44,33 @@ export class LocalIcons {
     }
   }
 
+  /** Only a file the listing names is served, so no path leads out of the folder. */
+  private serve(kind: Kind, file: string): Response {
+    const name = file.endsWith(kind.ext) ? file.slice(0, -kind.ext.length) : '';
+    if (!this.names(kind).includes(name)) throw notFound('icon');
+    return new Response(Bun.file(join(locate(this.dir!)!, kind.folder, name + kind.ext)), {
+      headers: {
+        'Content-Type': kind.type,
+        // The files may be replaced while core runs.
+        'Cache-Control': 'no-cache',
+        'X-Content-Type-Options': 'nosniff',
+        // An SVG opened on its own must not run anything as this origin.
+        'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+      },
+    });
+  }
+
   list(): IconsResponse {
-    const root = this.root();
-    if (!root) return { platforms: [], tapbacks: [] };
-    const tapbacks = (Object.keys(TAPBACK_FILES) as TapbackKind[]).filter((kind) => existsSync(join(root, TAPBACKS, `${TAPBACK_FILES[kind]}.png`)));
-    return { platforms: this.platformNames(root), tapbacks };
+    return { platforms: this.names(PLATFORMS), tapbacks: this.names(TAPBACKS) };
   }
 
   /** GET /api/icons/platforms/<name>.svg */
   platform(file: string): Response {
-    const root = this.root();
-    const name = file.endsWith('.svg') ? file.slice(0, -4) : '';
-    if (!root || !this.platformNames(root).includes(name)) throw notFound('icon');
-    return new Response(Bun.file(join(root, PLATFORMS, `${name}.svg`)), { headers: headers('image/svg+xml') });
+    return this.serve(PLATFORMS, file);
   }
 
-  /** GET /api/icons/tapbacks/<kind>.png */
+  /** GET /api/icons/tapbacks/<name>.png */
   tapback(file: string): Response {
-    const root = this.root();
-    const kind = file.endsWith('.png') ? file.slice(0, -4) : '';
-    if (!root || !Object.hasOwn(TAPBACK_FILES, kind)) throw notFound('icon');
-    const path = join(root, TAPBACKS, `${TAPBACK_FILES[kind as TapbackKind]}.png`);
-    if (!existsSync(path)) throw notFound('icon');
-    return new Response(Bun.file(path), { headers: headers('image/png') });
+    return this.serve(TAPBACKS, file);
   }
 }

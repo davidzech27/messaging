@@ -1,5 +1,4 @@
-import { sameReaction } from '@bxs/contract';
-import { type Message, type SendMessageRequest, localMessageId } from '@bxs/contract';
+import { type Message, type SendMessageRequest, localMessageId, sameReaction } from '@bxs/contract';
 import type { BChat, BMessage } from './beeper/port.ts';
 import type { Gate } from './gate.ts';
 import { type Ops, payloadOf } from './outbox/ops.ts';

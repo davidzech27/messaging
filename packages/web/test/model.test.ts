@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  hintsFor,
+  platformRank,
+  memberLine,
   previewLine,
   compareChats,
   inWindow,
@@ -44,14 +47,32 @@ describe('rev rule', () => {
     expect(mergeChat(held, chat({ rev: 2, title: 'stale' }))).toBe(held);
   });
   test('participants: null from a list or event does not erase a held list', () => {
-    const people = [{ id: 'u1', name: 'Mara', isMe: false }];
+    const people = [{ id: 'u1', name: 'Mara', isMe: false, avatar: null, chatId: null }];
     const merged = mergeChat(chat({ rev: 2, participants: people }), chat({ rev: 3, title: 'new', participants: null }));
     expect(merged.title).toBe('new');
     expect(merged.participants).toBe(people);
   });
+  test('the chat fetched whole at the rev already held brings its participants, and nothing else', () => {
+    const people = [{ id: 'u1', name: 'Mara', isMe: false, avatar: null, chatId: null }];
+    const merged = mergeChat(chat({ rev: 4, title: 'held', participants: null }), chat({ rev: 4, title: 'other', participants: people }));
+    expect([merged.title, merged.participants]).toEqual(['held', people]);
+    const older = mergeChat(chat({ rev: 4, participants: null }), chat({ rev: 3, participants: people }));
+    expect(older.participants).toBe(null);
+  });
   test('a newer non-null participants list does replace the held one', () => {
-    const merged = mergeChat(chat({ rev: 2, participants: [] }), chat({ rev: 3, participants: [{ id: 'u2', name: 'B', isMe: true }] }));
+    const merged = mergeChat(chat({ rev: 2, participants: [] }), chat({ rev: 3, participants: [{ id: 'u2', name: 'B', isMe: true, avatar: null, chatId: null }] }));
     expect(merged.participants).toHaveLength(1);
+  });
+});
+
+describe('memberLine', () => {
+  const p = (name: string, isMe = false) => ({ id: name, name, isMe, avatar: null, chatId: null });
+  test('everyone but you, by first name, the last joined with and', () => {
+    expect(memberLine([p('Me', true), p('Kenji Mori'), p('Sofia Alvarez'), p('Oskar Nyberg')])).toBe('Kenji, Sofia and Oskar');
+  });
+  test('the full name where two share a first name; one other is just them', () => {
+    expect(memberLine([p('Alex Kim'), p('Alex Roe'), p('Bo')])).toBe('Alex Kim, Alex Roe and Bo');
+    expect(memberLine([p('Me', true), p('Ines Okafor')])).toBe('Ines');
   });
 });
 
@@ -251,5 +272,24 @@ describe('previewLine', () => {
     expect(previewLine(chat({ kind: 'dm', preview: { ...preview, text: '', media: 'image' } }))).toBe('image');
     expect(previewLine(chat({ draft: 'half a thought', preview }))).toBe('Draft: half a thought');
     expect(previewLine(chat({ preview: null }))).toBe('');
+  });
+});
+
+describe('what a row adds to its name', () => {
+  const row = (id: string, name: string, network: string, handle: string | null = null) => ({ id, name, network, handle });
+  test('nothing when the name is the only one; the platform when another has it; the handle too on the same platform', () => {
+    const hints = hintsFor([row('a', 'Mara', 'WhatsApp', 'mara'), row('b', 'Sam', 'Signal', 'sam1'), row('c', 'Sam', 'Signal', 'sam2'), row('d', 'Sam', 'Telegram', 'sam3')]);
+    expect(hints.get('a')).toBeUndefined();
+    expect(hints.get('b')).toEqual({ network: 'Signal', handle: 'sam1' });
+    expect(hints.get('c')).toEqual({ network: 'Signal', handle: 'sam2' });
+    expect(hints.get('d')).toEqual({ network: 'Telegram', handle: null });
+  });
+});
+
+describe('the order of platforms', () => {
+  test('texting first, then the messengers, then anything else; however Beeper spells them', () => {
+    const order = ['iMessage', 'Google Messages', 'WhatsApp', 'Signal', 'Telegram', 'Instagram', 'Facebook Messenger', 'Discord', 'Twitter', 'LinkedIn', 'Slack', 'Something New'];
+    expect([...order].reverse().sort((a, b) => platformRank(a) - platformRank(b))).toEqual(order);
+    expect(platformRank('SMS')).toBe(platformRank('iMessage'));
   });
 });

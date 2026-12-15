@@ -1,7 +1,7 @@
 /** What is focused and what the status line says. Plain state; no framework, no network. */
 import type { Chat, Message, SearchResponse } from '@bxs/contract';
 import { cell } from '../cell.ts';
-import { listFor, peopleOf, personKey } from '../model.ts';
+import { hintsFor, listFor, peopleOf, personKey, platformRank } from '../model.ts';
 import { chats, paging } from '../store.ts';
 
 /** Ticks twice a minute so relative times stay true. */
@@ -21,6 +21,44 @@ export function tabsOf(chatId: string): Chat[] {
   const all = chats.get();
   if (people?.of !== all) people = { of: all, by: peopleOf(all.values()) };
   return people.by.get(chatId) ?? [];
+}
+
+/**
+ * The primary chat of this chat's person: the one whose name and picture stand
+ * for them in the list. The one that was merged into, or that the user made so
+ * since (`p`). For people nobody merged by hand, the platform highest in the
+ * order of platforms (texting first: see platformRank), the most recently
+ * active of two alike.
+ */
+export function primaryOf(chat: Chat): Chat {
+  const group = tabsOf(chat.id);
+  return group.find((c) => c.primary) ?? group.reduce<Chat | undefined>((best, c) => (best && platformRank(best.network) <= platformRank(c.network) ? best : c), undefined) ?? chat;
+}
+
+/**
+ * A person's platforms in the order they are laid out (the bar, the card,
+ * Shift+H/L): the primary one first, then the rest, the most recently active first.
+ */
+export function platformsOf(chatId: string): Chat[] {
+  const group = tabsOf(chatId);
+  if (group.length < 2) return group;
+  const first = primaryOf(group[0]!);
+  return [first, ...group.filter((c) => c !== first)];
+}
+
+/** The picture of this chat's person: their primary chat's, else that of any platform that has one. */
+export function pictureOf(chat: Chat): string | null {
+  return primaryOf(chat).avatar ?? tabsOf(chat.id).find((c) => c.avatar)?.avatar ?? chat.avatar;
+}
+
+/** What each of these rows adds to its name to be told from another of the same name (see hintsFor). */
+export function rowHints(rows: readonly Chat[]): Map<string, { network: string; handle: string | null }> {
+  return hintsFor(
+    rows.map((row) => {
+      const p = primaryOf(row);
+      return { id: row.id, name: p.title, network: p.network, handle: p.handle };
+    }),
+  );
 }
 
 const TABS = 'bxs.tabs';
@@ -49,42 +87,33 @@ export function rememberTab(chatId: string): void {
   }
 }
 
-const PROFILES = 'bxs.profiles';
-function heldProfiles(): ReadonlySet<string> {
-  try {
-    const held: unknown = JSON.parse(localStorage.getItem(PROFILES) ?? '[]');
-    return new Set(Array.isArray(held) ? held.filter((k): k is string => typeof k === 'string') : []);
-  } catch {
-    return new Set();
-  }
+/**
+ * The card `i` lays over the thread: who the person (or group) on screen is,
+ * and the labels and note kept about them. 'peek' while the key is held: shown,
+ * and gone on release. 'open' once tapped: it stays, and takes the keys until it
+ * is closed. For whichever of the person's chats is showing.
+ */
+export interface InfoCardState {
+  chatId: string;
+  mode: 'peek' | 'open';
 }
-/** The people (see personKey) whose last tab, after their platforms, is the one showing: their profile. */
-const profiles = cell<ReadonlySet<string>>(heldProfiles());
+export const info = cell<InfoCardState | null>(null);
+/**
+ * In an open card, the part focus is on: who it is (a person's platforms, a
+ * group's people), the labels, or the note. It stays where it was left: the
+ * card opens there the next time.
+ */
+export const infoAt = cell<'who' | 'labels' | 'notes'>('labels');
+/** Within `who`, which platform or person. Past the end means the last. */
+export const infoWho = cell(0);
 
-/** True when this chat's person (or group) is showing their profile in place of a platform's messages. */
-export function profileShown(chatId: string | null): boolean {
-  if (chatId === null) return false;
-  const group = tabsOf(chatId);
-  return group.length > 0 && profiles.get().has(personKey(group));
-}
-
-/** The profile tab, on or off, for this chat's person. Remembered like the platform is. */
-export function showProfile(chatId: string, on: boolean): void {
-  const group = tabsOf(chatId);
-  if (group.length === 0 || profileShown(chatId) === on) return;
-  const next = new Set(profiles.get());
-  if (on) next.add(personKey(group));
-  else next.delete(personKey(group));
-  profiles.set(next);
-  try {
-    localStorage.setItem(PROFILES, JSON.stringify([...next]));
-  } catch {
-    // No storage: remembered until the page goes.
-  }
+/** The card, if it is for the person (or group) this chat belongs to. */
+export function infoFor(chatId: string | null): InfoCardState | null {
+  const c = info.get();
+  if (c === null || chatId === null) return null;
+  return c.chatId === chatId || tabsOf(chatId).some((t) => t.id === c.chatId) ? c : null;
 }
 
-/** Inside a profile, the item focused (a platform, the labels, the notes). Null: focus is on the row. */
-export const profileAt = cell<number | null>(null);
 /** The chat whose person is being merged with whoever search finds next. Null when search is just search. */
 export const merging = cell<string | null>(null);
 

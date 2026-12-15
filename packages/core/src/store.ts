@@ -21,6 +21,8 @@ export interface ChatRow {
   /** The key this chat shares with the chats the user linked it to. */
   link: string | null;
   split: number;
+  /** The user made this the primary chat of its person. */
+  is_primary: number;
   proj: string | null;
   rev: number;
   view: string | null;
@@ -160,6 +162,11 @@ export class Store {
 
   chat(id: string): ChatRow | null {
     return this.sql.query<ChatRow, [string]>('SELECT * FROM chats WHERE id = ?').get(id);
+  }
+
+  /** Every chat that can appear in a list right now. */
+  listedChats(): ChatRow[] {
+    return this.sql.query<ChatRow, []>('SELECT * FROM chats WHERE removed = 0 AND proj IS NOT NULL').all();
   }
 
   /** A chat that can appear in a list right now. */

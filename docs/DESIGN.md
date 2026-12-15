@@ -15,8 +15,8 @@ messaging apps he likes best:
 Anything neither app has (focus, the status line, jumps) stays as quiet as it
 can be. He will design the triage model himself: build no "done", no snooze,
 no views. (Read and unread have one key, `u`, since revision 6.) The strip above the thread exists because
-this is meant to grow into a light CRM: it is where a person's profile will
-open from (`i`, not built yet).
+this is meant to grow into a light CRM: `i` lays a card over the thread with
+who the person is and what the user keeps about them (labels, a note).
 
 Framework: SolidJS 2.0.
 
@@ -55,11 +55,13 @@ Framework: SolidJS 2.0.
   is at. The chat list keeps three rows of context around the focused chat.
 - **Ctrl+O / Ctrl+I jump back and forward, as in vim.** A jump point is
   somewhere you acted, or somewhere you leapt from:
-  - **Every action** (send, react, edit, delete, retry, unsend, open in Beeper),
+  - **Every action** (send, react, edit, delete, retry, unsend, open in Beeper,
+    a label or note changed, a merge, a split: at the chat split off),
     at the spot it happened. Each is a stop of its own.
   - **Where a burst of `J`/`K` began.** A burst is consecutive `J`/`K` presses
     with nothing else in between; it is one leap however long it is. Each is a
     stop of its own.
+  - **Where `gg` or `G` was pressed,** among the messages or on the chat row.
   - **Where focus was resting when you stepped out:** `Esc` to the chat row, or
     leaving the chat, if anything was done in it. A chat keeps one such place
     inside it and one for its row, so `Esc` then Ctrl+O returns to the message
@@ -69,7 +71,8 @@ Framework: SolidJS 2.0.
   leaves no trail. Going back lands on the very message, or in the message box
   with the caret where it was. From the newest end, Ctrl+O first remembers where
   you are so Ctrl+I can return. They work from anywhere, including the message
-  box and search. A message that has since gone (a cancelled send) falls back to its chat's message
+  box and search; a jump puts the card (`i`) away and calls off a merge that was
+  still looking for its other half. A message that has since gone (a cancelled send) falls back to its chat's message
   box. Every action reports itself through one hook (`acted` in `ui/state.ts`);
   any action added later must call it too.
 - **A thread is a message and everything that replies to it,** directly or
@@ -111,53 +114,112 @@ network.
 - **The row** speaks for all of the person's platforms: the newest message of
   any, the time of that, and unread if any is. It sits where the most recently
   active of them would.
-- **The pill.** Over the top of the thread, centred, floats a pill with a tab
-  per platform, the most recently active first, and last a tab for the
-  **profile**. The one showing is in the grey of a focused bubble; a platform
-  with something unread has the unread dot. Everyone has the pill, groups too
-  (one platform, then the profile). Each platform has its icon beside its name,
-  in the colour of the words: in the pill, in a profile's platforms, and on a
-  row that says its network. The icons are Beeper's own tiles, in their own
+- **The bar** above the thread is the only header: picture, name, and under
+  the name one muted line; at the right, an info mark (a bold serif i in a
+  heavy ring, as Instagram heads a chat: 20px, half the width of the picture, in the ink) that opens
+  the person's labels and notes by mouse, as a tap of `i` does, and closes them
+  again. Nothing floats over the messages.
+- **Platforms in the bar.** A person is shown in the bar as they are on a
+  platform: the picture and name they have there, and under the name the
+  platform's icon, in its own colours, and how they are reached there (the
+  network in words where there is no handle, or no icon). Someone on several
+  networks has one such block per platform, from the left: the primary one
+  first, a thin vertical line after it, then the rest, the most recently active
+  first. The one showing is on the grey of a focused row; nothing is faded. A
+  platform with something unread has the unread dot by its name. `Shift+H` /
+  `Shift+L` and a click move between them, in that order.
+- **The primary chat.** One of a person's platforms is the primary one: its
+  name and picture are what their row in the list says and shows, and it leads
+  the bar and the card. When two people are merged, the one merged into (the
+  one `m` was pressed on) keeps its primary chat for both. `p` makes the
+  platform showing (in the card, the one focus is on) primary instead. Someone
+  nobody merged by hand (Beeper did, or core recognised them) has as primary
+  the platform highest in a fixed order, until `p` says otherwise: iMessage and
+  SMS, Google Messages, Google Voice, WhatsApp, Signal, Telegram, Instagram,
+  Messenger, Discord, X, LinkedIn, Slack, Google Chat, Line, then anything else. Core keeps it
+  (`Chat.primary`), so it is the same in every browser. A row adds the primary
+  chat's platform to its name only when another row has the same name, and the
+  handle too when that row is on the same platform.
+- **Icons.** Each platform in the bar has its icon before how they are reached, as does a row
+  that says its network. The icons are Beeper's own tiles, in their own
   colours, where the owner has put them in `local/icons` (gitignored: they are
   Beeper's artwork; core serves them, see CONTRACT); a platform Beeper has no
   tile for is named in words alone. Without that folder (a fresh clone, the
   `?mock` UI) they fall back to Simple Icons (CC0), and svg-logos (CC0) for
-  Slack and LinkedIn, vendored in `ui/icons.gen.ts`, in the colour of the words.
+  Slack and LinkedIn, vendored in `ui/icons.gen.ts`, in the colour of the words
+  (in the bar, in the brand's own colour).
+- **A group with no picture** is pictured by two of its people, as Instagram
+  does it: the latest other person to send in front at the bottom right, the
+  one before behind at the top left (core says who: `Chat.faces`), on its row
+  and in the bar alike.
+- **A group has no tabs.** The line under its name is the network and who is
+  in it, as Messages heads a group: everyone but you, by first name (the full
+  name where two share one), "Kenji, Sofia, Oskar and Rhea", ending in an
+  ellipsis when it runs out of room (the whole list on hover). With no tabs in
+  the middle, the line may run up to the info mark. The members come
+  with the chat itself (`GET chat`), fetched the first time the group is shown;
+  until then the line says how many people.
 - **A platform tab is one chat.** The thread shows that platform's messages
   alone, the header says how the person is reached there, and everything done
   (send, react, `u`, read receipts) touches that platform only.
-- **Shift+H / Shift+L** go to the previous / next tab, round and round, from
-  the row or from among the messages (between platforms, focus then stays
+- **Shift+H / Shift+L** go to the previous / next platform, round and round,
+  from the row or from among the messages (between platforms, focus then stays
   among the messages, on the newest there). A click on a tab does the same.
-- **Remembered.** Each person keeps the tab they were left on, the profile
-  included (kept in this browser); the first time it is the most recently
-  active platform.
-- **Search within the chat** covers every platform of the person. On something
-  it found, the pill says which platform that message is on, without switching;
-  back in the field (Esc) the pill is back where it was; Enter on it goes
-  there, switching platform if need be.
+- **Remembered.** Each person keeps the platform they were left on (kept in
+  this browser); the first time it is the most recently active one.
+- **Search within the chat** covers every platform of the person. Its field
+  takes the bar's place and the tabs move to its right: on something it found,
+  they say which platform that message is on, without switching; back in the
+  field (Esc) they are back where they were; Enter on it goes there, switching
+  platform if need be.
 
-### The profile
+### The card (`i`)
 
-What the user keeps about a person, which no network ever sees (core alone
-holds it, per chat; a person's profile gathers it from all their chats). It
-lies over the messages; there is no message box.
+Who the person (or group) on screen is, and what the user keeps about them,
+which no network ever sees (core alone holds it, per chat; a person's card
+gathers it from all their chats). `i` lays it over the thread in a card hanging
+from the bar, made of frosted glass; the transcript stays readable behind it,
+darkened as it is behind a message being reacted to. There is no separate page
+for it.
 
-- **Platforms** (a person's only): each chat of theirs, and how they are
-  reached there.
+- **Hold `i` to peek**, tap it to keep it up, as `t` does for times. Held, the
+  card shows and goes again on release; nothing in it is focused and it takes
+  no keys, so `j` `k` still move through the chats, and the card goes along:
+  hold `i` and step down the list to read what is kept about each. Tapped, it
+  stays and takes the keys until it is put away (Esc, `h`, or `i` again; a
+  click outside it, or on the info mark, does the same). Tapped, focus is on
+  the part it was last left on (the labels the first time), never in a field:
+  so `i` again always puts it away. A click on the info mark opens it as a tap
+  does. Moving to another person puts it away; another of the same person's
+  platforms (`H` `L`) keeps it.
+- **Who**, at the top, one to a line. A person's platforms: icon, network,
+  how they are reached there; the one showing in ink, the others muted. A
+  group's people, yourself left out: picture (initials where there is none)
+  and name. Each is a stop for `j` `k`. Enter (or a click) on a platform goes
+  to it, the card staying; on a person goes to the one-to-one chat with them
+  on that network (a leap: Ctrl+O comes back), or says there is none.
 - **Labels**: chips in the grey of a received bubble. A label is one
   lower-case word (letters, digits, hyphens). Typing offers the labels in use
   that start that way (the first in the grey of a focused bubble; Tab takes
   it); Enter or a space makes what was typed a label; Backspace in the empty
   field takes the last one off.
-- **Notes**: one plain note, saved as it is typed.
-- **Keys.** On the row, `l` (or Enter) goes in. Inside, `j` `k` move through
-  platforms, labels, notes; Enter on a platform goes to it, on labels or notes
-  starts typing (Esc stops); `h` or Esc goes back to the row. `m` merges this
-  person with another: search opens ("Merge with…") and Enter on whoever is
-  found makes the two one person. `x` splits the focused platform off as a
-  person of its own. A group's profile is the same without platforms, `m` or
-  `x`.
+- **Notes**: one plain note, under a hairline, saved as it is typed; the card
+  grows with it.
+- **Empty**, a part says so ("No labels", "No notes"); the part focus is on
+  invites instead ("Add a label", "Anything worth remembering"). In a peek
+  nothing is focused, so both say they are empty.
+- **Keys, once tapped.** `j` `k` move through it, top to bottom: each platform
+  or person, the labels, the note; what focus is on is in the row grey. Enter
+  (or `l`) goes to the platform or person, or starts typing in the labels or
+  the note (Esc stops). `m` and `x` do what they do without the card (below),
+  `x` on the platform focus is on if it is on one. The card says none of its
+  keys: like everything else, they are in the key list (`?`).
+- **Merge and split** (`m`, `x`): on the chat row, among the messages, and in
+  the card alike. `m` merges this person with another: search opens ("Merge
+  with…") and Enter on whoever is found makes the two one person. `x` splits
+  the platform showing off as a person of its own (in the card, the platform
+  focus is on); what is left stays on screen, and so does the card if it was
+  up. Neither for a group.
 
 ### Labels in search
 
@@ -265,25 +327,28 @@ buttons yet.
   and edits that arrived while core held the earlier wording. A message first
   seen after it was edited says `Edited` in grey and has nothing to show.
 - *Reacting* (`f`, a left-hand key so the right hand is free for `h j k l`).
-  Laid out as Messages does it: everything but the message darkens, and two
-  bubbles open over the message, on its side, in the received-bubble grey:
-  - *just above it,* the six to give. On iMessage they are its own six,
+  Laid out as Messages does it: everything but the message darkens (in light
+  mode only to a light grey, #e5e5e5 over white), and one bubble opens over the message, on its
+  side, in the received-bubble grey, with room around what is in it:
+  - *the six to give.* On iMessage they are its own six,
     drawn as Messages draws them (a heart, thumbs up, thumbs down, HA HA, !!,
     ?) though they travel as ❤️ 👍 👎 😂 ‼️ ❓; elsewhere the six used most
-    recently (kept in this browser), starting from 👍 ❤️ 😂 😮 😢 🙏;
-  - *above those,* if the message has any, a card of the reactions already on
-    it. Each is a group with whoever gave it. At rest a group is compact: the
-    reaction and up to three small overlapping pictures (initials where there
-    is no picture; a count if there are more people than pictures). The group
-    the selection is on is spread out: the reaction, its count, and each
-    person's picture with their first name under it. One group at a time. The
-    chips under the message stay where they are.
-  On iMessage a tapback is drawn the same way wherever it shows (choices,
-  card, chips under the message): Messages' own pictures, in their own colours,
+    recently (kept in this browser), starting from 👍 ❤️ 😂 😮 😢 🙏. Under
+    each, whoever has already given it: up to three small overlapping
+    pictures (initials where there is no picture; `+n` if there are more
+    people than pictures). On the one the selection is on they spread out,
+    everyone, each with their first name under their picture, and the option
+    widens to hold them. One at a time;
+  - *then, after a hairline,* any reaction on the message that is not among
+    the six (a custom emoji, say), with its people drawn the same way.
+  The chips under the message stay where they are.
+  On iMessage a tapback is drawn the same way wherever it shows (the bubble,
+  chips under the message): Messages' own pictures, in their own colours,
   from `local/icons` (gitignored, as the platform tiles), on a chip of yours as
   on any other; a chip of yours is blue. Only the six classic tapbacks, and only
   on iMessage, are drawn so. Without the pictures they are drawn in the ink
-  around them, white on a chip of yours; any other emoji, and every reaction on other networks, is the
+  around them, white on a chip of yours: heart, thumbs up and down filled, in
+  the app's own glyphs (`ui/Glyph.tsx`), HA HA, !! and ? in letters; any other emoji, and every reaction on other networks, is the
   emoji itself. Keys that differ only in an emoji variation selector (👍 and
   👍️; iMessage's come with one) are one reaction everywhere: shown once, and
   given or taken back with the key already there.
@@ -291,9 +356,9 @@ buttons yet.
   has been down 200ms (`HOLD_MS`: from then on letting go gives), the
   selection appears on the leftmost of the six, in the grey of a
   focused bubble; nothing is blue. Anything you have given has a thin ring.
-  `h` `l` (or the arrows) move along a bubble; `k` goes up to the card and `j`
-  back down to the six. Giving a reaction you have already given takes it
-  back; picking a group in the card gives that same reaction from you, which
+  `h` `l` (or the arrows) move along the row, past the hairline too; `j` and
+  `k` do nothing. Giving a reaction you have already given takes it
+  back; picking one someone else gave gives that same reaction from you, which
   is also how a network's custom emoji is used (there is no browsing them).
   - *Held:* press `f`, move, let go: what the selection is on is given. Any
     key other than the movement keys calls it off, and letting go then gives
@@ -394,8 +459,11 @@ two things from anywhere, the message box included.
 measure for measure: a 40px pill; idle, a 16px magnifier 16px in and the word
 `Search` 16px after it; in use the magnifier goes, a 24px chevron stands
 where the pill began and leads back, and the pill starts 8px after it with
-the words 16px in. The two glyphs are Instagram's own shapes (inline SVG,
-`ui/Glyph.tsx`) and the only ones in the app. A chat's row is the same row in
+the words 16px in. The two glyphs are in Instagram's shapes (inline SVG,
+`ui/Glyph.tsx`). Every glyph of the app's own is drawn there in that manner: a
+2px line with round ends, shapes that fill their box (the magnifier, the
+chevron, the info mark, the fallback tapbacks); platform icons are the only
+ones from elsewhere. A chat's row is the same row in
 and out of search: picture, name, what was said last and when, the unread dot.
 
 - *With the bar empty the chats stay:* the same rows in the same order at the
@@ -443,8 +511,12 @@ very end so the last chat can clear the pill).
 - In live mode with everything healthy it is empty.
 - A `notice` event, or a UI error, replaces it for about 5 seconds (errors in the accent colour).
 
-The foot of the key list (`?`) says when the build on screen was made, to tell
-a window that has not been reloaded from one that has.
+The key list (`?`) stands where the thread was: a small muted heading per place
+(Chats, Anywhere, Writing, Messages, Commands in find), each key drawn as a
+keycap, what it does in ink and the fine print muted after it; two columns
+when the pane is wide enough, one when it is not. Its foot says that `?` or Esc
+closes it, and when the build on screen was made, to tell a window that has
+not been reloaded from one that has.
 
 ## Keys
 
@@ -455,6 +527,7 @@ Focus is always in exactly one of three places.
 | Key | Action |
 |---|---|
 | `j` / `k`, `ArrowDown` / `ArrowUp` | move focus; the thread follows |
+| `gg` `G` | the first, the last chat (a jump point) |
 | `K` | into the messages: the top of the newest series |
 | `J` | into the messages: the newest message |
 | `l` | into the messages: the newest message |
@@ -464,7 +537,7 @@ Focus is always in exactly one of three places.
 | `/`, `Cmd+K` | find a chat by who is in it |
 | `Cmd+F` | search this chat's messages |
 | `o` | open the focused chat in Beeper Desktop |
-| `?` | toggle the key list (plain muted text in the thread region) |
+| `?` | toggle the key list (in the thread region; Esc also closes it) |
 
 **Message box:**
 
@@ -480,6 +553,7 @@ Focus is always in exactly one of three places.
 | Key | Action |
 |---|---|
 | `k` / `j`, `ArrowUp` / `ArrowDown` | previous / next message; reaching the top loads older messages |
+| `gg` `G` | the oldest message held (older ones are asked for), the newest; in a thread, its first and last (a jump point) |
 | `K` | top of this series, then of the one above |
 | `J` | bottom of this series, then of the one below |
 | `/`, `Cmd+F` | search this chat's messages (Enter: onto what was found; Enter again: go there) |
@@ -487,8 +561,9 @@ Focus is always in exactly one of three places.
 | `h` | one step out: of the thread, staying on the message (a jump point: Ctrl+O goes back in); otherwise to the chat row, as Esc |
 | `t` | message times: tap to keep them on, hold to peek |
 | `r` | reply: to the thread the message is part of (it opens); to the message itself if it is in none (the quote above the box) |
-| `H` `L` | the previous, next tab of whoever is on screen: platforms, then profile, round and round |
-| profile: `l` `j` `k` `Enter` `m` `x` `h` | in, move, type or go, merge, split, out |
+| `H` `L` | the previous, next platform of the person on screen, round and round |
+| `i` | the card (platforms or people, labels, notes), over the thread: tap to keep it up (then `j` `k` move, Enter types, Esc closes), hold to peek |
+| `m` `x` | merge this person with another (search finds who); split the platform showing off as a person of its own |
 | `f` | react. Tap: the choices open (`h` `l` move, `k` goes up to who reacted, `j` back down, Enter gives, `1`-`6`, or type any emoji). Hold: move, and letting go gives |
 | `e` | edits. On a message of yours that can be edited: edit it in the message box (Enter saves, Esc cancels), with what it said before shown above it meanwhile. On any other message: what it said before, above it; again, or Esc, to put it away |
 | `u` | mark the chat read or unread |

@@ -162,12 +162,12 @@ describe('routes and status codes', () => {
     const http = new Http(rig.core, '/nonexistent', dir);
     const get = (path: string) => http.handle(new Request(`http://localhost${path}`, { headers: { host: 'localhost' } }));
 
-    expect(await (await get('/api/icons')).json()).toEqual({ platforms: ['imessage'], tapbacks: ['like'] });
+    expect(await (await get('/api/icons')).json()).toEqual({ platforms: ['imessage'], tapbacks: ['thumbsUp'] });
     const svg = await get('/api/icons/platforms/imessage.svg');
     expect([svg.status, svg.headers.get('content-type'), svg.headers.get('content-security-policy')]).toEqual([200, 'image/svg+xml', expect.stringContaining('sandbox')]);
-    const png = await get('/api/icons/tapbacks/like.png');
+    const png = await get('/api/icons/tapbacks/thumbsUp.png');
     expect([png.status, png.headers.get('content-type'), await png.text()]).toEqual([200, 'image/png', 'png']);
-    for (const path of ['/api/icons/tapbacks/heart.png', '/api/icons/tapbacks/thumbsUp.png', '/api/icons/platforms/imessage.png', '/api/icons/platforms/..%2f..%2fetc%2fpasswd.svg', '/api/icons/platforms/Bad%20Name.svg']) {
+    for (const path of ['/api/icons/tapbacks/heart.png', '/api/icons/tapbacks/like.png', '/api/icons/platforms/imessage.png', '/api/icons/platforms/..%2f..%2fetc%2fpasswd.svg', '/api/icons/platforms/Bad%20Name.svg']) {
       expect([path, (await get(path)).status]).toEqual([path, 404]);
     }
   });

@@ -4,8 +4,7 @@
  * lose their localOnly flag and pass through `sending`. Like core, it never marks
  * anything read on its own: unread state changes only through PATCH and inbound messages.
  */
-import { sameReaction } from '@bxs/contract';
-import { CONTRACT_VERSION, localMessageId } from '@bxs/contract';
+import { CONTRACT_VERSION, localMessageId, sameReaction } from '@bxs/contract';
 import type {
   Chat,
   ChatPatch,
@@ -258,7 +257,14 @@ export class MockCore {
     if (!chat) return notFound;
     switch (route) {
       case 'GET chats/:chat':
-        return ok({ ...chat, participants: this.people.get(chat.id) ?? [] });
+        return ok({
+          ...chat,
+          // As core does: a group's member leads to the one-to-one chat with them on this network. (Here they are told apart by name.)
+          participants: (this.people.get(chat.id) ?? []).map((p) => ({
+            ...p,
+            chatId: p.isMe || chat.kind !== 'group' ? null : ([...this.chats.values()].find((c) => c.kind === 'dm' && c.title === p.name && c.network === chat.network)?.id ?? null),
+          })),
+        });
       case 'GET chats/:chat/person':
         return ok({ chats: peopleOf(this.chats.values()).get(chat.id) ?? [chat] });
       case 'PATCH chats/:chat':
@@ -321,9 +327,10 @@ export class MockCore {
 
   private patchChat(chat: Chat, patch: ChatPatch): Reply {
     // The draft, and what the user keeps about a person, are local by nature and not gated; everything else is a dry-run change.
-    const local = new Set(['draft', 'notes', 'labels', 'linkWith', 'split']);
+    const local = new Set(['draft', 'notes', 'labels', 'linkWith', 'split', 'primary']);
     if (Object.keys(patch).some((k) => !local.has(k))) this.touchChat(chat);
     if (patch.notes !== undefined) chat.notes = patch.notes;
+    if (patch.primary !== undefined) chat.primary = patch.primary;
     if (patch.labels !== undefined) {
       if (patch.labels.some((l) => !/^[a-z0-9][a-z0-9-]{0,39}$/.test(l))) return fail(400, 'bad_request', 'labels must be lower-case single words');
       chat.labels = [...new Set(patch.labels)];

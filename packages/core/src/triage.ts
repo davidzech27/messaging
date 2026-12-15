@@ -6,7 +6,7 @@ import { bad } from './util.ts';
 
 /** A message stamped this much before the archive still counts as arriving after it (clock skew). */
 const SKEW_MS = 10_000;
-const PATCH_KEYS = new Set(['archived', 'unread', 'pinned', 'muted', 'lowPriority', 'draft', 'notes', 'labels', 'linkWith', 'split']);
+const PATCH_KEYS = new Set(['archived', 'unread', 'pinned', 'muted', 'lowPriority', 'draft', 'notes', 'labels', 'linkWith', 'split', 'primary']);
 /** A label: one lower-case word. */
 export const LABEL = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
@@ -69,6 +69,11 @@ export class Triage {
       const labels = [...new Set(patch.labels)];
       if (labels.length > 50) throw bad('too many labels');
       sql.query('UPDATE chats SET labels = ? WHERE id = ?').run(labels.length > 0 ? JSON.stringify(labels) : null, row.id);
+      unit.touchChat(row.id);
+    }
+    if (patch.primary !== undefined) {
+      if (typeof patch.primary !== 'boolean') throw bad('primary must be a boolean');
+      sql.query('UPDATE chats SET is_primary = ? WHERE id = ?').run(patch.primary ? 1 : 0, row.id);
       unit.touchChat(row.id);
     }
     if (patch.split !== undefined) {

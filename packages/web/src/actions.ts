@@ -2,8 +2,7 @@
  * Everything the user can change. Each action paints its effect at once, then
  * reconciles with core's answer through the rev rule, or rolls back and says why.
  */
-import { sameReaction } from '@bxs/contract';
-import { localMessageId } from '@bxs/contract';
+import { localMessageId, sameReaction } from '@bxs/contract';
 import type { Chat, ChatPatch, Message, Mode, Status } from '@bxs/contract';
 import { api, ApiError } from './api.ts';
 import { keyAfter, oneLine, unsendable, type Sent } from './model.ts';
@@ -19,7 +18,7 @@ import {
   status,
   threads,
 } from './store.ts';
-import { acted, box, fill, hush, pinned, say, shownChatId, showProfile, tabsOf } from './ui/state.ts';
+import { acted, box, fill, hush, pinned, primaryOf, say, shownChatId, tabsOf } from './ui/state.ts';
 
 function fail(err: unknown): void {
   say(err instanceof Error ? err.message : String(err), true);
@@ -78,10 +77,15 @@ export function toggleUnread(chat: Chat): void {
 const personKey = (group: readonly Chat[]): string => group.reduce((least, c) => (c.id < least ? c.id : least), group[0]?.id ?? '');
 
 async function keep(chatId: string, patch: ChatPatch): Promise<void> {
-  // Notes and labels show at once: the next key may already depend on them.
+  // Notes, labels and which chat is primary show at once: the next key may already depend on them.
   const held = chats.get().get(chatId);
-  if (held && (patch.notes !== undefined || patch.labels !== undefined)) {
-    putChat({ ...held, ...(patch.notes !== undefined ? { notes: patch.notes } : {}), ...(patch.labels !== undefined ? { labels: patch.labels } : {}) });
+  if (held && (patch.notes !== undefined || patch.labels !== undefined || patch.primary !== undefined)) {
+    putChat({
+      ...held,
+      ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
+      ...(patch.labels !== undefined ? { labels: patch.labels } : {}),
+      ...(patch.primary !== undefined ? { primary: patch.primary } : {}),
+    });
   }
   try {
     applyChats([await api.patchChat(chatId, patch)]);
@@ -95,11 +99,13 @@ export function addLabel(chatId: string, label: string): boolean {
   const group = tabsOf(chatId);
   const home = group.find((c) => c.id === personKey(group));
   if (!home || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(label)) return false;
+  acted(chatId);
   if (!group.some((c) => c.labels.includes(label))) void keep(home.id, { labels: [...home.labels, label] });
   return true;
 }
 
 export function removeLabel(chatId: string, label: string): void {
+  acted(chatId);
   for (const c of tabsOf(chatId)) if (c.labels.includes(label)) void keep(c.id, { labels: c.labels.filter((l) => l !== label) });
 }
 
@@ -107,6 +113,7 @@ export function removeLabel(chatId: string, label: string): void {
 export function saveNotes(chatId: string, text: string): void {
   const group = tabsOf(chatId);
   const home = personKey(group);
+  acted(chatId);
   for (const c of group) {
     const next = c.id === home ? text : '';
     if (c.notes !== next) void keep(c.id, { notes: next });
@@ -119,12 +126,26 @@ export async function mergePeople(chatId: string, withId: string): Promise<void>
   if (!a || !b) return;
   if (tabsOf(chatId).some((c) => c.id === withId)) return void say('already the same person');
   if (a.kind !== 'dm' || b.kind !== 'dm') return void say('only two people can be merged, not a group', true);
+  acted(chatId);
+  // The one merged into stays who they are: its primary chat is the primary of both.
+  const stays = primaryOf(a);
+  const yields = tabsOf(withId).filter((c) => c.primary);
   await keep(chatId, { linkWith: withId });
+  for (const c of yields) void keep(c.id, { primary: false });
+  if (!stays.primary) void keep(stays.id, { primary: true });
   // The other chat changed too; core says so on the stream, and this does not wait for that.
   await api.chat(withId).then((chat) => applyChats([chat]), () => {});
-  // Who the person is has changed, so say again that it is their profile on screen.
-  showProfile(chatId, true);
   say(`merged with ${b.title}`);
+}
+
+/** Make this chat the primary one of its person: their name and picture in the list are its, and it leads the bar. */
+export function makePrimary(chat: Chat): void {
+  const group = tabsOf(chat.id);
+  if (chat.kind !== 'dm' || group.length < 2) return void say('one platform: nothing to choose between');
+  if (chat.primary) return void say(`${chat.network} is already primary`);
+  acted(chat.id);
+  for (const c of group) if (c.primary !== (c.id === chat.id)) void keep(c.id, { primary: c.id === chat.id });
+  say(`${chat.network} is primary`);
 }
 
 /** This platform stands alone from now on: a person of its own. */

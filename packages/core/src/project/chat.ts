@@ -1,9 +1,9 @@
-import type { Chat, ChatCan, ChatPreview, Participant, View } from '@bxs/contract';
+import type { Chat, ChatCan, ChatPreview, Participant, View, ChatFace } from '@bxs/contract';
 import type { BChat, BUser } from '../beeper/port.ts';
 import { type OpRow, type Ops, payloadOf } from '../outbox/ops.ts';
 import type { ChatRow, MessageRow, Store, Unit } from '../store.ts';
 import { fold, parseJson, parseTs, shortHash, singleLine } from '../util.ts';
-import type { MessageBody } from './message.ts';
+import { type MessageBody, participantAvatarUrl } from './message.ts';
 
 export type ChatBody = Omit<Chat, 'rev'>;
 
@@ -184,9 +184,27 @@ export function avatarUrl(listId: string, source: string): string {
   return `/api/chats/${encodeURIComponent(listId)}/avatar?v=${shortHash(source)}`;
 }
 
-export function participantsOf(store: Store, row: ChatRow): Participant[] {
+/**
+ * The one-to-one chat with each person, by their id, on one network: how a
+ * group's member leads to the chat with them. Worked out when a chat is read
+ * whole (GET chat), not for lists.
+ */
+function directChats(store: Store, network: string | undefined): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const row of store.listedChats()) {
+    const raw = parseJson<BChat>(row.raw);
+    if (!raw || raw.type === 'group' || raw.network !== network || store.members(row.id).length > 0) continue;
+    const other = counterpart({ own: raw, members: [] });
+    if (other && !found.has(other.id)) found.set(other.id, row.id);
+  }
+  return found;
+}
+
+/** `direct`: also say which one-to-one chat each leads to (a scan of every chat: for a chat read whole, not for lists). */
+export function participantsOf(store: Store, row: ChatRow, direct = false): Participant[] {
   const { own, members } = rawsOf(store, row);
   const seen = new Map<string, Participant>();
+  const chatWith = direct && own.type === 'group' ? directChats(store, own.network) : new Map<string, string>();
   let me = false;
   for (const chat of [own, ...members]) {
     for (const user of chat.participants?.items ?? []) {
@@ -194,10 +212,32 @@ export function participantsOf(store: Store, row: ChatRow): Participant[] {
       // The user has one identity per network; a merged chat still lists them once.
       if (user.isSelf === true && me) continue;
       me ||= user.isSelf === true;
-      seen.set(user.id, { id: user.id, name: nameOf(user), isMe: user.isSelf === true });
+      const avatar = typeof user.imgURL === 'string' && user.imgURL !== '' ? participantAvatarUrl(row.id, user.id) : null;
+      seen.set(user.id, { id: user.id, name: nameOf(user), isMe: user.isSelf === true, avatar, chatId: user.isSelf === true ? null : (chatWith.get(user.id) ?? null) });
     }
   }
   return [...seen.values()];
+}
+
+/**
+ * Chat.faces: the last two other people to have sent something in a group, the
+ * latest first, made up to two from its members.
+ */
+function facesOf(store: Store, row: ChatRow, people: Participant[]): ChatFace[] {
+  const known = new Map(people.map((p) => [p.id, p]));
+  const faces = new Map<string, ChatFace>();
+  for (const message of newestRows(store, row.id, 40)) {
+    const body = parseJson<MessageBody>(message.proj);
+    if (!body || body.deleted || body.kind === 'notice' || body.sender.isMe || faces.has(body.sender.id)) continue;
+    const person = known.get(body.sender.id);
+    faces.set(body.sender.id, { name: person?.name ?? body.sender.name, avatar: person?.avatar ?? null });
+    if (faces.size === 2) break;
+  }
+  for (const p of people) {
+    if (faces.size === 2) break;
+    if (!p.isMe && !faces.has(p.id)) faces.set(p.id, { name: p.name, avatar: p.avatar });
+  }
+  return [...faces.values()];
 }
 
 function previewOf(newest: MessageRow[]): ChatPreview | null {
@@ -265,6 +305,7 @@ export function projectChat(store: Store, ops: Ops, unit: Unit | null, row: Chat
     kind,
     network: networks.length > 0 ? networks.join(' + ') : (own.network ?? ''),
     avatar: picture ? avatarUrl(row.id, picture) : null,
+    faces: kind === 'group' ? facesOf(store, row, people) : [],
     handle: other?.username || other?.phoneNumber || other?.email || null,
     // Split off by the user: alone. Linked by the user: one more key, of core's making.
     // Merged by Beeper with other chats: they share a key, so they are one person's platforms.
@@ -279,6 +320,7 @@ export function projectChat(store: Store, ops: Ops, unit: Unit | null, row: Chat
     muted: flags.muted,
     lowPriority: flags.low,
     draft: row.draft || null,
+    primary: row.is_primary === 1,
     notes: row.notes ?? '',
     labels: parseJson<string[]>(row.labels) ?? [],
     can: canOf(capsFrom, own.isReadOnly === true || target?.isReadOnly === true),

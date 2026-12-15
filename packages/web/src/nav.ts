@@ -1,8 +1,10 @@
 /** Which chat is focused, where in it focus is, and jumps. The thread follows the shown chat. */
 import { jumpList } from './jumps.ts';
 import { shown as shownMessages, threadMessages } from './model.ts';
+import { splitOff } from './actions.ts';
 import type { Restore } from './ui/state.ts';
-import { chats, paging, threads } from './store.ts';
+import { api } from './api.ts';
+import { applyChats, chats, paging, threads } from './store.ts';
 import { loadList, loadShown, loadThread, loadThreadUntil } from './sync.ts';
 import {
   arrival,
@@ -16,8 +18,9 @@ import {
   lastAction,
   pinned,
   merging,
-  profileAt,
-  profileShown,
+  acted,
+  info,
+  infoFor,
   prompt,
   reacting,
   rememberTab,
@@ -29,7 +32,7 @@ import {
   focusedChatId,
   focusedMessage,
   shownChatId,
-  showProfile,
+  platformsOf,
   tabsOf,
   threadRoot,
 } from './ui/state.ts';
@@ -53,7 +56,12 @@ function follow(): void {
   if (next === shown) return;
   shown = next;
   focusedMessage.set(null);
-  profileAt.set(null);
+  // A peek (`i` held) goes along with j/k to the next chat. An open card stays only
+  // while it is the same person on screen (another of their platforms), or while
+  // search is finding someone to merge them with (it shows whoever it is on).
+  const held = info.get();
+  if (held?.mode === 'peek' && next !== null) info.set({ ...held, chatId: next });
+  else if (infoFor(next) === null && merging.get() === null) info.set(null);
   threadRoot.set(null);
   chatSearch.set(null);
   replyTo.set(null);
@@ -104,43 +112,76 @@ export function focusChat(chatId: string): void {
 }
 
 /**
- * Shift+H / Shift+L: to the previous or next tab of whoever is on screen, round
- * and round: their platforms (their chats, the most recently active first), then
- * their profile. Between platforms, from among the messages, focus stays among
- * the messages, on the newest there; otherwise it is on the row.
+ * Shift+H / Shift+L: to the previous or next platform of the person on screen
+ * (their chats, the most recently active first), round and round. From among the
+ * messages, focus stays among the messages, on the newest there; otherwise it is
+ * on the row.
  */
 export function moveTab(delta: -1 | 1): void {
   const from = shownChatId();
   if (from === null || search.get() || chatSearch.get() || help.get()) return;
-  const group = tabsOf(from);
-  if (group.length === 0) return;
-  const stops = group.length + 1;
-  const at = profileShown(from) ? group.length : group.findIndex((c) => c.id === from);
-  const to = (at + delta + stops) % stops;
-  if (to === group.length) openProfile(from);
-  else showTab(group[to]!.id);
+  const group = platformsOf(from);
+  if (group.length < 2) return;
+  const at = Math.max(0, group.findIndex((c) => c.id === from));
+  showTab(group[(at + delta + group.length) % group.length]!.id);
 }
 
 /** To this platform of the person on screen. */
 export function showTab(chatId: string): void {
-  const profile = profileShown(chatId);
-  if (chatId === shownChatId() && !profile) return;
-  const among = focusedMessage.get() !== null && !profile;
+  if (chatId === shownChatId()) return;
+  const among = focusedMessage.get() !== null;
   closeChatSearch();
-  profileAt.set(null);
-  showProfile(chatId, false);
   focusChat(chatId);
   focusRow();
   const newest = among ? shownMessages(threads.get().get(chatId)?.messages ?? []).at(-1) : undefined;
   if (newest) focusMessage(newest.id, 'series');
 }
 
-/** To the profile of the person (or group) on screen: the tab after their platforms. Focus is on the row. */
-export function openProfile(chatId: string): void {
-  closeChatSearch();
+/** `m`: merge the person on screen with another, whom search finds next ("Merge with…"). */
+export function startMerge(chatId: string): void {
+  if (chats.get().get(chatId)?.kind !== 'dm') return say('a group cannot be merged', true);
+  merging.set(chatId);
+  openSearch();
+}
+
+/**
+ * `x`: one of the person's platforms (the one showing, unless the card's focus
+ * is on another) is split off as a person of its own. Whoever is left stays on
+ * screen, on another of their platforms if need be, and so does their card.
+ */
+export function splitPlatform(shownId: string, targetId: string = shownId): void {
+  const target = chats.get().get(targetId);
+  const group = tabsOf(shownId);
+  if (target?.kind !== 'dm' || group.length < 2 || !group.some((c) => c.id === targetId)) return say('nothing to split off', true);
+  // An action, at the chat split off: Ctrl+O goes back to it.
+  acted(targetId);
+  if (targetId === shownId) {
+    const card = infoFor(shownId);
+    const stay = group.find((c) => c.id !== shownId)!;
+    showTab(stay.id);
+    if (card) info.set({ ...card, chatId: stay.id });
+  }
+  void splitOff(target);
+}
+
+/**
+ * From a group's member to the one-to-one chat with them. A leap: where it was
+ * made from is a jump point.
+ */
+export async function openChatWith(person: { name: string; chatId: string | null }): Promise<void> {
+  const from = focusedChatId();
+  if (person.chatId === null) return say(`no chat with ${person.name}`, true);
+  if (!chats.get().has(person.chatId)) {
+    try {
+      applyChats([await api.chat(person.chatId)]);
+    } catch {
+      return say(`can't reach the chat with ${person.name}`, true);
+    }
+    if (focusedChatId() !== from) return;
+  }
+  if (from !== null) jumps.push({ chatId: from, fixed: true, ...whereFocusIs() });
+  focusChat(person.chatId);
   focusRow();
-  profileAt.set(null);
-  showProfile(chatId, true);
 }
 
 // ───────────────────────────── Jumps (Ctrl+O / Ctrl+I) ─────────────────────────────
@@ -316,6 +357,9 @@ function go(target: Location): void {
 /** Ctrl+O (-1) and Ctrl+I (+1). */
 export function jump(delta: -1 | 1): void {
   if (search.get()) search.set(null);
+  // A merge that was looking for its other half is called off, and the card is put away: it would keep the keys.
+  merging.set(null);
+  info.set(null);
   chatSearch.set(null);
   prompt.set(null);
   help.set(false);
@@ -337,6 +381,20 @@ function whereFocusIs(): Restore {
     caret: inBox ? [el.selectionStart, el.selectionEnd] : null,
     reply: replyTo.get(),
   };
+}
+
+/**
+ * `gg` / `G` on the chat row: to the first or the last chat of the list. A leap,
+ * as in vim: the row left is a jump point.
+ */
+export function leapToRow(end: -1 | 1): void {
+  const items = inbox();
+  const to = end < 0 ? items[0] : items.at(-1);
+  const from = focusedChatId();
+  if (end > 0) loadList(true);
+  if (!to || to.id === from) return;
+  if (from !== null) jumps.push({ chatId: from, fixed: true, ...ROW });
+  focusChat(to.id);
 }
 
 /** `j` / `k`: to the next or previous row. */
@@ -398,8 +456,8 @@ export function closeSearch(keep: boolean): void {
 
 export function openChatSearch(): void {
   const chatId = shownChatId();
-  // A profile has no messages on screen to search.
-  if (chatId === null || search.get() || help.get() || chatSearch.get() || profileShown(chatId)) return;
+  if (chatId === null || search.get() || help.get() || chatSearch.get()) return;
+  info.set(null);
   prompt.set(null);
   chatSearch.set({ chatId, query: '', hits: [], at: -1, from: whereFocusIs() });
 }

@@ -41,7 +41,7 @@ It starts in **dry-run**: everything looks sent but nothing leaves your machine
 - From the chat row, `K` and `J` step into the messages and move by series (consecutive messages
   from one sender): `K` to the top of a series then the one above, `J` to the bottom then the one
   below. `j`/`k` move one message. On a message: `r` reply (to its thread, if it is in one),
-  `f` react (tap for the choices, or hold, move with `h` `l` and let go; `k` shows who reacted), `e` edit (or, on a message you cannot edit, show what it
+  `f` react (tap for the choices, or hold, move with `h` `l` and let go; who reacted shows under each), `e` edit (or, on a message you cannot edit, show what it
   said before), hold `Backspace` for a second to unsend, `Enter` to open an attachment or retry
   a failed send.
 - `Ctrl+O` / `Ctrl+I` jump back and forward through where you worked: every send, reaction,
@@ -50,7 +50,11 @@ It starts in **dry-run**: everything looks sent but nothing leaves your machine
 - Replies form threads. `l` on a message opens the thread it belongs to: the rest blurs away,
   `j`/`k` stay inside it and what you send is a reply in it. `h` steps out on the same
   message; `Esc` steps out one level at a time, ending on the message you opened it from.
+- `gg` and `G` go to the top and bottom: of the messages when among them, else of the chats.
 - `t` shows each message's time: tap to keep them on, hold to peek.
+- `i` shows a person's platforms (a group's people), labels and notes over the thread: hold
+  to peek (and `j`/`k` to flip through people), tap to keep them up and edit them. `m` merges
+  the person with another, `x` splits the platform showing off.
 - `/` searches where you are. On the chat row it finds a chat by who is in it (the chats
   stay put until you type). With a message focused it searches that chat's messages: those
   found are laid over the blurred transcript; Enter moves onto them, Enter again goes to one. `Cmd+K` and
@@ -96,7 +100,7 @@ official SDK's types, but these are assumptions until you see them hold:
 2. Your own sent message appears once, not twice.
 3. Unsend actually deletes on each network you care about.
 4. Older history loads when you scroll or arrow to the top of a long chat.
-5. A person Beeper has merged across networks, or one bxs recognises on two networks (same phone, email or full name) shows as one row with a tab per network (`Shift+H` / `Shift+L`); the last tab is their profile: platforms, labels and a note, kept by bxs alone (`label:xxx` in search finds by label).
+5. A person Beeper has merged across networks, or one bxs recognises on two networks (same phone, email or full name) shows as one row, with each network's picture, name and handle side by side in the bar (`Shift+H` / `Shift+L`); `p` makes the one showing the primary chat, whose name and picture the row takes; `i` lays their labels and a note over the thread, kept by bxs alone (`label:xxx` in search finds by label). A group lists who is in it under its name.
 6. Search works (on macOS, Bun may use a SQLite without FTS5; it falls back to a slower scan).
 
 If something is off, `BXS_LOG=debug bun start` shows what Beeper returned.
@@ -107,4 +111,4 @@ Beeper's platform tiles and Messages' tapback pictures are other people's
 artwork, so they are not in this repository. Put Beeper's export in
 `local/icons` (gitignored), as `platform-icons/*.svg` and
 `imessage-reactions/*.png`, and core serves them; no rebuild needed. Without
-them the UI draws open-licence icons instead. `BXS_ICONS_DIR` points elsewhere.
+them the UI draws open-licence platform icons and its own tapbacks instead. `BXS_ICONS_DIR` points elsewhere.

@@ -383,8 +383,8 @@ export function seed(now: number): SeededChat[] {
     const chatId = `!chat${n}:mock.local`;
     const others = spec.members ?? [spec.title];
     const participants: Participant[] = [
-      { id: '@me:mock.local', name: 'Me', isMe: true },
-      ...others.map((name, i) => ({ id: `@p${n}.${i}:mock.local`, name, isMe: false })),
+      { id: '@me:mock.local', name: 'Me', isMe: true, avatar: null, chatId: null },
+      ...others.map((name, i) => ({ id: `@p${n}.${i}:mock.local`, name, isMe: false, avatar: null, chatId: null })),
     ];
     const messages = spec.lines.map(([who, minutesAgo, text, extra], i): Message => {
       const ts = now - minutesAgo * 60_000;
@@ -407,6 +407,12 @@ export function seed(now: number): SeededChat[] {
       };
     });
     const last = [...messages].reverse().find((m) => !m.deleted && m.kind !== 'notice');
+    // As core does: a group is pictured by the last two others to send, made up to two from its members.
+    const faces = new Map<string, { name: string; avatar: string | null }>();
+    if (spec.members) {
+      for (const m of [...messages].reverse()) if (!m.sender.isMe && !m.deleted && m.kind !== 'notice' && faces.size < 2) faces.set(m.sender.name, { name: m.sender.name, avatar: swatch(m.sender.name, 1, 1) });
+      for (const name of others) if (faces.size < 2) faces.set(name, { name, avatar: null });
+    }
     const chat: Chat = {
       id: chatId,
       rev: 0,
@@ -415,6 +421,7 @@ export function seed(now: number): SeededChat[] {
       network: spec.network,
       // Every third chat has no picture, so the initials are seen too.
       avatar: n % 3 === 2 ? null : swatch(spec.title, 1, 1),
+      faces: [...faces.values()],
       handle: spec.members ? null : spec.title.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '') || null,
       identity: !spec.members && spec.title.trim().includes(' ') ? [`name:${spec.title.toLowerCase()}`] : [],
       view: 'inbox',
@@ -435,6 +442,7 @@ export function seed(now: number): SeededChat[] {
       muted: false,
       lowPriority: false,
       draft: null,
+      primary: false,
       notes: '',
       labels: [],
       can: { ...ALL, ...CAN[spec.network] },

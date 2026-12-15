@@ -1,6 +1,5 @@
 import { For, onSettled, Show, untrack } from 'solid-js';
-import type { Message, Reaction } from '@bxs/contract';
-import { sameReaction } from '@bxs/contract';
+import { type Message, type Reaction, sameReaction } from '@bxs/contract';
 import { toggleReaction } from '../actions.ts';
 import { cell } from '../cell.ts';
 import { emojiOnly, safeImage } from '../model.ts';
@@ -45,12 +44,8 @@ function remember(network: string, key: string): void {
 /** How long `f` is down before it counts as held: shorter is a tap, which only opens the choices. */
 const HOLD_MS = 200;
 
-/**
- * Where the selection is: among the six to give, just above the message
- * ('give'), or on one of the reactions already on it, in the card above those
- * ('given').
- */
-const at = cell<{ row: 'give' | 'given'; i: number }>({ row: 'give', i: 0 });
+/** Where the selection is: which of the reactions offered, counted from the left. */
+const at = cell(0);
 
 /** When `f` went down, for as long as it is still down and nothing has called the hold off. */
 let heldSince: number | null = null;
@@ -87,27 +82,36 @@ function pick(key: string): void {
   toggleReaction(to.message, key);
 }
 
-/** What the selection is on: one of the six, or one of the reactions already there. */
+/**
+ * What is offered for a message, in one row: the six, then any reaction
+ * already on it that is not among them (a custom emoji, say), so it can be
+ * given too.
+ */
+function offered(message: Message, network: string): Pick<Reaction, 'key' | 'image'>[] {
+  const choices = reactionChoices(network);
+  const others = message.reactions.filter((r) => !choices.some((k) => sameReaction(k, r.key)));
+  return [...choices.map((key) => ({ key, image: null })), ...others];
+}
+
+/** What the selection is on. */
 function selected(to: { message: Message; network: string }): string | undefined {
-  const { row, i } = at.get();
-  return row === 'give' ? reactionChoices(to.network)[i] : to.message.reactions[i]?.key;
+  return offered(to.message, to.network)[at.get()]?.key;
 }
 
 /**
- * `f` goes down on a message. At once the rest of the thread darkens, the
- * choices open above the message and, if it has any, a card of the reactions
- * already on it (and who gave them) above those. Nothing is focused yet: the
+ * `f` goes down on a message. At once the rest of the thread darkens and the
+ * choices open above the message, in one row: the six, then any reaction
+ * already on it that is not among them; under each, whoever has given it. Nothing is focused yet: the
  * selection appears, on the leftmost choice, once HOLD_MS has passed.
  * What happens next depends on how long `f` stays down:
- *  - let go at once (a tap), they stay open: `h` `l` move along a row, `k` goes
- *    up to the card and `j` back down, Enter gives what is selected, `1` to `6` give one
+ *  - let go at once (a tap), they stay open: `h` `l` move along the row, Enter gives what is selected, `1` to `6` give one
  *    of the six directly, any emoji typed is used as it is, Esc closes;
  *  - held, the same keys move the selection and letting go gives what it is on.
  *    Any other key calls it off, and letting go then does nothing.
  * Giving a reaction you have already given takes it back.
  */
 export function reactionDown(messageId: string): void {
-  at.set({ row: 'give', i: 0 });
+  at.set(0);
   heldSince = performance.now();
   armed.set(false);
   clearTimeout(arming);
@@ -145,9 +149,8 @@ export function reactionKey(key: string): boolean {
   // Any key that is not the held key repeating means the selection is in use: draw it.
   if (key !== 'f') armed.set(true);
   const choices = reactionChoices(to.network);
-  const given = to.message.reactions;
-  const { row, i } = at.get();
-  const last = (row === 'give' ? choices.length : given.length) - 1;
+  const i = at.get();
+  const last = offered(to.message, to.network).length - 1;
   const n = Number(key);
   switch (key) {
     case 'f':
@@ -156,19 +159,17 @@ export function reactionKey(key: string): boolean {
       return true;
     case 'h':
     case 'ArrowLeft':
-      at.set({ row, i: Math.max(0, i - 1) });
+      at.set(Math.max(0, i - 1));
       return true;
     case 'l':
     case 'ArrowRight':
-      at.set({ row, i: Math.min(last, i + 1) });
+      at.set(Math.min(last, i + 1));
       return true;
+    // One row: up and down go nowhere, and do not call a hold off.
     case 'k':
     case 'ArrowUp':
-      if (row === 'give' && given.length > 0) at.set({ row: 'given', i: 0 });
-      return true;
     case 'j':
     case 'ArrowDown':
-      if (row === 'given') at.set({ row: 'give', i: 0 });
       return true;
     case 'Escape':
       close();
@@ -199,22 +200,49 @@ export function Glyph(props: { reaction: Pick<Reaction, 'key' | 'image'>; networ
   );
 }
 
-/** How many of a reaction's people a group shows while it is not the one being looked at. */
+/** How many of a reaction's people are shown while it is not the one being looked at. */
 const COMPACT = 3;
 
 const first = (name: string): string => name.split(/\s+/)[0] ?? name;
 
 /**
+ * Who gave a reaction: small overlapping pictures, and how many more there are,
+ * until the selection is on it; then spread out, everyone, each with their
+ * first name under their picture.
+ */
+function People(props: { reaction: Reaction; spread: boolean }) {
+  const shown = () => (props.spread ? props.reaction.by : props.reaction.by.slice(0, COMPACT));
+  const more = (): number => props.reaction.count - shown().length;
+  return (
+    <span class="people">
+      <For each={shown()} keyed={false}>
+        {(person) => (
+          <span class="person">
+            <Avatar src={person().avatar} name={person().name} />
+            <Show when={props.spread}>
+              <small>{first(person().name)}</small>
+            </Show>
+          </span>
+        )}
+      </For>
+      <Show when={more() > 0}>
+        <b>+{more()}</b>
+      </Show>
+    </span>
+  );
+}
+
+/**
  * A reaction being chosen (see `reactionDown`), as Messages lays it out: over
- * the message the six to give, and over those a card of the reactions already
- * on it. In the card each reaction is a group with whoever gave it: small
- * overlapping pictures until the selection is on it, then spread out, with the
- * count and each person's name under their picture. A click gives one too.
+ * the message one row, the six to give and then any other reaction already on
+ * it, each with whoever has given it under it. Those people are small and
+ * overlapping until the selection is on their reaction, then spread out with
+ * their names. A click gives one too.
  */
 export function ReactionPicker(props: { message: Message; network: string }) {
   let input!: HTMLInputElement;
   let stack!: HTMLDivElement;
-  const choices = untrack(() => reactionChoices(props.network));
+  const six = untrack(() => reactionChoices(props.network)).length;
   /** False once this is on its way out: whatever its field reports after that is stale. */
   let open = true;
   onSettled(() => {
@@ -236,55 +264,27 @@ export function ReactionPicker(props: { message: Message; network: string }) {
     input.value = '';
     if (here() && emojiOnly(typed)) pick(typed);
   };
-  const mine = (key: string): boolean => props.message.reactions.some((r) => sameReaction(r.key, key) && r.mine);
+  const on = (key: string): Reaction | undefined => props.message.reactions.find((r) => sameReaction(r.key, key));
   return (
     <div ref={stack} class="pickers" onClick={(e) => e.stopPropagation()}>
-      <Show when={props.message.reactions.length > 0}>
-        <div class="picker given">
-          <For each={props.message.reactions} keyed={false}>
-            {(r, i) => {
-              const spread = (): boolean => armed.get() && at.get().row === 'given' && at.get().i === i;
-              const unseen = (): number => r().count - (spread() ? r().by.length : Math.min(r().by.length, COMPACT));
-              return (
-                <span
-                  class={{ group: true, sel: spread(), mine: r().mine }}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => pick(r().key)}
-                >
-                  <span class="what">
-                    <Glyph reaction={r()} network={props.network} />
-                    <Show when={spread() || unseen() > 0}>
-                      <b>{r().count}</b>
-                    </Show>
-                  </span>
-                  <For each={spread() ? r().by : r().by.slice(0, COMPACT)} keyed={false}>
-                    {(person) => (
-                      <span class="person">
-                        <Avatar src={person().avatar} name={person().name} />
-                        <Show when={spread()}>
-                          <small>{first(person().name)}</small>
-                        </Show>
-                      </span>
-                    )}
-                  </For>
-                </span>
-              );
-            }}
-          </For>
-        </div>
-      </Show>
-      <div class="picker give">
+      <div class="picker">
         <input ref={input} onKeyDown={onKeyDown} onInput={onInput} onBlur={() => here() && close()} />
-        <For each={choices} keyed={false}>
-          {(key, i) => (
-            <span
-              class={{ sel: armed.get() && at.get().row === 'give' && at.get().i === i, mine: mine(key()) }}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => pick(key())}
-            >
-              <Glyph reaction={{ key: key(), image: null }} network={props.network} />
-            </span>
-          )}
+        <For each={offered(props.message, props.network)} keyed={false}>
+          {(r, i) => {
+            const sel = (): boolean => armed.get() && at.get() === i;
+            return (
+              <span
+                class={{ choice: true, extra: i >= six, sel: sel(), mine: !!on(r().key)?.mine, given: !!on(r().key) }}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(r().key)}
+              >
+                <span class="face">
+                  <Glyph reaction={r()} network={props.network} />
+                </span>
+                <Show when={on(r().key)}>{(given) => <People reaction={given()} spread={sel()} />}</Show>
+              </span>
+            );
+          }}
         </For>
       </div>
     </div>

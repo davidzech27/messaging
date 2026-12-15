@@ -1,8 +1,9 @@
 import { Show } from 'solid-js';
-import { type IconsResponse, reactionBase, routes, type TapbackKind } from '@bxs/contract';
+import { type IconsResponse, reactionBase, routes } from '@bxs/contract';
 import { api } from '../api.ts';
 import { cell } from '../cell.ts';
-import { PLATFORM_ICONS, TAPBACK_GLYPHS } from './icons.gen.ts';
+import { TAPBACK_GLYPHS } from './Glyph.tsx';
+import { type IconData, PLATFORM_ICONS } from './icons.gen.ts';
 
 // ───────────────────────────── The owner's own icons ─────────────────────────────
 
@@ -72,24 +73,41 @@ export function platformOf(network: string): string | null {
   return name.includes('matrix') ? 'matrix' : null;
 }
 
+/** Beeper's tile for a network, if the owner's tiles are there and have it. */
+function tileOf(network: string): string | null {
+  const icons = localIcons();
+  const file = BEEPER_FILES[platformOf(network) ?? ''];
+  return icons && icons.platforms.length > 0 && file && icons.platforms.includes(file) ? routes.platformIcon(file) : null;
+}
+
+/** The open-licence icon for a network, drawn only when the owner has no tiles at all. */
+function monoOf(network: string): IconData | null {
+  const icons = localIcons();
+  return icons && icons.platforms.length === 0 ? (PLATFORM_ICONS[platformOf(network) ?? ''] ?? null) : null;
+}
+
+/** Whether PlatformIcon draws anything for this network (taken as yes for a known one until core has answered). */
+export function hasPlatformIcon(network: string): boolean {
+  return localIcons() === null ? platformOf(network) !== null : tileOf(network) !== null || monoOf(network) !== null;
+}
+
 /**
  * A network's icon, where a platform is named. With the owner's Beeper tiles,
  * the tile as Beeper draws it, and nothing for a platform Beeper has no tile
- * for; without them, an open-licence icon in the current colour. Either way a
- * network with no icon is named in words alone, by the name beside it.
+ * for; without them, an open-licence icon in the current colour, or with
+ * `colour` in the brand's own. Either way a network with no icon is named in
+ * words alone, by the name beside it.
  */
-export function PlatformIcon(props: { network: string }) {
-  const tiles = (): boolean | null => {
-    const icons = localIcons();
-    return icons ? icons.platforms.length > 0 : null;
-  };
-  const tile = (): string | null => {
-    const file = BEEPER_FILES[platformOf(props.network) ?? ''];
-    return tiles() && file && localIcons()!.platforms.includes(file) ? routes.platformIcon(file) : null;
-  };
-  const mono = () => (tiles() === false ? (PLATFORM_ICONS[platformOf(props.network) ?? ''] ?? null) : null);
+export function PlatformIcon(props: { network: string; colour?: boolean }) {
   return (
-    <Show when={tile()} fallback={<Show when={mono()}>{(i) => <svg class="platform" viewBox={i().viewBox} aria-hidden="true" innerHTML={i().body} />}</Show>}>
+    <Show
+      when={tileOf(props.network)}
+      fallback={
+        <Show when={monoOf(props.network)}>
+          {(i) => <svg class="platform" viewBox={i().viewBox} aria-hidden="true" style={props.colour ? { color: i().hex } : undefined} innerHTML={i().body} />}
+        </Show>
+      }
+    >
       {(src) => <img class="platform tile" src={src()} alt="" aria-hidden="true" draggable={false} />}
     </Show>
   );
@@ -97,7 +115,18 @@ export function PlatformIcon(props: { network: string }) {
 
 // ───────────────────────────── iMessage's tapbacks ─────────────────────────────
 
-export type Tapback = TapbackKind;
+/** iMessage's six classic tapbacks, which Messages draws as pictures of its own rather than as the emoji they travel as. */
+export type Tapback = 'heart' | 'like' | 'dislike' | 'laugh' | 'emphasis' | 'question';
+
+/** The file Beeper's export has for each tapback. */
+const TAPBACK_FILES: Record<Tapback, string> = {
+  heart: 'heart',
+  like: 'thumbsUp',
+  dislike: 'thumbsDown',
+  laugh: 'haha',
+  emphasis: 'exclamation',
+  question: 'question',
+};
 
 /**
  * The six classic tapbacks, by the emoji Beeper's iMessage bridge uses for them
@@ -125,12 +154,12 @@ export function tapbackOf(key: string, network: string): Tapback | null {
 export function TapbackGlyph(props: { kind: Tapback }) {
   const picture = (): boolean | null => {
     const icons = localIcons();
-    return icons ? icons.tapbacks.includes(props.kind) : null;
+    return icons ? icons.tapbacks.includes(TAPBACK_FILES[props.kind]) : null;
   };
   return (
     <Show when={picture() !== null} fallback={<span class="tapback" aria-hidden="true" />}>
       <Show when={picture()} fallback={<DrawnTapback kind={props.kind} />}>
-        <img class={`tapback pic ${props.kind}`} src={routes.tapbackIcon(props.kind)} alt={props.kind} draggable={false} />
+        <img class={`tapback pic ${props.kind}`} src={routes.tapbackIcon(TAPBACK_FILES[props.kind])} alt={props.kind} draggable={false} />
       </Show>
     </Show>
   );
@@ -157,7 +186,7 @@ function DrawnTapback(props: { kind: Tapback }) {
         </Show>
       }
     >
-      {(kind) => <svg class={`tapback ${kind()}`} viewBox="0 0 256 256" aria-label={kind()} role="img" innerHTML={TAPBACK_GLYPHS[kind()]} />}
+      {(kind) => <svg class={`tapback ${kind()}`} viewBox="0 0 24 24" aria-label={kind()} role="img" innerHTML={TAPBACK_GLYPHS[kind()]} />}
     </Show>
   );
 }

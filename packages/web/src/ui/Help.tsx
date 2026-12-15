@@ -1,51 +1,86 @@
-import { For } from 'solid-js';
+import { For, Show } from 'solid-js';
 
-const KEYS: ReadonlyArray<readonly [place: string, keys: ReadonlyArray<readonly [string, string]>]> = [
+/** One line: its keys (each drawn as a keycap), what they do, and a muted aside. */
+type Line = readonly [keys: readonly string[], does: string, aside?: string];
+type Section = readonly [title: string, lines: readonly Line[]];
+
+/** Left column: the chat list, what works anywhere, writing. Right: among the messages, then find's commands. */
+const COLUMNS: readonly (readonly Section[])[] = [
   [
-    'chat row',
     [
-      ['j k ↓ ↑', 'move focus'],
-      ['K', 'into the messages: top of the newest series'],
-      ['J', 'into the messages: the newest message'],
-      ['l', 'into the messages: the newest message'],
-      ['H L', 'previous, next tab: platforms, then the profile, round and round'],
-      ['l', 'on a profile: in. Then j k move, enter types or goes, m merges, x splits, h out'],
-      ['r', 'message box'],
-      ['u', 'read, unread'],
-      ['/ ⌘K', 'find a chat by who is in it; label:xxx narrows by label. >live >dry >reset'],
-      ['⌘F', "search this chat's messages"],
-      ['t', 'message times: tap to keep, hold to peek'],
-      ['o', 'open in Beeper'],
-      ['ctrl O  ctrl I', 'back and forward through where you were working'],
-      ['?', 'this list'],
+      'Chats',
+      [
+        [['j', 'k'], 'Next, previous chat'],
+        [['gg', 'G'], 'First, last chat'],
+        [['l', 'J'], 'Into the messages', 'the newest'],
+        [['K'], 'Into the messages', 'top of the newest series'],
+        [['H', 'L'], 'Previous, next platform', 'someone on several'],
+        [['i'], 'The card: who, labels, notes', 'tap keeps, hold peeks'],
+        [['m'], 'Merge with someone', 'search finds who'],
+        [['x'], 'Split this platform off', 'a person of its own'],
+        [['p'], 'Make this platform primary', 'its name and picture are theirs in the list; it leads the bar'],
+        [['/'], 'Find a chat', 'label:work narrows'],
+        [['r'], 'Write a message'],
+        [['u'], 'Mark read, unread'],
+        [['o'], 'Open in Beeper'],
+        [['?'], 'This list'],
+      ],
+    ],
+    [
+      'Anywhere',
+      [
+        [['⌘K'], 'Find a chat'],
+        [['⌘F'], 'Search this chat'],
+        [['t'], 'Times', 'tap keeps, hold peeks'],
+        [['⌃O', '⌃I'], 'Back, forward through where you were'],
+      ],
+    ],
+    [
+      'Writing',
+      [
+        [['↩'], 'Send', '⇧↩ new line'],
+        [['⌘Z'], 'Unsend', 'box empty, within 15 s'],
+        [['esc'], 'Back to the chats', 'in a thread, to the thread'],
+      ],
     ],
   ],
   [
-    'message box',
     [
-      ['enter', 'send'],
-      ['shift enter', 'newline'],
-      ['esc', 'chat row; in a thread, the thread'],
-      ['⌘Z', 'unsend, when empty, for 15 seconds'],
+      'Messages',
+      [
+        [['j', 'k'], 'Next, previous message'],
+        [['J', 'K'], 'Bottom, top of the series', 'again for the next'],
+        [['gg', 'G'], 'Oldest, newest message'],
+        [['l'], 'Into its thread'],
+        [['h'], 'Out of the thread', 'outside one, to the chats'],
+        [['H', 'L'], 'Previous, next platform'],
+        [['i', 'm', 'x', 'p'], 'As on the chats'],
+        [['/'], 'Search this chat', '↩ onto a find, ↩ again goes there'],
+        [['r'], 'Reply', 'in its thread if it has one'],
+        [['f'], 'React', 'tap for the choices, or hold, h l, let go'],
+        [['e'], 'Edit', 'or see what it said before'],
+        [['u'], 'Mark read, unread'],
+        [['⌫'], 'Unsend', 'hold until the ring fills'],
+        [['↩'], 'Open the link or file', 'or retry a failed send'],
+        [['esc'], 'Back to the chats', 'in a thread, to where it opened'],
+      ],
     ],
-  ],
-  [
-    'transcript',
     [
-      ['k j ↑ ↓', 'previous, next message'],
-      ['K', 'top of this series, then of the one above'],
-      ['J', 'bottom of this series, then of the one below'],
-      ['/ ⌘F', "search this chat's messages; enter moves onto what it found, enter again goes there"],
-      ['l', 'into the thread this message is in'],
-      ['h', 'out: of the thread, staying on this message; else to the chat row'],
-      ['t', 'message times: tap to keep, hold to peek'],
-      ['r', 'reply; to the thread, if the message is in one'],
-      ['f', 'react: tap for the choices, or hold, move with h l and let go; k shows who reacted'],
-      ['e', 'edit, with what it said before shown; on a message you cannot edit, just what it said before'],
-      ['u', 'read, unread'],
-      ['backspace', 'unsend: hold for a second, until the ring is full'],
-      ['enter', 'open attachment or link, retry failed'],
-      ['esc', 'chat row; in a thread, the message it was opened from'],
+      'In the card',
+      [
+        [['j', 'k'], 'Next, previous', 'platforms or people, labels, note'],
+        [['↩'], 'Go to the platform or person', 'on labels or the note, type'],
+        [['m', 'x', 'p'], 'Merge; split, or make primary, the platform focus is on'],
+        [['esc', 'i'], 'Close'],
+      ],
+    ],
+    [
+      'Commands in find',
+      [
+        [['>live'], 'Send for real', '↩ twice'],
+        [['>dry'], 'Keep sends here, not in Beeper'],
+        [['>reset'], 'Discard what the dry run kept'],
+      ],
     ],
   ],
 ];
@@ -53,24 +88,47 @@ const KEYS: ReadonlyArray<readonly [place: string, keys: ReadonlyArray<readonly 
 /** The key list, in place of the thread. */
 export function Help() {
   return (
-    <main class="help muted">
-      <For each={KEYS}>
-        {([place, keys]) => (
-          <dl>
-            <dt class="place">{place}</dt>
-            <For each={keys}>
-              {([key, action]) => (
-                <>
-                  <dt>{key}</dt>
-                  <dd>{action}</dd>
-                </>
-              )}
-            </For>
-          </dl>
-        )}
-      </For>
+    <main class="help">
+      <div class="help-cols">
+        <For each={COLUMNS}>
+          {(sections) => (
+            <div class="help-col">
+              <For each={sections}>
+                {([title, lines]) => (
+                  <section>
+                    <h3>{title}</h3>
+                    <dl>
+                      <For each={lines}>
+                        {([keys, does, aside]) => (
+                          <>
+                            <dt>
+                              {/* A key is a keycap; a command (>live) is typed, so it is shown as text. */}
+                              <For each={keys}>{(k) => (k.startsWith('>') ? <code>{k}</code> : <kbd>{k}</kbd>)}</For>
+                            </dt>
+                            <dd>
+                              {does}
+                              <Show when={aside}>
+                                <span class="aside"> · {aside}</span>
+                              </Show>
+                            </dd>
+                          </>
+                        )}
+                      </For>
+                    </dl>
+                  </section>
+                )}
+              </For>
+            </div>
+          )}
+        </For>
+      </div>
       {/* Which build this window is showing: if it is older than the last change, reload. */}
-      <div class="built">built {built()}</div>
+      <footer class="help-foot">
+        <span>
+          <kbd>?</kbd> or <kbd>esc</kbd> closes
+        </span>
+        <span class="built">built {built()}</span>
+      </footer>
     </main>
   );
 }
