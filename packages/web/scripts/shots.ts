@@ -267,9 +267,14 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('unread name is heavier', () =>
     page.evaluate(() => getComputedStyle(document.querySelector('.row .strong')!).fontWeight === '600'),
   );
-  await expect('the network is the message box placeholder, and in the list only where two rows share a name', async () =>
+  await expect('the network is the message box placeholder, and in the list only where two rows share a name or the person is on several', async () =>
     (await page.locator('textarea').getAttribute('placeholder')) === 'WhatsApp' &&
-    (await page.evaluate(() => [...document.querySelectorAll('.list .row')].every((r) => r.textContent!.startsWith('Alex') || !r.textContent!.includes('WhatsApp')))),
+    (await page.evaluate(() => [...document.querySelectorAll('.list .row')].every((r) => {
+      // A row says a network only as a muted word after its name. In the demo, someone on several platforms has a full name (two words).
+      const said = r.querySelector('.name .network');
+      const name = r.querySelector('.name bdi')!.textContent!;
+      return said === null || name === 'Alex' || name.trim().includes(' ');
+    }))),
   );
   await expect('thread is anchored to the bottom', pinned);
   await shot('list');
@@ -1811,8 +1816,8 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('someone on one network has no tabs: the line under their name says the network', async () => (await count('.tabs > .tab')) === 0 && (await count('.head .reach-line > .platform')) === 1 && (await text('.head .who .muted')) !== '');
   await press('/');
   await type('marcus bell');
-  await expect('a full name on two networks is one person: one row, which does not say a network', async () =>
-    (await page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => r.textContent!.startsWith('Marcus Bell')).map((r) => r.querySelector('.name')!.textContent).join('|'))) === 'Marcus Bell',
+  await expect('a full name on two networks is one person: one row, which says the network what was said last is on', async () =>
+    (await page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => r.textContent!.startsWith('Marcus Bell')).map((r) => r.querySelector('.name')!.textContent!.replace(/\s+/g, ' ')).join('|'))) === 'Marcus Bell Signal',
   );
   await press('Enter');
   await expect('the bar has each platform as itself from the left: picture, name and how they are reached there; the most recently active first, and showing in ink', async () =>
@@ -1828,7 +1833,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
         // Left justified: the first begins where a lone person's picture would, and the next follows it.
         first!.left - head.left < 24 && second!.left > first!.right && second!.right < head.left + head.width / 2 + 200 &&
         blocks.every((b) => b.querySelector('.avatar') && b.querySelector('.strong')!.textContent === 'Marcus Bell' && b.querySelector('svg.platform')) &&
-        blocks.map((b) => b.querySelector('.reach-line')!.textContent).join('|') === 'marcus.bell|marcus.bell' &&
+        blocks.map((b) => b.querySelector('.reach-line')!.textContent).join('|') === 'Signal · marcus.bell|Instagram · marcus.bell' &&
         // The one showing is on the grey of the focused row; the other is not faded, and has no ground.
         getComputedStyle(blocks[0]!).backgroundColor === getComputedStyle(document.querySelector('.row.focused')!).backgroundColor &&
         getComputedStyle(blocks[1]!).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(blocks[1]!).opacity === '1' &&
@@ -1842,7 +1847,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await shot('person-tabs');
   await press('L');
   await expect('Shift+L goes to the next platform: its messages alone, and its block is the one in ink', async () =>
-    (await tabOn()) === 'Instagram' && (await thread()).includes('is this still your account?') && !(await thread()).includes('still have that drill?') && (await text('.tabs > .tab.on .reach-line')) === 'marcus.bell',
+    (await tabOn()) === 'Instagram' && (await thread()).includes('is this still your account?') && !(await thread()).includes('still have that drill?') && (await text('.tabs > .tab.on .reach-line')) === 'Instagram · marcus.bell',
   );
   // ── The primary chat: whose name and picture stand for the person; it leads the bar ──
   const primaryTab = (): Promise<string> => page.evaluate(() => [...document.querySelectorAll('.tabs > .tab.primary')].map((t) => t.getAttribute('data-label')).join('|'));
@@ -1858,7 +1863,22 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
     (await page.evaluate(() => [...document.querySelectorAll('.info-card .reach')].map((r) => `${r.querySelector('.primary') ? '*' : ''}${r.querySelector('span')!.textContent}`).join('|'))) === '*Instagram|Signal',
   );
   await expect('the card does not animate in', () => page.evaluate(() => getComputedStyle(document.querySelector('.info-card')!).animationName === 'none' && getComputedStyle(document.querySelector('.info-veil')!).animationName === 'none'));
-  await press('Escape', 'L', 'p');
+  await press('Escape', 'L');
+  // ── A refused save is taken back ──
+  await page.evaluate(() => window.__mock.failNext(500, 'core could not keep that'));
+  await press('p');
+  await expect('a primary core refuses is taken back, with the reason', async () => (await primaryTab()) === 'Instagram' && (await tabs()) === 'Instagram|Signal' && (await status()).includes('core could not keep that'));
+  await press('i');
+  const labelsNow = (): Promise<string> => page.evaluate(() => [...document.querySelectorAll('.info-card .labels > .tag')].map((l) => l.textContent).join('|'));
+  const labelsBefore = await labelsNow();
+  await page.evaluate(() => document.querySelector<HTMLInputElement>('.info-card .labels input')!.focus());
+  await page.evaluate(() => window.__mock.failNext(500, 'core could not keep that'));
+  await type('refused');
+  await press('Enter');
+  await expect('a label core refuses is taken back too', async () => (await labelsNow()) === labelsBefore && (await status()).includes('core could not keep that'));
+  await press('Escape', 'Escape');
+  await expect('the card is put away again', async () => (await count('.info-card')) === 0);
+  await press('p');
   await expect('p on another moves it: one primary at a time', async () => (await primaryTab()) === 'Signal' && (await tabs()) === 'Signal|Instagram' && (await status()).includes('Signal is primary'));
   await press('L');
   await expect('the row is the same row, still focused, and speaks for every platform: the newest message of any', async () =>

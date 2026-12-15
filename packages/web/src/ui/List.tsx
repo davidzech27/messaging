@@ -86,13 +86,15 @@ function ChatRow(props: { chat: Chat; hint?: { network: string; handle: string |
     return group.length > 0 ? group : [props.chat];
   });
   const newest = (): Chat => all()[0]!;
+  // Someone on several platforms: the row says which one what was said last is on (and the handle, if they have two chats there).
+  const several = (): boolean => all().length > 1;
   return (
     <Row
       name={primaryOf(props.chat).title}
       avatar={pictureOf(props.chat)}
       faces={props.chat.faces}
-      network={props.hint?.network ?? null}
-      handle={props.hint?.handle ?? null}
+      network={several() ? newest().network : (props.hint?.network ?? null)}
+      handle={several() ? (all().some((c) => c.id !== newest().id && c.network === newest().network) ? newest().handle : null) : (props.hint?.handle ?? null)}
       unread={all().some((c) => c.unread)}
       preview={previewLine(newest())}
       ago={ago(newest().lastActivity, now.get())}

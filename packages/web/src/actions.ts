@@ -32,14 +32,19 @@ function foresee(chat: Chat, patch: ChatPatch): Chat {
   if (patch.unread === false) Object.assign(next, { unread: false, unreadCount: 0 });
   if (patch.unread === true) next.unread = true;
   if (patch.draft !== undefined) next.draft = patch.draft || null;
+  if (patch.notes !== undefined) next.notes = patch.notes;
+  if (patch.labels !== undefined) next.labels = patch.labels;
+  if (patch.primary !== undefined) next.primary = patch.primary;
   return next;
 }
 
-async function patchChat(chat: Chat, patch: ChatPatch): Promise<void> {
+/** Resolves to whether core took it. */
+async function patchChat(chat: Chat, patch: ChatPatch): Promise<boolean> {
   const optimistic = foresee(chat, patch);
   putChat(optimistic);
   try {
     applyChats([await api.patchChat(chat.id, patch)]);
+    return true;
   } catch (err) {
     // Take back only what this patch painted, and only if core has not spoken since.
     const held = chats.get().get(chat.id);
@@ -51,6 +56,7 @@ async function patchChat(chat: Chat, patch: ChatPatch): Promise<void> {
       putChat(reverted as unknown as Chat);
     }
     fail(err);
+    return false;
   }
 }
 
@@ -76,21 +82,21 @@ export function toggleUnread(chat: Chat): void {
 
 const personKey = (group: readonly Chat[]): string => group.reduce((least, c) => (c.id < least ? c.id : least), group[0]?.id ?? '');
 
-async function keep(chatId: string, patch: ChatPatch): Promise<void> {
-  // Notes, labels and which chat is primary show at once: the next key may already depend on them.
+/**
+ * Notes, labels and which chat is primary show at once (the next key may
+ * already depend on them) and are taken back if core refuses, as any patch is.
+ * Who is the same person (linkWith, split) is core's to work out: nothing of
+ * that shows until it answers.
+ */
+async function keep(chatId: string, patch: ChatPatch): Promise<boolean> {
   const held = chats.get().get(chatId);
-  if (held && (patch.notes !== undefined || patch.labels !== undefined || patch.primary !== undefined)) {
-    putChat({
-      ...held,
-      ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
-      ...(patch.labels !== undefined ? { labels: patch.labels } : {}),
-      ...(patch.primary !== undefined ? { primary: patch.primary } : {}),
-    });
-  }
+  if (held) return patchChat(held, patch);
   try {
     applyChats([await api.patchChat(chatId, patch)]);
+    return true;
   } catch (err) {
     fail(err);
+    return false;
   }
 }
 
@@ -144,8 +150,14 @@ export function makePrimary(chat: Chat): void {
   if (chat.kind !== 'dm' || group.length < 2) return void say('one platform: nothing to choose between');
   if (chat.primary) return void say(`${chat.network} is already primary`);
   acted(chat.id);
-  for (const c of group) if (c.primary !== (c.id === chat.id)) void keep(c.id, { primary: c.id === chat.id });
   say(`${chat.network} is primary`);
+  // Both show at once. If core refuses the new one, the old one is made primary again: never nobody's choice lost.
+  const made = keep(chat.id, { primary: true });
+  for (const c of group) {
+    if (c.id === chat.id || !c.primary) continue;
+    void keep(c.id, { primary: false });
+    void made.then((ok) => (ok ? undefined : keep(c.id, { primary: true })));
+  }
 }
 
 /** This platform stands alone from now on: a person of its own. */

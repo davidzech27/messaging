@@ -122,7 +122,9 @@ network.
 - **Platforms in the bar.** A person is shown in the bar as they are on a
   platform: the picture and name they have there, and under the name the
   platform's icon, in its own colours, and how they are reached there (the
-  network in words where there is no handle, or no icon). Someone on several
+  network in words where there is no handle or no icon, or where two of the
+  person's platforms have the same name and handle and only the icon would
+  tell them apart). Someone on several
   networks has one such block per platform, from the left: the primary one
   first, a thin vertical line after it, then the rest, the most recently active
   first. The one showing is on the grey of a focused row; nothing is faded. A
@@ -137,9 +139,12 @@ network.
   the platform highest in a fixed order, until `p` says otherwise: iMessage and
   SMS, Google Messages, Google Voice, WhatsApp, Signal, Telegram, Instagram,
   Messenger, Discord, X, LinkedIn, Slack, Google Chat, Line, then anything else. Core keeps it
-  (`Chat.primary`), so it is the same in every browser. A row adds the primary
-  chat's platform to its name only when another row has the same name, and the
-  handle too when that row is on the same platform.
+  (`Chat.primary`), so it is the same in every browser. A row adds a
+  platform to its name in two cases. Someone on several platforms: the one what
+  was said last is on (and the handle, if they have two chats on it), so the
+  row says where the line under the name comes from. Someone on one: only when
+  another row has the same name, and the handle too when that row is on the
+  same platform.
 - **Icons.** Each platform in the bar has its icon before how they are reached, as does a row
   that says its network. The icons are Beeper's own tiles, in their own
   colours, where the owner has put them in `local/icons` (gitignored: they are

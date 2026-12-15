@@ -161,13 +161,14 @@ function Head(props: { chat: Chat }) {
  * A person as they are on one platform: the picture and name they have there,
  * and under the name the platform's icon, in its own colours, and how they are
  * reached there. The network is said in words where there is no handle to say,
- * or no icon to say it.
+ * no icon to say it, or (`named`) another of the person's platforms has the
+ * same name and handle, so that only the icon would tell them apart.
  */
-function Platform(props: { chat: Chat }) {
+function Platform(props: { chat: Chat; named?: boolean }) {
   const reach = (): string => {
     const c = props.chat;
     if (!c.handle) return c.network;
-    return hasPlatformIcon(c.network) ? c.handle : `${c.network} · ${c.handle}`;
+    return hasPlatformIcon(c.network) && !props.named ? c.handle : `${c.network} · ${c.handle}`;
   };
   return (
     <>
@@ -207,7 +208,7 @@ function Tabs(props: { chatId: string }) {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => showTab(c().id)}
           >
-            <Platform chat={c()} />
+            <Platform chat={c()} named={group().some((o) => o.id !== c().id && o.title === c().title && o.handle === c().handle)} />
           </div>
         )}
       </For>
