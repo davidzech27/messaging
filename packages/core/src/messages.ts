@@ -2,7 +2,7 @@ import { type Message, type SendMessageRequest, localMessageId, sameReaction } f
 import type { BChat, BMessage } from './beeper/port.ts';
 import type { Gate } from './gate.ts';
 import { type Ops, payloadOf } from './outbox/ops.ts';
-import { canOf } from './project/chat.ts';
+import { canOf, spanText } from './project/chat.ts';
 import { readChat, readMessage } from './project/index.ts';
 import type { MessageBody } from './project/message.ts';
 import type { ChatRow, MessageRow, Store, Unit } from './store.ts';
@@ -75,7 +75,7 @@ export class Messages {
     const now = store.clock.now();
     const sendAt = body.sendAt != null ? Math.max(now, Math.floor(body.sendAt)) : now + this.getUndoMs();
     store.write((unit) => {
-      const dry = this.gate.mode() !== 'live';
+      const dry = this.gate.modeFor(chat.id) !== 'live';
       store.sql.query('INSERT INTO client_ids (client_id, chat_id, created_at) VALUES (?, ?, ?)').run(body.clientId, chat.id, now);
       store.sql
         .query(
@@ -96,7 +96,7 @@ export class Messages {
     const { store } = this;
     const now = store.clock.now();
     store.write((unit) => {
-      const dry = this.gate.mode() !== 'live';
+      const dry = this.gate.modeFor(chat.id, row.chat_id) !== 'live';
       store.sql
         .query(
           `UPDATE messages SET delivery = 'queued', send_at = ?, error = NULL, local_only = ?, raw = NULL, pending_id = NULL,
@@ -155,7 +155,12 @@ export class Messages {
       return null;
     }
     if (row.is_local && row.delivery === 'sending') throw new ApiError('conflict', 'the message is being sent and can no longer be cancelled');
-    if (!this.canIn(row).delete) throw unsupported('this chat does not support deleting messages');
+    const can = this.canIn(row);
+    if (!can.delete) throw unsupported('this chat does not support deleting messages');
+    // Past the network's window an unsend can only fail, and by then the message has long been read. Say so instead of trying.
+    if (row.is_me === 1 && !this.localOnly(row) && can.deleteWithin !== null && store.clock.now() - row.ts > can.deleteWithin) {
+      throw unsupported(`a message here can only be unsent within ${spanText(can.deleteWithin)} of sending it`);
+    }
     const mirrorDeleted = parseJson<BMessage>(row.raw)?.isDeleted === true;
     store.write((unit) => {
       this.ops.request(

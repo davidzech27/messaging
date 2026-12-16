@@ -55,6 +55,11 @@ export interface ChatCan {
   react: boolean;
   edit: boolean;
   delete: boolean;
+  /**
+   * How long (milliseconds) after it was sent one of the user's own messages can still be unsent for everyone.
+   * null when the network sets no limit that is known. (iMessage: two minutes, which is Apple's rule.)
+   */
+  deleteWithin: number | null;
 }
 
 export interface Participant {
@@ -101,8 +106,11 @@ export interface Chat {
    */
   identity: string[];
   view: View;
-  /** Sort key for lists: most recent first. */
-  lastActivity: Ms;
+  /**
+   * Sort key for lists: most recent first. Null for a chat nothing has ever happened in
+   * (a workspace channel never used, say): it sorts after every other chat and shows no age.
+   */
+  lastActivity: Ms | null;
   preview: ChatPreview | null;
   unreadCount: number;
   /** True if unreadCount > 0 OR the chat was explicitly marked unread. Use this for styling. */
@@ -270,6 +278,11 @@ export interface Status {
   mode: Mode;
   /** True when the environment forces dry mode; PUT /api/mode will 409. */
   modeLocked: boolean;
+  /**
+   * null = live mode writes to any chat. A list = live mode only writes to these Beeper chat ids
+   * (BXS_LIVE_CHATS); every other chat behaves as dry-run whatever the mode.
+   */
+  liveChats: string[] | null;
   beeper: {
     /** 'down' = REST unreachable or unauthorized. Writes stay queued. */
     state: 'connected' | 'connecting' | 'down';
@@ -307,6 +320,29 @@ export interface ChatsPage {
    * they are in: a person's chats always arrive together. Never one of `items`.
    */
   people: Chat[];
+}
+
+/**
+ * POST /api/chats: a new group, made with its first message (a group nothing
+ * has been said in is never made).
+ */
+export interface NewGroupRequest {
+  /** As SendMessageRequest.clientId, for the first message: the same id asked again makes nothing new. */
+  clientId: string;
+  /**
+   * Who is in it besides the user: the one-to-one chat with each, two or more,
+   * all on one network. The group is made on that network.
+   */
+  with: string[];
+  /** The first message. Non-empty after trim. */
+  text: string;
+}
+
+export interface NewGroupResponse {
+  /** The group, its participants populated. */
+  chat: Chat;
+  /** Its first message, as POST …/messages would answer. */
+  message: Message;
 }
 
 /** GET /api/chats/{id}/person: every chat of this chat's person, itself included. */
@@ -528,6 +564,8 @@ export const routes = {
    * to chats carrying that label (every such word), and may stand alone. With
    * `chatId`: that chat's messages.
    */
+  /** POST NewGroupRequest → NewGroupResponse (201). 422 `unsupported` when the chats are not one-to-one chats on one network. */
+  newGroup: () => '/api/chats',
   /** GET → PersonResponse. */
   person: (chatId: string) => `/api/chats/${encodeURIComponent(chatId)}/person`,
   /** GET → LabelsResponse. */

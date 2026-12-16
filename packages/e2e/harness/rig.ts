@@ -85,7 +85,8 @@ export class CoreProcess {
       throw new Error(`core did not start: ${entry} does not exist (core has not been built yet?)`);
     }
     const port = Number(env.BXS_PORT);
-    const proc = Bun.spawn(['bun', entry], { cwd: REPO_ROOT, env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
+    // --no-env-file: the owner's own .env (a real token, a list of live chats) must never reach a core under test.
+    const proc = Bun.spawn(['bun', '--no-env-file', entry], { cwd: REPO_ROOT, env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
     const core = new CoreProcess(proc, port);
     live.add(core);
     const drain = async (stream: ReadableStream<Uint8Array>, sink: (text: string) => void) => {

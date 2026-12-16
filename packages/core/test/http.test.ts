@@ -291,3 +291,63 @@ describe('SSE', () => {
     expect(hub.replayAfter(500)).toHaveLength(2000);
   });
 });
+
+describe('pictures: Beeper says nothing about what an asset is, so the bytes decide', () => {
+  const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
+  const JPEG = [0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46];
+  const HTML = [...'<html><script>alert(1)</script>'].map((c) => c.charCodeAt(0));
+  const withPicture = (imgURL: string) => makeRig({ seed: (b) => void b.addChat('a', { imgURL }) });
+  const answer = (rig: Rig, bytes: number[], type?: string) => {
+    rig.beeper.serveAsset = async () => new Response(new Uint8Array(bytes), type ? { headers: { 'content-type': type } } : undefined);
+  };
+
+  test('a picture served with no Content-Type, or as a plain download, is an image by its bytes', async () => {
+    const rig = await withPicture('mxc://x/avatar');
+    for (const [bytes, type, want] of [
+      [PNG, undefined, 'image/png'],
+      [JPEG, 'application/octet-stream', 'image/jpeg'],
+      [[...'GIF89a'].map((c) => c.charCodeAt(0)), undefined, 'image/gif'],
+      [[...'RIFF0000WEBPVP8 '].map((c) => c.charCodeAt(0)), undefined, 'image/webp'],
+    ] as const) {
+      answer(rig, [...bytes], type);
+      const res = await rig.http.handle(new Request('http://127.0.0.1:4747/api/chats/a/avatar', { headers: { host: '127.0.0.1:4747' } }));
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe(want);
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+      expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([...bytes]);
+    }
+  });
+
+  test('bytes that are not an image are never served, whatever type they arrive under', async () => {
+    const rig = await withPicture('mxc://x/avatar');
+    for (const type of [undefined, 'image/png', 'text/html']) {
+      answer(rig, HTML, type);
+      expect((await rig.call('GET', '/api/chats/a/avatar')).status).toBe(404);
+    }
+    answer(rig, [], undefined);
+    expect((await rig.call('GET', '/api/chats/a/avatar')).status).toBe(404);
+  });
+
+  test('a file is read from disk only inside Beeper\'s media folder, and only when it is an image', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bxs-media-'));
+    const media = join(root, 'media');
+    mkdirSync(media);
+    writeFileSync(join(media, 'inside'), new Uint8Array(PNG));
+    writeFileSync(join(media, 'page'), new Uint8Array(HTML));
+    writeFileSync(join(root, 'outside'), new Uint8Array(PNG));
+    const rig = await makeRig({
+      config: { beeperMediaDir: media },
+      seed: (b) => {
+        b.addChat('in', { imgURL: join(media, 'inside') });
+        b.addChat('page', { imgURL: join(media, 'page') });
+        b.addChat('out', { imgURL: join(root, 'outside') });
+        b.addChat('dots', { imgURL: `file://${media}/../outside` });
+      },
+    });
+    rig.beeper.serveAsset = async () => new Response('no', { status: 404 });
+    expect((await rig.call('GET', '/api/chats/in/avatar')).status).toBe(200);
+    expect((await rig.call('GET', '/api/chats/page/avatar')).status).toBe(404);
+    expect((await rig.call('GET', '/api/chats/out/avatar')).status).toBe(404);
+    expect((await rig.call('GET', '/api/chats/dots/avatar')).status).toBe(404);
+  });
+});

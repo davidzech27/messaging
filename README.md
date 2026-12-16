@@ -26,7 +26,9 @@ Needs Bun 1.4 or newer (`bun upgrade`). The UI ships prebuilt in
 
 It starts in **dry-run**: everything looks sent but nothing leaves your machine
 (the word `dry` floats bottom-left). To go live: `/`, type `>live`, Enter, Enter.
-`>dry` goes back. `>reset` discards dry-run leftovers. Set `BXS_FORCE_DRY=1` in
+`>dry` goes back. `>reset` discards dry-run leftovers. Set `BXS_LIVE_CHATS` to a
+comma-separated list of Beeper chat ids and live only ever writes to those chats (your notes to
+yourself, say); every other chat stays dry. Set `BXS_FORCE_DRY=1` in
 `.env` to make live impossible.
 
 ## How it behaves

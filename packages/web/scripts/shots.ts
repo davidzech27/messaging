@@ -2165,6 +2165,83 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('Escape');
   await expect('Esc closes search as ever', async () => (await count('input.search')) === 0);
 
+  // ── n: a new group, gathered by search, made by its first message ──
+  const people = (): Promise<string> => page.evaluate(() => [...document.querySelectorAll('.finder .chips > .tag.person')].map((t) => t.textContent).join('|'));
+  const note = (): Promise<string> => text('.side .note');
+  const postsBefore = (await sent('POST')).length;
+  await press('n');
+  await expect('n opens search for a new group', async () => (await page.evaluate(() => document.querySelector<HTMLInputElement>('input.search')?.placeholder)) === 'New group with…' && (await people()) === '');
+  await press('Enter');
+  await expect('Enter with nobody chosen says two are needed, and makes nothing', async () => (await note()) === 'choose two people or more' && (await count('input.search')) === 1);
+  await type('priya');
+  await expect('someone is found', async () => (await text('.list .row.focused')).startsWith('Priya Raman'));
+  await press('Enter');
+  await expect('Enter puts them in the bar as a chip, and the bar is empty for the next', async () => (await people()) === 'Priya' && (await bar()) === '' && (await count('input.search')) === 1);
+  await type('priya');
+  await expect('found again', async () => (await text('.list .row.focused')).startsWith('Priya Raman'));
+  await press('Enter');
+  await expect('nobody is in a group twice', async () => (await people()) === 'Priya' && (await note()) === 'Priya Raman is already in it');
+  await press('ControlOrMeta+a', 'Backspace');
+  await type('kenji mori');
+  await expect('someone on another platform is found', async () => (await text('.list .row.focused')).startsWith('Kenji Mori'));
+  await press('Enter');
+  await expect('someone on no platform the others are on is refused, with why', async () => (await people()) === 'Priya' && (await note()) === 'Kenji Mori is on no platform the others are all on');
+  await press('ControlOrMeta+a', 'Backspace');
+  await type('climbing');
+  await expect('a group is found', async () => (await text('.list .row.focused')).startsWith('Climbing crew'));
+  await press('Enter');
+  await expect('a group is not put in a group', async () => (await people()) === 'Priya' && (await note()) === 'a group is made of people, not of groups');
+  await press('ControlOrMeta+a', 'Backspace');
+  await type('tobias');
+  await expect('a third is found', async () => (await text('.list .row.focused')).startsWith('Tobias Renner'));
+  await press('Enter');
+  await press('Backspace');
+  await expect('Backspace at the start takes the last one out', async () => (await people()) === 'Priya');
+  await type('mara lind');
+  await expect('another is found', async () => (await text('.list .row.focused')).startsWith('Mara Lindqvist'));
+  await press('Enter');
+  await expect('two chosen: the bar says Enter makes the group', async () => (await people()) === 'Priya|Mara' && (await note()) === 'Enter makes the group');
+  await shot('group-gathering');
+  await press('Enter');
+  await expect('Enter on the empty bar: the group is on screen, a draft, with the caret in its message box', async () =>
+    (await count('input.search')) === 0 &&
+    (await focused()) === 'TEXTAREA' &&
+    (await text('.head .who')) === 'Priya and MaraWhatsApp · new group, made when you send' &&
+    (await text('.row.focused .name')) === 'Priya and Mara' &&
+    (await text('.row.focused .under')).startsWith('New group · WhatsApp'),
+  );
+  await expect('nothing has been asked of core yet', async () => (await sent('POST')).length === postsBefore);
+  await shot('group-draft');
+  await type('dinner friday?');
+  await press('Enter');
+  await expect('the first message makes the group, in one request: who is in it, and the words', async () => {
+    const made = (await sent('POST')).slice(postsBefore) as Array<{ with?: string[]; text?: string }>;
+    return made.length === 1 && made[0]!.with?.length === 2 && made[0]!.text === 'dinner friday?';
+  });
+  await expect('the group takes the draft\'s place: one row, its message in it, the caret still in the message box', async () =>
+    (await focused()) === 'TEXTAREA' &&
+    (await text('.head .who')) === 'Priya and MaraWhatsApp · Priya and Mara' &&
+    (await text('.row.focused .under')).startsWith('You: dinner friday?') &&
+    (await thread()).includes('dinner friday?') &&
+    (await page.evaluate(() => [...document.querySelectorAll('.list .row .name')].filter((n) => n.textContent === 'Priya and Mara').length)) === 1,
+  );
+  await shot('group-made');
+  await press('Escape', 'n');
+  await type('priya raman');
+  await expect('found once more', async () => (await text('.list .row.focused')).startsWith('Priya Raman'));
+  await press('Enter');
+  await type('mara lind');
+  await expect('and the other', async () => (await text('.list .row.focused')).startsWith('Mara Lindqvist'));
+  await press('Enter', 'Enter');
+  await expect('a second draft is on screen', async () => (await text('.row.focused .under')).startsWith('New group'));
+  await press('Escape', 'j');
+  await expect('a draft left with nothing written in it is gone', async () => (await page.evaluate(() => [...document.querySelectorAll('.list .row .under')].filter((u) => u.textContent!.startsWith('New group')).length)) === 0);
+  await press('n', 'Escape');
+  await expect('Esc calls a new group off', async () => (await count('input.search')) === 0 && (await focused()) === 'BODY');
+  await press('/');
+  await expect('and search is just search again', async () => (await page.evaluate(() => document.querySelector<HTMLInputElement>('input.search')?.placeholder)) === 'Search');
+  await press('Escape');
+
   // ── An empty inbox is empty, and search still reaches the rest ──
   await page.goto(url.replace('?mock', '?mock=empty'));
   await expect('status line says dry', async () => (await status()) === 'dry');

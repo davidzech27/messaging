@@ -168,7 +168,7 @@ describe('inbound', () => {
     const att = msg.attachments![0]!;
     expect(att).toMatchObject({ type: 'img', mimeType: 'image/png' });
     const res = await rig.client.assets.serve({ url: att.srcURL! });
-    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(res.headers.get('content-type')).toBe('application/octet-stream');
   });
 
   test('unknown chat → 404; malformed body → 400', async () => {

@@ -197,3 +197,64 @@ describe('gate layer 2: the drainer re-reads the stored mode before each network
     expect(rig.beeper.writes).toEqual([]);
   });
 });
+
+describe('BXS_LIVE_CHATS: live only in the listed chats', () => {
+  test('the fetch under the SDK refuses every write not addressed to a listed chat', async () => {
+    const gate = new Gate(gateDb('live'), false, ['me', 'imsg##a/b']);
+    const seen: string[] = [];
+    const guarded = gate.guard(async (input, init) => {
+      seen.push(`${init?.method} ${new URL(String(input)).pathname}`);
+      return new Response('ok');
+    });
+    const refused = [
+      ['POST', '/v1/chats/other/messages'],
+      ['POST', '/v1/chats/me2/messages'],
+      ['POST', '/v1/chats/other/read'],
+      ['PATCH', '/v1/chats/other'],
+      ['DELETE', '/v1/chats/other/messages/m'],
+      ['POST', '/v1/chats/other/messages/me/reactions'],
+      ['POST', '/v1/chats'],
+      ['POST', '/v1/messages'],
+      ['POST', '/v1/chats/%E0%A4%A/messages'],
+      ['POST', '/v2/chats/me/messages'],
+    ];
+    for (const [method, path] of refused) {
+      await expect(guarded(`http://beeper.test${path}`, { method })).rejects.toBeInstanceOf(GateClosedError);
+    }
+    expect(seen).toEqual([]);
+    await guarded('http://beeper.test/v1/chats/me/messages', { method: 'POST' });
+    await guarded('http://beeper.test/v1/chats/me', { method: 'PATCH' });
+    await guarded(`http://beeper.test/v1/chats/${encodeURIComponent('imsg##a/b')}/messages/m`, { method: 'DELETE' });
+    await guarded('http://beeper.test/v1/focus', { method: 'POST' });
+    expect(seen).toHaveLength(4);
+  });
+
+  test('an empty list allows no chat, and dry mode still refuses the listed ones', async () => {
+    const none = new Gate(gateDb('live'), false, []).guard(async () => new Response('ok'));
+    await expect(none('http://beeper.test/v1/chats/me/messages', { method: 'POST' })).rejects.toBeInstanceOf(GateClosedError);
+    const dry = new Gate(gateDb('dry'), false, ['me']).guard(async () => new Response('ok'));
+    await expect(dry('http://beeper.test/v1/chats/me/messages', { method: 'POST' })).rejects.toBeInstanceOf(GateClosedError);
+  });
+
+  test('in live mode a listed chat sends for real; any other chat behaves as dry and never leaves, even with the list lifted later', async () => {
+    const rig = await makeRig({ config: { liveChats: ['a'] } });
+    await rig.live();
+    expect(rig.core.status()).toMatchObject({ mode: 'live', liveChats: ['a'] });
+
+    const other = await rig.send('b', 'must not leave');
+    expect(other).toMatchObject({ localOnly: true });
+    expect(rig.core.ops.sendOp(other.id)).toMatchObject({ state: 'local', accepted_mode: 'dry' });
+    const [first] = await rig.thread('b');
+    expect((await rig.call('PATCH', '/api/chats/b', { unread: true, pinned: true })).status).toBe(200);
+    expect((await rig.call('PUT', `${msgPath('b', first!.id)}/reactions/${encodeURIComponent('👍')}`, {})).status).toBe(200);
+
+    const mine = await rig.send('a', 'to myself');
+    expect(mine).toMatchObject({ localOnly: false });
+    await waitFor('the listed chat to send', () => rig.beeper.writes.some((w) => w.name === 'sendMessage'));
+    rig.core.outbox.tick();
+    await sleep(40);
+    rig.core.outbox.tick();
+    expect(rig.beeper.writes.length).toBeGreaterThan(0);
+    expect(rig.beeper.writes.filter((w) => w.chatId !== 'a')).toEqual([]);
+  });
+});

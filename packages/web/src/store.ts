@@ -74,6 +74,11 @@ export function holdThread(chatId: string): void {
   if (!threads.get().has(chatId)) setThread(chatId, { messages: [], ready: false, hasMore: false, stalled: false });
 }
 
+/** A thread held whole from the start, with nothing to fetch: that of a group just made, or not made yet. */
+export function readyThread(chatId: string): void {
+  if (!threads.get().has(chatId)) setThread(chatId, { messages: [], ready: true, hasMore: false, stalled: false });
+}
+
 /** Messages from an HTTP response. Threads we do not hold are ignored. */
 export function applyMessages(chatId: string, incoming: readonly Message[], page?: Partial<Thread>): void {
   const held = threads.get().get(chatId);

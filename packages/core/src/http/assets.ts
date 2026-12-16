@@ -1,4 +1,6 @@
-import { pathToFileURL } from 'node:url';
+import { realpath } from 'node:fs/promises';
+import { sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { BAttachment, BChat, BMessage } from '../beeper/port.ts';
 import type { Core } from '../core.ts';
 import { avatarSource } from '../project/chat.ts';
@@ -38,46 +40,87 @@ function headersFor(a: BAttachment, upstreamType: string | null): Headers {
   });
 }
 
-const PICTURE = /^image\/(png|jpeg|gif|webp|avif|bmp)$/;
+type Bytes = Uint8Array<ArrayBuffer>;
 
-/** Headers for a chat picture or a link preview image: an image or nothing, cached for as long as its url lives. */
-function pictureHeaders(upstreamType: string | null): Headers | null {
-  const mime = (upstreamType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
-  if (!PICTURE.test(mime)) return null;
-  return new Headers({
-    'Content-Type': mime,
-    'Cache-Control': 'private, max-age=31536000, immutable',
-    'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "sandbox; default-src 'none'",
+const PICTURE = /^image\/(png|jpeg|gif|webp|avif|bmp)$/;
+/** No chat picture or link image is anywhere near this; a larger answer is not one. */
+const PICTURE_MAX_BYTES = 32 * 1024 * 1024;
+
+/**
+ * The image type the bytes themselves declare, or null. Beeper Desktop serves assets with no
+ * Content-Type at all and keeps them on disk without an extension, so the bytes are the only witness.
+ */
+export function sniffPicture(b: Uint8Array): string | null {
+  const at = (offset: number, ...sig: number[]) => sig.every((v, i) => b[offset + i] === v);
+  const ascii = (offset: number, text: string) => at(offset, ...[...text].map((c) => c.charCodeAt(0)));
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'image/png';
+  if (at(0, 0xff, 0xd8, 0xff)) return 'image/jpeg';
+  if (ascii(0, 'GIF87a') || ascii(0, 'GIF89a')) return 'image/gif';
+  if (ascii(0, 'RIFF') && ascii(8, 'WEBP')) return 'image/webp';
+  if (ascii(4, 'ftyp') && (ascii(8, 'avif') || ascii(8, 'avis'))) return 'image/avif';
+  if (ascii(0, 'BM') && b.length > 26) return 'image/bmp';
+  return null;
+}
+
+/** A picture's bytes as a response: an image by its own bytes or nothing, cached for as long as its url lives. */
+function pictureResponse(bytes: Bytes): Response | null {
+  const mime = sniffPicture(bytes);
+  if (!mime || !PICTURE.test(mime)) return null;
+  return new Response(bytes, {
+    headers: {
+      'Content-Type': mime,
+      'Content-Length': String(bytes.length),
+      'Cache-Control': 'private, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "sandbox; default-src 'none'",
+    },
   });
+}
+
+/** The whole body, or null when it is larger than a picture can be. */
+async function pictureBytes(body: Response | Blob): Promise<Bytes | null> {
+  const declared = body instanceof Response ? Number(body.headers.get('content-length') ?? 0) : body.size;
+  if (declared > PICTURE_MAX_BYTES) return null;
+  const bytes = new Uint8Array(await body.arrayBuffer());
+  return bytes.length > PICTURE_MAX_BYTES ? null : bytes;
+}
+
+/** A file url read straight from disk, only when it really lies inside Beeper's own media folder. */
+async function mediaFile(core: Core, fileUrl: string): Promise<Bytes | null> {
+  try {
+    const root = await realpath(core.options.config.beeperMediaDir);
+    const path = await realpath(fileURLToPath(fileUrl));
+    if (!path.startsWith(root + sep)) return null;
+    return await pictureBytes(Bun.file(path));
+  } catch {
+    return null;
+  }
 }
 
 /** A picture from wherever Beeper says it lives: an mxc or file url, a local path, a web url or a data url. */
 async function servePicture(core: Core, source: string | null | undefined): Promise<Response> {
   if (!source) throw notFound('picture');
-  const data = /^data:([^;,]+);base64,(.*)$/s.exec(source);
+  const data = /^data:[^;,]*;base64,(.*)$/s.exec(source);
   if (data) {
-    const headers = pictureHeaders(data[1] ?? null);
-    if (!headers) throw notFound('picture');
-    return new Response(Buffer.from(data[2] ?? '', 'base64'), { headers });
+    const response = pictureResponse(new Uint8Array(Buffer.from(data[1] ?? '', 'base64')));
+    if (!response) throw notFound('picture');
+    return response;
   }
   const resolved = sourceOf({ srcURL: source });
   if (!resolved) throw notFound('picture');
-  let upstream: Response | null = null;
+  let bytes: Bytes | null = null;
   try {
-    upstream = BEEPER_SCHEMES.test(resolved) ? await core.port.serveAsset(resolved, null) : await fetch(resolved, { redirect: 'follow' });
+    const upstream = BEEPER_SCHEMES.test(resolved) ? await core.port.serveAsset(resolved, null) : await fetch(resolved, { redirect: 'follow' });
+    if (upstream.status === 200) bytes = await pictureBytes(upstream);
+    else await upstream.body?.cancel();
   } catch (err) {
     core.sync.failure(err);
   }
-  const headers = upstream?.status === 200 ? pictureHeaders(upstream.headers.get('content-type')) : null;
-  if (upstream && headers) return new Response(upstream.body, { headers });
-  // Beeper could not serve it; a local file can still be read straight from disk.
-  if (/^file:/i.test(resolved)) {
-    const file = Bun.file(new URL(resolved));
-    const fileHeaders = (await file.exists()) ? pictureHeaders(file.type) : null;
-    if (fileHeaders) return new Response(file, { headers: fileHeaders });
-  }
-  throw notFound('picture');
+  // Beeper could not serve it; a file in its media folder can still be read straight from disk.
+  if (!bytes && /^file:/i.test(resolved)) bytes = await mediaFile(core, resolved);
+  const response = bytes ? pictureResponse(bytes) : null;
+  if (!response) throw notFound('picture');
+  return response;
 }
 
 /** GET Chat.avatar. */

@@ -117,6 +117,20 @@ export function infoFor(chatId: string | null): InfoCardState | null {
 /** The chat whose person is being merged with whoever search finds next. Null when search is just search. */
 export const merging = cell<string | null>(null);
 
+/**
+ * The people chosen so far for a new group, while search is finding more
+ * ("New group with…"): the chat each was found by. Null when search is just search.
+ */
+export const grouping = cell<Chat[] | null>(null);
+
+/** A group gathered here and not made yet: it is made when its first message is sent. */
+export function isDraftGroup(chatId: string | null | undefined): boolean {
+  return chatId?.startsWith('draft:') === true;
+}
+
+/** A draft group was made for real by its first message: `from` is the draft, `to` the group. */
+export const madeGroup = cell<{ from: string; to: string } | null>(null);
+
 /** The chat a person's row shows: the platform they were left on, else the most recently active. */
 function showing(group: readonly Chat[]): Chat {
   const held = tabs.get().get(personKey(group));

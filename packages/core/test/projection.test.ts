@@ -255,8 +255,8 @@ describe('projection: overlays over the mirror', () => {
         b.addChat('open');
       },
     });
-    expect((await rig.chat('strict')).can).toEqual({ send: true, reply: true, react: false, edit: false, delete: true });
-    expect((await rig.chat('open')).can).toEqual({ send: true, reply: true, react: true, edit: true, delete: true });
+    expect((await rig.chat('strict')).can).toEqual({ send: true, reply: true, react: false, edit: false, delete: true, deleteWithin: null });
+    expect((await rig.chat('open')).can).toEqual({ send: true, reply: true, react: true, edit: true, delete: true, deleteWithin: null });
     const [m] = await rig.thread('strict');
     const edit = await rig.call('PATCH', msgPath('strict', m!.id), { text: 'x' });
     expect([edit.status, edit.body.error.code]).toEqual([422, 'unsupported']);
@@ -422,5 +422,55 @@ describe('chats Beeper has merged are one person on several platforms', () => {
     rig.beeper.chats.get('merged')!.merge = { chatIDs: [] };
     rig.beeper.emit({ type: 'chat.upserted', ids: ['merged'] });
     await waitFor('untied', async () => !(await rig.chat('wa')).identity.includes('merge:merged') && !(await rig.chat('im')).identity.includes('merge:merged'));
+  });
+});
+
+describe('a chat whose newest item is a tapback (iMessage sends them as hidden rows)', () => {
+  const at = (ms: number) => new Date(Date.UTC(2026, 10, 1) + ms).toISOString();
+
+  test('the preview says what was done and to what; the thread never shows the row', async () => {
+    const rig = await makeRig({
+      seed: (b) => {
+        b.addChat('a', { network: 'iMessage' });
+        const said = b.addMessage('a', 'see you at 8', { timestamp: at(1000) });
+        b.addMessage('a', '{{sender}} loved &quot;see you at 8&quot;', { timestamp: at(2000), senderID: '@other:a', senderName: 'Other a', isHidden: true, linkedMessageID: said.id });
+      },
+    });
+    const chat = await rig.chat('a');
+    expect(chat.preview).toMatchObject({ text: 'Loved “see you at 8”', isMe: false, senderName: 'Other a', media: null });
+    expect((await rig.thread('a')).map((m) => m.text)).toEqual(['see you at 8']);
+  });
+
+  test('a message newer than the tapback is the preview; a tapback on something we do not hold still reads', async () => {
+    const rig = await makeRig({
+      seed: (b) => {
+        b.addChat('a', { network: 'iMessage' });
+        const said = b.addMessage('a', 'first', { timestamp: at(1000) });
+        b.addMessage('a', 'You laughed at &quot;first&quot;', { timestamp: at(2000), isSender: true, senderID: ME, isHidden: true, linkedMessageID: said.id });
+        b.addMessage('a', 'second', { timestamp: at(3000) });
+        b.addChat('b', { network: 'iMessage' });
+        b.addMessage('b', 'You emphasized a message', { timestamp: at(2000), isSender: true, senderID: ME, isHidden: true, linkedMessageID: 'gone' });
+        b.addChat('c', { network: 'Signal' });
+        b.addMessage('c', 'hello', { timestamp: at(1000) });
+        b.addMessage('c', '', { timestamp: at(2000), type: 'REACTION', linkedMessageID: 'x' });
+      },
+    });
+    expect((await rig.chat('a')).preview).toMatchObject({ text: 'second' });
+    expect((await rig.chat('b')).preview).toMatchObject({ text: 'Emphasized a message', isMe: true });
+    expect((await rig.chat('c')).preview).toMatchObject({ text: 'hello' });
+  });
+
+  test('a chat nothing has happened in has no lastActivity and comes last', async () => {
+    const rig = await makeRig({
+      seed: (b) => {
+        b.addChat('used');
+        b.addMessage('used', 'hi');
+        const never = b.addChat('never');
+        delete never.lastActivity;
+      },
+    });
+    const list = await rig.chats('inbox');
+    expect(list.map((c) => [c.id, c.lastActivity === null])).toEqual([['used', false], ['never', true]]);
+    expect(list[1]!.preview).toBeNull();
   });
 });

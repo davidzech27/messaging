@@ -25,9 +25,9 @@ export function mergeChat(held: Chat | undefined, incoming: Chat): Chat {
 
 type ListKey = Pick<Chat, 'lastActivity' | 'id'>;
 
-/** lastActivity descending, ties by id ascending. */
+/** lastActivity descending (a chat with none comes last), ties by id ascending. */
 export function compareChats(a: ListKey, b: ListKey): number {
-  return b.lastActivity - a.lastActivity || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return (b.lastActivity ?? 0) - (a.lastActivity ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
 /**
@@ -271,6 +271,12 @@ export function initials(title: string): string {
 }
 
 /** What a chat row says under the name: the draft if there is one, else who said what last. */
+/** `2 minutes`, `1 hour`, `24 hours`: a window in the largest unit that divides it. */
+export function spanText(ms: number): string {
+  const [n, unit] = ms % 3_600_000 === 0 ? [ms / 3_600_000, 'hour'] : ms % 60_000 === 0 ? [ms / 60_000, 'minute'] : [Math.round(ms / 1000), 'second'];
+  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+}
+
 export function previewLine(chat: Chat): string {
   if (chat.draft) return `Draft: ${oneLine(chat.draft)}`;
   // Several unread: how many matters more than what the last one said.
@@ -321,7 +327,14 @@ export function statusText(status: Status | null, coreDown: boolean): string {
   if (coreDown || (status !== null && status.beeper.state !== 'connected')) parts.push('offline');
   else if (status?.sync.state === 'initial') parts.push('syncing');
   if (status?.mode === 'dry') parts.push('dry');
+  else if (status?.liveChats) parts.push(`live in ${status.liveChats.length} ${status.liveChats.length === 1 ? 'chat' : 'chats'}, dry elsewhere`);
   return parts.join(' · ');
+}
+
+/** Would a write to this chat stay on this machine (dry mode, or live with the chat off the allowlist)? */
+export function staysLocal(status: Status | null, chatId: string): boolean {
+  if (status?.mode !== 'live') return true;
+  return status.liveChats != null && !status.liveChats.includes(chatId);
 }
 
 export type Command = 'live' | 'dry' | 'reset';

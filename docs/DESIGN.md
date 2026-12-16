@@ -220,6 +220,17 @@ for it.
   the note (Esc stops). `m` and `x` do what they do without the card (below),
   `x` on the platform focus is on if it is on one. The card says none of its
   keys: like everything else, they are in the key list (`?`).
+- **A new group** (`n`): search opens ("New group with…"). Enter on someone
+  found puts them in the bar as a chip and empties it for the next; Backspace
+  at the start takes the last one out; Enter on an empty bar, with two people
+  or more, puts the group on screen with the caret in its message box. A group
+  is on one platform: the first, in the order of platforms, that everyone
+  chosen is on, and someone on none of those is refused, with why. The group is
+  a draft, held by the browser alone: its row and header say "new group", and
+  the platform is asked to make it only when its first message is sent
+  (`POST /api/chats`). Left with nothing written in it, it is gone.
+  **The mock makes groups; core does not yet**, so against core the send is
+  refused and the words go back into the message box.
 - **Merge and split** (`m`, `x`): on the chat row, among the messages, and in
   the card alike. `m` merges this person with another: search opens ("Merge
   with…") and Enter on whoever is found makes the two one person. `x` splits
@@ -569,6 +580,7 @@ Focus is always in exactly one of three places.
 | `r` | reply: to the thread the message is part of (it opens); to the message itself if it is in none (the quote above the box) |
 | `H` `L` | the previous, next platform of the person on screen, round and round |
 | `i` | the card (platforms or people, labels, notes), over the thread: tap to keep it up (then `j` `k` move, Enter types, Esc closes), hold to peek |
+| `n` | a new group (search finds who is in it; made when its first message is sent) |
 | `m` `x` | merge this person with another (search finds who); split the platform showing off as a person of its own |
 | `f` | react. Tap: the choices open (`h` `l` move, `k` goes up to who reacted, `j` back down, Enter gives, `1`-`6`, or type any emoji). Hold: move, and letting go gives |
 | `e` | edits. On a message of yours that can be edited: edit it in the message box (Enter saves, Esc cancels), with what it said before shown above it meanwhile. On any other message: what it said before, above it; again, or Esc, to put it away |

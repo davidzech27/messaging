@@ -25,14 +25,14 @@ interface Spec {
 const H = 60;
 const D = 24 * H;
 
-const ALL: ChatCan = { send: true, reply: true, react: true, edit: true, delete: true };
+const ALL: ChatCan = { send: true, reply: true, react: true, edit: true, delete: true, deleteWithin: null };
 const CAN: Record<string, Partial<ChatCan>> = {
   iMessage: { edit: false, delete: false },
   Instagram: { edit: false },
   LinkedIn: { react: false, edit: false, delete: false },
   SMS: { reply: false, react: false, edit: false, delete: false },
 };
-const READ_ONLY: ChatCan = { send: false, reply: false, react: false, edit: false, delete: false };
+const READ_ONLY: ChatCan = { send: false, reply: false, react: false, edit: false, delete: false, deleteWithin: null };
 
 /** A flat coloured picture as a data url: the mock has no server to fetch images from. */
 function swatch(seed: string, w = 4, h = 3): string {

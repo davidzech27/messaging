@@ -1,5 +1,5 @@
 import type { Chat, ChatCan, ChatPreview, Participant, View, ChatFace } from '@bxs/contract';
-import type { BChat, BUser } from '../beeper/port.ts';
+import type { BChat, BMessage, BUser } from '../beeper/port.ts';
 import { type OpRow, type Ops, payloadOf } from '../outbox/ops.ts';
 import type { ChatRow, MessageRow, Store, Unit } from '../store.ts';
 import { fold, parseJson, parseTs, shortHash, singleLine } from '../util.ts';
@@ -136,7 +136,23 @@ export function canOf(chat: BChat | null, readOnly: boolean): ChatCan {
     react: level(caps?.reaction),
     edit: level(caps?.edit),
     delete: caps ? level(caps.delete) || caps.deleteForMe === true : true,
+    deleteWithin: deleteWindow(chat),
   };
+}
+
+/** Beeper reports no capabilities at all for iMessage, where Apple allows an unsend for two minutes and Beeper's attempt after that just fails. */
+const IMESSAGE_UNSEND_MS = 120_000;
+
+function deleteWindow(chat: BChat | null): number | null {
+  const seconds = chat?.capabilities?.deleteMaxAge;
+  if (typeof seconds === 'number' && seconds > 0) return seconds * 1000;
+  return chat?.network === 'iMessage' ? IMESSAGE_UNSEND_MS : null;
+}
+
+/** `2 minutes`, `1 hour`, `24 hours`: a window in the largest unit that divides it. */
+export function spanText(ms: number): string {
+  const [n, unit] = ms % 3_600_000 === 0 ? [ms / 3_600_000, 'hour'] : ms % 60_000 === 0 ? [ms / 60_000, 'minute'] : [Math.round(ms / 1000), 'second'];
+  return `${n} ${unit}${n === 1 ? '' : 's'}`;
 }
 
 const nameOf = (u: BUser) => u.fullName || u.username || u.phoneNumber || u.email || u.id;
@@ -255,6 +271,41 @@ function previewOf(newest: MessageRow[]): ChatPreview | null {
   return null;
 }
 
+/**
+ * iMessage's tapbacks arrive as rows of their own, hidden from the thread, that say in words what
+ * someone did: `{{sender}} loved "see you at 8"`. When one is newer than everything shown, it is
+ * what happened last in the chat, and the row says so: `Loved "see you at 8"`. The quote is our own
+ * projection of the message it is on, not Beeper's wording.
+ */
+const TAPBACK = /^(?:\{\{sender\}\}|You)\s+([a-z][a-z ]*?)\s+(?:a message\b|an? \w+\b|&quot;|["“])/i;
+
+const ATTACHED: Record<string, string> = { image: 'a picture', gif: 'a GIF', video: 'a video', audio: 'an audio message', voice: 'a voice message', sticker: 'a sticker' };
+
+function tapbackPreview(store: Store, listId: string, shown: MessageRow | undefined): ChatPreview | null {
+  let best: MessageRow | null = null;
+  for (const source of store.sources(listId)) {
+    const row = store.sql
+      .query<MessageRow, [string, string]>(
+        `SELECT rowid, * FROM messages WHERE chat_id = ? AND hidden = 1 AND reply_to IS NOT NULL AND sort_key > ? ORDER BY sort_key DESC LIMIT 1`,
+      )
+      .get(source, shown?.sort_key ?? '');
+    if (row && (!best || row.sort_key > best.sort_key)) best = row;
+  }
+  const raw = parseJson<BMessage>(best?.raw);
+  const verb = TAPBACK.exec(raw?.text ?? '')?.[1];
+  if (!best || !raw || !verb || raw.isDeleted) return null;
+  const on = parseJson<MessageBody>(store.threadMessage(listId, best.reply_to ?? '')?.proj);
+  const quoted = on && !on.deleted ? singleLine(on.text, 160) : '';
+  const what = quoted ? `“${quoted}”` : on && !on.deleted && on.attachments[0] ? ATTACHED[on.attachments[0].kind] ?? 'an attachment' : 'a message';
+  return {
+    text: `${verb[0]!.toUpperCase()}${verb.slice(1).toLowerCase()} ${what}`,
+    media: null,
+    senderName: raw.senderName ?? '',
+    isMe: best.is_me === 1,
+    ts: best.ts,
+  };
+}
+
 function newestRows(store: Store, listId: string, count: number): MessageRow[] {
   const rows: MessageRow[] = [];
   for (const source of store.sources(listId)) {
@@ -311,8 +362,8 @@ export function projectChat(store: Store, ops: Ops, unit: Unit | null, row: Chat
     // Merged by Beeper with other chats: they share a key, so they are one person's platforms.
     identity: kind !== 'dm' || row.split ? [] : [...identityOf(raws), ...(merged ? [`merge:${merged}`] : []), ...(row.link ? [`link:${row.link}`] : [])],
     view,
-    lastActivity,
-    preview: previewOf(newest),
+    lastActivity: lastActivity > 0 ? lastActivity : null,
+    preview: tapbackPreview(store, row.id, newest[0]) ?? previewOf(newest),
     unreadCount: flags.unreadCount,
     unread: flags.unreadCount > 0 || flags.marked,
     archived: flags.archived,

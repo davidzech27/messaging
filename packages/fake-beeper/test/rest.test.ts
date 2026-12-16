@@ -355,7 +355,7 @@ describe('assets and focus', () => {
     const { messages } = await rig.control.state();
     const img = messages.find((m) => m.attachments?.[0]?.type === 'img')!.attachments![0]!;
     const res = await rig.client.assets.serve({ url: img.srcURL! });
-    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(res.headers.get('content-type')).toBe('application/octet-stream'); // as Beeper Desktop: the bytes are the only witness
     const bytes = new Uint8Array(await res.arrayBuffer());
     expect([...bytes.subarray(0, 8)]).toEqual([...PNG_SIGNATURE]);
     expect(await rejection(() => rig.client.assets.serve({ url: 'mxc://fake/nope' }))).toBeInstanceOf(BeeperDesktop.NotFoundError);
@@ -368,7 +368,7 @@ describe('assets and focus', () => {
     expect(await file.exists()).toBe(true);
     expect([...new Uint8Array(await file.arrayBuffer()).subarray(0, 8)]).toEqual([...PNG_SIGNATURE]);
     const served = await rig.client.assets.serve({ url: res.srcURL! });
-    expect(served.headers.get('content-type')).toBe('image/png');
+    expect(served.headers.get('content-type')).toBe('application/octet-stream');
     expect((await rig.client.assets.download({ url: 'mxc://fake/nope' })).error).toBeString();
   });
 

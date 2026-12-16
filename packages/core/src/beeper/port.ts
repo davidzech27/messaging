@@ -76,6 +76,8 @@ export interface BCapabilities {
   allowedReactions?: string[];
   delete?: number;
   deleteForMe?: boolean;
+  /** Seconds after sending in which a message can still be deleted for everyone. */
+  deleteMaxAge?: number;
   edit?: number;
   reaction?: number;
   reply?: number;

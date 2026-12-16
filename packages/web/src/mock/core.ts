@@ -146,6 +146,7 @@ export class MockCore {
       contract: CONTRACT_VERSION,
       mode: this.mode,
       modeLocked: false,
+      liveChats: null,
       beeper: { state: 'connected', live: true, version: 'mock', error: null },
       sync: { state: 'idle', lastReconcileAt: Date.now() },
       pending: {
@@ -252,6 +253,7 @@ export class MockCore {
     if (root === 'dry-run') return method === 'POST' && chatId === 'reset' && !sub ? ok(this.reset()) : notFound;
     if (root !== 'chats') return notFound;
     if (route === 'GET chats') return this.listChats(url);
+    if (route === 'POST chats') return this.newGroup(obj!);
 
     const chat = this.chats.get(chatId ?? '');
     if (!chat) return notFound;
@@ -318,7 +320,7 @@ export class MockCore {
     const last = items[items.length - 1];
     const page: ChatsPage = {
       items,
-      nextCursor: all.length > limit && last ? `${last.lastActivity}|${encodeURIComponent(last.id)}` : null,
+      nextCursor: all.length > limit && last ? `${last.lastActivity ?? 0}|${encodeURIComponent(last.id)}` : null,
       seq: this.seq,
       people: this.alongside(items),
     };
@@ -366,6 +368,67 @@ export class MockCore {
     const older = this.messages.get(chat.id)!.filter((m) => before === null || m.sortKey < before);
     const page: MessagesPage = { items: older.slice(-limit), hasMore: older.length > limit, seq: this.seq };
     return ok(page);
+  }
+
+  /** A new group with the people of these one-to-one chats, made with its first message. */
+  private newGroup(req: Record<string, unknown>): Reply {
+    const ids = Array.isArray(req.with) ? req.with : [];
+    const dms = ids.map((id) => this.chats.get(String(id)));
+    if (dms.length < 2 || new Set(ids).size !== ids.length) return fail(400, 'bad_request', 'with must be two or more different chats');
+    if (dms.some((c) => !c)) return notFound;
+    const members = dms as Chat[];
+    if (members.some((c) => c.kind !== 'dm' || c.network !== members[0]!.network)) {
+      return fail(422, 'unsupported', 'a group is made of one-to-one chats on one network');
+    }
+    if (typeof req.clientId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(req.clientId)) return fail(400, 'bad_request', 'malformed clientId');
+    const made = [...this.messages.entries()].find(([, thread]) => thread.some((m) => m.id === localMessageId(req.clientId as string)));
+    if (made) return ok({ chat: { ...this.chats.get(made[0])!, participants: this.people.get(made[0])! }, message: made[1][0]! });
+    if (typeof req.text !== 'string' || req.text.trim() === '') return fail(400, 'bad_request', 'text must be 1 to 20000 characters');
+    const id = `!group${++this.keyCounter}:mock.local`;
+    const first = (name: string): string => name.trim().split(/\s+/)[0] || name;
+    const names = members.map((c) => first(c.title));
+    const participants: Participant[] = [
+      { ...this.people.get(members[0]!.id)!.find((p) => p.isMe)! },
+      ...members.map((c) => ({ ...this.people.get(c.id)!.find((p) => !p.isMe)!, avatar: c.avatar, chatId: c.id })),
+    ];
+    const chat: Chat = {
+      ...clone(members[0]!),
+      id,
+      rev: 0,
+      title: `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`,
+      kind: 'group',
+      avatar: null,
+      faces: members.slice(0, 2).map((c) => ({ name: c.title, avatar: c.avatar })),
+      handle: null,
+      identity: [],
+      view: 'inbox',
+      lastActivity: Date.now(),
+      preview: null,
+      unreadCount: 0,
+      unread: false,
+      archived: false,
+      pinned: false,
+      muted: false,
+      lowPriority: false,
+      draft: null,
+      primary: false,
+      notes: '',
+      labels: [],
+      participantCount: participants.length,
+      participants: null,
+      localOnly: this.mode === 'dry',
+    };
+    this.chats.set(id, chat);
+    this.people.set(id, participants);
+    this.messages.set(id, []);
+    const sent = this.send(chat, { clientId: req.clientId, text: req.text });
+    if (sent.status !== 201) {
+      this.chats.delete(id);
+      this.people.delete(id);
+      this.messages.delete(id);
+      return sent;
+    }
+    return ok({ chat: { ...chat, participants }, message: sent.body }, 201);
   }
 
   private send(chat: Chat, req: SendMessageRequest): Reply {

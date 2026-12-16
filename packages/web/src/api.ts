@@ -11,7 +11,7 @@ import type {
   SearchResponse,
   SendMessageRequest,
   Status,
-  View, LabelsResponse, PersonResponse, IconsResponse } from '@bxs/contract';
+  View, LabelsResponse, PersonResponse, IconsResponse, NewGroupRequest, NewGroupResponse } from '@bxs/contract';
 
 export class ApiError extends Error {
   constructor(
@@ -54,6 +54,7 @@ export const api = {
   chats: (view: View, cursor: string | null) => request<ChatsPage>('GET', routes.chats({ view, cursor })),
   chat: (chatId: string) => request<Chat>('GET', routes.chat(chatId)),
   patchChat: (chatId: string, patch: ChatPatch) => request<Chat>('PATCH', routes.chat(chatId), patch),
+  newGroup: (req: NewGroupRequest) => request<NewGroupResponse>('POST', routes.newGroup(), req),
   openInBeeper: (chatId: string) => request<{ ok: true }>('POST', routes.openInBeeper(chatId)),
 
   messages: (chatId: string, before: string | null, signal?: AbortSignal) =>

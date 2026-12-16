@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "bxs",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["packages/core/src/main.ts"],
+      "port": 4747
+    }
+  ]
+}

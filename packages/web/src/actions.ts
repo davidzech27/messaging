@@ -5,20 +5,21 @@
 import { localMessageId, sameReaction } from '@bxs/contract';
 import type { Chat, ChatPatch, Message, Mode, Status } from '@bxs/contract';
 import { api, ApiError } from './api.ts';
-import { keyAfter, oneLine, unsendable, type Sent } from './model.ts';
+import { keyAfter, oneLine, staysLocal, unsendable, type Sent } from './model.ts';
 import {
   applyChats,
   applyMessages,
   applyStatus,
   chats,
   dropMessage,
+  readyThread,
   getMessage,
   putChat,
   putMessage,
   status,
   threads,
 } from './store.ts';
-import { acted, box, fill, hush, pinned, primaryOf, say, shownChatId, tabsOf } from './ui/state.ts';
+import { acted, box, fill, hush, isDraftGroup, madeGroup, pinned, primaryOf, say, shownChatId, tabsOf } from './ui/state.ts';
 
 function fail(err: unknown): void {
   say(err instanceof Error ? err.message : String(err), true);
@@ -42,6 +43,8 @@ function foresee(chat: Chat, patch: ChatPatch): Chat {
 async function patchChat(chat: Chat, patch: ChatPatch): Promise<boolean> {
   const optimistic = foresee(chat, patch);
   putChat(optimistic);
+  // A group not made yet is held here only: core has nothing to change.
+  if (isDraftGroup(chat.id)) return true;
   try {
     applyChats([await api.patchChat(chat.id, patch)]);
     return true;
@@ -228,7 +231,29 @@ function giveBack(chatId: string, text: string): void {
 /** The last send from this session in each chat, for unsend. */
 const lastSent = new Map<string, Sent>();
 
+/**
+ * The first message in a group not made yet: core is asked to make the group
+ * with it. The group then takes the draft's place on screen (see madeGroup).
+ * Refused, the words go back into the message box and the draft stays.
+ */
+function sendFirst(draft: Chat, text: string): void {
+  const people = (draft.participants ?? []).flatMap((p) => (p.chatId === null ? [] : [p.chatId]));
+  api.newGroup({ clientId: crypto.randomUUID(), with: people, text }).then(
+    ({ chat, message }) => {
+      applyChats([chat]);
+      readyThread(chat.id);
+      applyMessages(chat.id, [message]);
+      madeGroup.set({ from: draft.id, to: chat.id });
+    },
+    (err: unknown) => {
+      say(`the group was not made: ${err instanceof Error ? err.message : String(err)}`, true);
+      giveBack(draft.id, text);
+    },
+  );
+}
+
 export function send(chat: Chat, text: string, reply: Message | null): void {
+  if (isDraftGroup(chat.id)) return sendFirst(chat, text);
   acted(chat.id);
   const clientId = crypto.randomUUID();
   const held = threads.get().get(chat.id)?.messages ?? [];
@@ -255,7 +280,7 @@ export function send(chat: Chat, text: string, reply: Message | null): void {
     error: null,
     sendAt: sentAt + (status.get()?.settings.undoSendMs ?? 0),
     seen: false,
-    localOnly: status.get()?.mode !== 'live',
+    localOnly: staysLocal(status.get(), chat.id),
     network: null,
   };
   pinned.current = true;

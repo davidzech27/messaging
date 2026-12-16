@@ -28,7 +28,7 @@ import { Back, Info } from './Glyph.tsx';
 import { atBottom, followBottom, isComposing, revealMessage, revealSeries } from './dom.ts';
 import { MessageBox } from './MessageBox.tsx';
 import { Glyph, ReactionPicker } from './Reactions.tsx';
-import { info, infoFor, platformsOf, primaryOf, chatSearch, editing, editsShown, focusedMessage, now, pinned, reacting, revealBy, tabsOf, threadRoot, times, unsending, type ChatSearch } from './state.ts';
+import { info, infoFor, isDraftGroup, platformsOf, primaryOf, chatSearch, editing, editsShown, focusedMessage, now, pinned, reacting, revealBy, tabsOf, threadRoot, times, unsending, type ChatSearch } from './state.ts';
 
 const NONE: readonly Message[] = [];
 const TYPE_AHEAD_MS = 60;
@@ -116,7 +116,8 @@ export function Thread(props: { chatId: string }) {
  */
 function Head(props: { chat: Chat }) {
   const group = createMemo(() => (props.chat.kind === 'dm' ? platformsOf(props.chat.id) : []));
-  const groupLine = (): string => (props.chat.participants ? `${props.chat.network} · ${memberLine(props.chat.participants)}` : reachLine(props.chat));
+  const groupLine = (): string =>
+    isDraftGroup(props.chat.id) ? `${props.chat.network} · new group, made when you send` : (props.chat.participants ? `${props.chat.network} · ${memberLine(props.chat.participants)}` : reachLine(props.chat));
   const open = (): boolean => infoFor(props.chat.id)?.mode === 'open';
   return (
     <header class="head bar">

@@ -4,7 +4,7 @@ import { shown as shownMessages, threadMessages } from './model.ts';
 import { splitOff } from './actions.ts';
 import type { Restore } from './ui/state.ts';
 import { api } from './api.ts';
-import { applyChats, chats, paging, threads } from './store.ts';
+import { applyChats, chats, paging, removeChat, threads } from './store.ts';
 import { loadList, loadShown, loadThread, loadThreadUntil } from './sync.ts';
 import {
   arrival,
@@ -18,6 +18,9 @@ import {
   lastAction,
   pinned,
   merging,
+  grouping,
+  isDraftGroup,
+  madeGroup,
   acted,
   info,
   infoFor,
@@ -54,7 +57,10 @@ let prefetchTimer: ReturnType<typeof setTimeout> | undefined;
 function follow(): void {
   const next = shownChatId();
   if (next === shown) return;
+  const left = shown;
   shown = next;
+  // A group not made yet, left with nothing written in it, is gone. (After the message box has had its last word.)
+  if (isDraftGroup(left)) setTimeout(() => !chats.get().get(left!)?.draft && shownChatId() !== left && removeChat(left!), 0);
   focusedMessage.set(null);
   // A peek (`i` held) goes along with j/k to the next chat. An open card stays only
   // while it is the same person on screen (another of their platforms), or while
@@ -81,6 +87,16 @@ function follow(): void {
 
 export function startFollowing(): void {
   for (const state of [cursor, search, chats, paging]) state.watch(follow);
+  // A draft group was made by its first message: the group takes its place, the caret still in the message box.
+  madeGroup.watch(() => {
+    const made = madeGroup.get();
+    if (!made) return;
+    if (focusedChatId() === made.from) {
+      arrival.box = box.el !== null && document.activeElement === box.el;
+      focusChat(made.to);
+    }
+    removeChat(made.from);
+  });
   focusedMessage.watch(() => {
     // The choice of a reaction belongs to the message it was opened on.
     if (reacting.get() !== null && reacting.get() !== focusedMessage.get()) reacting.set(null);
@@ -149,6 +165,13 @@ export function showTab(chatId: string): void {
   const newest = among ? shownMessages(threads.get().get(chatId)?.messages ?? []).at(-1) : undefined;
   const to = among ? (lastMessageIn(chatId) ?? newest?.id) : undefined;
   if (to) focusMessage(to, 'series');
+}
+
+/** `n`: a new group. Search finds who is in it, one after another ("New group with…"). */
+export function startGroup(): void {
+  merging.set(null);
+  grouping.set([]);
+  openSearch();
 }
 
 /** `m`: merge the person on screen with another, whom search finds next ("Merge with…"). */
@@ -373,6 +396,7 @@ export function jump(delta: -1 | 1): void {
   if (search.get()) search.set(null);
   // A merge that was looking for its other half is called off, and the card is put away: it would keep the keys.
   merging.set(null);
+  grouping.set(null);
   info.set(null);
   chatSearch.set(null);
   prompt.set(null);
@@ -464,6 +488,7 @@ export function closeSearch(keep: boolean): void {
   if (keep && chatId !== null) focusChat(chatId);
   search.set(null);
   merging.set(null);
+  grouping.set(null);
 }
 
 // ───────────────────────────── Search within the chat ─────────────────────────────

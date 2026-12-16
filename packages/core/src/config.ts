@@ -12,7 +12,11 @@ export interface Config {
   webDist: string;
   /** The owner's own icon files, kept out of the repository (see http/icons.ts). */
   iconsDir: string;
+  /** Where Beeper Desktop keeps downloaded media. The only folder a picture is ever read from directly. */
+  beeperMediaDir: string;
   forceDry: boolean;
+  /** When set, live writes may only go to these Beeper chat ids; every other chat behaves as dry-run. */
+  liveChats: string[] | null;
   reconcileMs: number;
   sendExpiryMs: number;
   logLevel: LogLevel;
@@ -33,7 +37,9 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     beeperToken: env.BEEPER_ACCESS_TOKEN?.trim() || null,
     webDist: env.BXS_WEB_DIST || 'packages/web/dist',
     iconsDir: env.BXS_ICONS_DIR || 'local/icons',
+    beeperMediaDir: env.BXS_BEEPER_MEDIA_DIR || join(homedir(), 'Library', 'Application Support', 'BeeperTexts', 'media'),
     forceDry: env.BXS_FORCE_DRY === '1',
+    liveChats: env.BXS_LIVE_CHATS === undefined ? null : env.BXS_LIVE_CHATS.split(/[,\s]+/).filter(Boolean),
     reconcileMs: int(env.BXS_RECONCILE_MS, 30_000, 50),
     sendExpiryMs: int(env.BXS_SEND_EXPIRY_MS, 600_000, 1),
     logLevel: level === 'debug' || level === 'silent' ? level : 'info',

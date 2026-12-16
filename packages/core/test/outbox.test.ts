@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { localMessageId } from '@bxs/contract';
 import { BeeperError } from '../src/beeper/port.ts';
-import { makeRig, msgPath, ofType, sleep, stopAll, waitFor } from './helpers.ts';
+import { ME, makeRig, msgPath, ofType, sleep, stopAll, waitFor } from './helpers.ts';
 
 afterEach(stopAll);
 
@@ -316,5 +316,44 @@ describe('dry-run reset', () => {
     expect(await rig.chat('b')).toMatchObject({ archived: false, localOnly: false });
     expect((await rig.thread('a')).map((m) => m.text)).toEqual(['hello from a']);
     expect(rig.beeper.writes).toEqual([]);
+  });
+});
+
+describe('unsend has a window on some networks', () => {
+  test('iMessage: two minutes, though Beeper reports no capabilities there; a network that states one is believed; none known is no limit', async () => {
+    const rig = await makeRig({
+      seed: (b) => {
+        b.addChat('im', { network: 'iMessage' });
+        b.addChat('li', { network: 'LinkedIn', capabilities: { delete: 2, deleteMaxAge: 3600 } });
+        b.addChat('free', { network: 'Slack' });
+        for (const id of ['im', 'li', 'free']) {
+          b.addMessage(id, 'mine', { isSender: true, senderID: ME, timestamp: new Date(Date.now() - 60_000).toISOString() });
+          b.addMessage(id, 'theirs', { timestamp: new Date(Date.now() - 60_000).toISOString() });
+        }
+      },
+    });
+    await rig.live();
+    expect((await rig.chat('im')).can.deleteWithin).toBe(120_000);
+    expect((await rig.chat('li')).can.deleteWithin).toBe(3_600_000);
+    expect((await rig.chat('free')).can.deleteWithin).toBeNull();
+    const mine = async (id: string) => (await rig.thread(id)).find((m) => m.sender.isMe)!;
+
+    // A minute old: inside every window.
+    expect((await rig.call('DELETE', msgPath('li', (await mine('li')).id))).status).toBe(200);
+    // Three minutes old: too late on iMessage, and nothing is asked of Beeper.
+    await rig.ready();
+    rig.clock.offset = 2 * 60_000;
+    const before = rig.beeper.writes.length;
+    const late = await rig.call('DELETE', msgPath('im', (await mine('im')).id));
+    expect(late.status).toBe(422);
+    expect(late.body.error.message).toContain('within 2 minutes');
+    expect((await mine('im')).deleted).toBe(false);
+    await rig.ready();
+    expect(rig.beeper.writes.length).toBe(before);
+    // Someone else's message is only removed for the user, which has no window; nor has a network that states none.
+    const theirs = (await rig.thread('im')).find((m) => !m.sender.isMe)!;
+    expect((await rig.call('DELETE', msgPath('im', theirs.id))).status).toBe(200);
+    rig.clock.offset = 400 * 24 * 3_600_000;
+    expect((await rig.call('DELETE', msgPath('free', (await mine('free')).id))).status).toBe(200);
   });
 });

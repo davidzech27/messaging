@@ -94,6 +94,7 @@ accepted AND is `live` at the moment it is drained. Specifically:
   converted. Resumes if mode returns to live; otherwise expires (below).
 - If the stored mode cannot be read, core behaves as dry.
 - `BXS_FORCE_DRY=1` pins dry; `PUT /api/mode` answers `409 mode_locked`.
+- `BXS_LIVE_CHATS=id,id` limits live to those Beeper chat ids (`Status.liveChats`). A write to any other chat is accepted exactly as in dry mode, whatever the mode, and the fetch under the SDK refuses any write not addressed to a listed chat.
 
 From web's point of view the two modes differ only in `Status.mode` and the
 `localOnly` flags. Same requests, same responses, same events.
@@ -144,6 +145,9 @@ queued ──(sendAt reached, gate open)──> sending ──> sent
 - `sent` or inbound: network delete (for everyone when it is the user's own
   message, otherwise for-me), subject to `chat.can.delete`. `200` + tombstone
   (`deleted: true`, `text: ''`, `attachments: []`).
+  One of the user's own messages older than `chat.can.deleteWithin` (when that is
+  not null) is `422 unsupported`: the network would refuse it. A message that
+  exists only here (`localOnly`) has no such limit.
 
 **Edit** (`PATCH message`): own messages only, `chat.can.edit`, non-empty
 text. Editing a `queued` message just changes what will be sent. Sets `edited: true`
@@ -199,6 +203,8 @@ facts and stays out of the way; the owner will design that layer later.
   the chat read either; web does that with its own PATCH if it wants to.
 - **Draft**: stored by core, local only, never sent to Beeper, not gated.
 - Lists are ordered by `lastActivity` descending, ties by `id` ascending.
+  `lastActivity` is null for a chat nothing has ever happened in; such a chat
+  sorts after all the others (as if 0) and shows no age.
   Pinned chats are NOT floated; `pinned` is just a field.
 
 **People.** `Chat.identity` lists what the other person in a DM is known by, as
@@ -214,6 +220,14 @@ whatever its view. `ChatsPage.people` and `SearchResponse.people` carry the
 other chats of the people in `items` / `chats`, never one of those; `GET
 /api/chats/{id}/person` gives every chat of one person, itself included. A UI
 that has just learned of a chat from the stream asks that once.
+
+**A new group.** `POST /api/chats` with `NewGroupRequest` (`clientId`, `with`:
+the one-to-one chats of two people or more, all on one network; `text`: the
+first message) makes a group on that network and sends the message: 201 with
+`NewGroupResponse` (the chat, participants populated, and the message). The
+same `clientId` again answers the same and makes nothing. 422 `unsupported`
+when the chats are not one-to-one chats on one network. *Not in core yet: the
+web's mock answers it.*
 
 **Reaction keys.** Two keys that differ only in emoji variation selectors
 (U+FE0F) are one reaction (`reactionBase`, `sameReaction` in the contract
@@ -337,6 +351,7 @@ Anything not under `/api/` is the built web app (static files, SPA fallback to `
 | `BEEPER_ACCESS_TOKEN` | (none) | Bearer token from Beeper Desktop settings |
 | `BXS_WEB_DIST` | `packages/web/dist` | Built UI to serve at `/` |
 | `BXS_FORCE_DRY` | unset | `1` pins dry mode |
+| `BXS_LIVE_CHATS` | unset | comma-separated Beeper chat ids; live writes go only to these |
 | `BXS_RECONCILE_MS` | 30000 | REST reconcile interval |
 | `BXS_SEND_EXPIRY_MS` | 600000 | Outbox expiry |
 | `BXS_LOG` | `info` | `debug`, `info` or `silent` |
