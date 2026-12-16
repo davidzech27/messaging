@@ -32,7 +32,7 @@ It starts in **dry-run**: everything looks sent but nothing leaves your machine
 ## How it behaves
 
 - Focusing a chat shows its messages. `j`/`k` or arrows move focus.
-- `l` goes in and `h` comes out: from the chat row `l` is the newest message, on a message `l` is
+- `l` goes in and `h` comes out: from the chat row `l` is the message you were last on there (the newest, the first time), on a message `l` is
   its thread. `r` puts the caret in the message box (the only key that does); `Esc` leaves it.
 - Nothing is marked read, and no read receipt is sent, unless you send a message in that chat
   or press `u`, which marks the chat read or unread.

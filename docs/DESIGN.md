@@ -26,7 +26,8 @@ Framework: SolidJS 2.0.
   the focused chat's thread are both on screen; moving the focus swaps the
   thread instantly.
 - **Three places, one step apart: `l` goes in, `h` goes out.** From the chat
-  row `l` focuses the newest message; on a message `l` opens the thread it is
+  row `l` focuses the message focus was last on in that chat (the newest, the
+  first time); on a message `l` opens the thread it is
   part of. `h` undoes each: out of the thread onto the same message, then out
   of the messages to the chat row. `r` is the only way from the chat row to
   the message box (Enter does nothing there); Esc leaves the box again.
@@ -128,7 +129,7 @@ network.
   networks has one such block per platform, from the left: the primary one
   first, a thin vertical line after it, then the rest, the most recently active
   first. The one showing is on the grey of a focused row; nothing is faded. A
-  platform with something unread has the unread dot by its name. `Shift+H` /
+  platform with something unread has the unread dot at the right end of its name's line. `Shift+H` /
   `Shift+L` and a click move between them, in that order.
 - **The primary chat.** One of a person's platforms is the primary one: its
   name and picture are what their row in the list says and shows, and it leads
@@ -139,12 +140,12 @@ network.
   the platform highest in a fixed order, until `p` says otherwise: iMessage and
   SMS, Google Messages, Google Voice, WhatsApp, Signal, Telegram, Instagram,
   Messenger, Discord, X, LinkedIn, Slack, Google Chat, Line, then anything else. Core keeps it
-  (`Chat.primary`), so it is the same in every browser. A row adds a
-  platform to its name in two cases. Someone on several platforms: the one what
-  was said last is on (and the handle, if they have two chats on it), so the
-  row says where the line under the name comes from. Someone on one: only when
-  another row has the same name, and the handle too when that row is on the
-  same platform.
+  (`Chat.primary`), so it is the same in every browser. A row says a
+  platform in two cases. Someone on several platforms: before the time, on the
+  line under the name, the one what was said last is on (its name, after a
+  dot, and the handle if they have two chats on it), so the line says where it comes
+  from. Someone on one: after the name, only when another row has the same
+  name, and the handle too when that row is on the same platform.
 - **Icons.** Each platform in the bar has its icon before how they are reached, as does a row
   that says its network. The icons are Beeper's own tiles, in their own
   colours, where the owner has put them in `local/icons` (gitignored: they are
@@ -169,7 +170,7 @@ network.
   (send, react, `u`, read receipts) touches that platform only.
 - **Shift+H / Shift+L** go to the previous / next platform, round and round,
   from the row or from among the messages (between platforms, focus then stays
-  among the messages, on the newest there). A click on a tab does the same.
+  among the messages, on the one it was last on there, else the newest). A click on a tab does the same.
 - **Remembered.** Each person keeps the platform they were left on (kept in
   this browser); the first time it is the most recently active one.
 - **Search within the chat** covers every platform of the person. Its field
@@ -535,7 +536,7 @@ Focus is always in exactly one of three places.
 | `gg` `G` | the first, the last chat (a jump point) |
 | `K` | into the messages: the top of the newest series |
 | `J` | into the messages: the newest message |
-| `l` | into the messages: the newest message |
+| `l` | into the messages: the message focus was last on there, else the newest |
 | `r` | focus the message box |
 | `u` | mark read (a read receipt, in live mode) or unread |
 | `t` | message times: tap to keep them on, hold to peek |

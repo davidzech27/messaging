@@ -405,7 +405,7 @@ body {
   height: 36px;
   font-size: 13px;
 }
-.head .who > .strong {
+.head .who .strong {
   font-size: 15px;
   line-height: 20px;
 }
@@ -848,7 +848,7 @@ body {
  * Someone on several networks: each platform as itself in the bar, from the
  * left, with the picture, name and handle it has there. The primary one is
  * first, a thin line after it. The one showing is on the grey of a focused
- * row; one with something unread has the unread dot by its name.
+ * row; one with something unread has the unread dot at the right end of its name's line.
  */
 .tabs {
   flex: 1;
@@ -910,15 +910,17 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.tab.unread .strong::after {
-  content: '';
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-left: 6px;
-  border-radius: 50%;
-  background: var(--blue);
-  vertical-align: 1px;
+/* The name, and the unread dot at the right end of its line: the block is only wider for it when the name is the longer line. */
+.name-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 8px;
+}
+.name-line > .strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /*
@@ -1103,6 +1105,10 @@ img.platform {
 .name .network > .platform {
   width: 12px;
   height: 12px;
+}
+/* Before the time, for someone on several platforms: which one what was said last is on. It is always whole, as the time is. */
+.under > .via {
+  flex: none;
 }
 
 /*

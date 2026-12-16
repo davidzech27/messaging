@@ -13,6 +13,8 @@ interface Props {
   network?: string | null;
   /** The handle, said only when that other row is on the same network too. */
   handle?: string | null;
+  /** Someone on several platforms: the one what was said last is on (and the handle, if they have two chats there). Said before the time, on the line under the name. */
+  via?: Via | null;
   unread?: boolean;
   /** What was said last, and how long ago. */
   preview?: string;
@@ -47,20 +49,41 @@ export function Row(props: Props) {
             )}
           </Show>
         </div>
-        <div class="under">
-          <bdi class="preview" dir="auto">
-            {props.preview}
-          </bdi>
-          <Show when={props.ago}>
-            <span class="ago">
-              {props.preview ? ' · ' : ''}
-              {props.ago}
-            </span>
-          </Show>
-        </div>
+        <Under preview={props.preview} ago={props.ago} via={props.via} />
       </div>
       <Show when={props.unread}>
         <span class="dot" />
+      </Show>
+    </div>
+  );
+}
+
+export interface Via {
+  network: string;
+  handle: string | null;
+}
+
+/** The line under the name: what was said last, the platform it is on (for someone on several), how long ago. */
+function Under(props: { preview?: string; ago?: string; via?: Via | null }) {
+  return (
+    <div class="under">
+      <bdi class="preview" dir="auto">
+        {props.preview}
+      </bdi>
+      <Show when={props.via}>
+        {(via) => (
+          <span class="via">
+            {props.preview ? ' · ' : ''}
+            {via().network}
+            {via().handle ? ` · ${via().handle}` : ''}
+          </span>
+        )}
+      </Show>
+      <Show when={props.ago}>
+        <span class="ago">
+          {props.preview || props.via ? ' · ' : ''}
+          {props.ago}
+        </span>
       </Show>
     </div>
   );

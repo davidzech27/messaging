@@ -164,7 +164,7 @@ function Head(props: { chat: Chat }) {
  * no icon to say it, or (`named`) another of the person's platforms has the
  * same name and handle, so that only the icon would tell them apart.
  */
-function Platform(props: { chat: Chat; named?: boolean }) {
+function Platform(props: { chat: Chat; named?: boolean; unread?: boolean }) {
   const reach = (): string => {
     const c = props.chat;
     if (!c.handle) return c.network;
@@ -174,7 +174,12 @@ function Platform(props: { chat: Chat; named?: boolean }) {
     <>
       <Avatar src={props.chat.avatar} name={props.chat.title} />
       <div class="who">
-        <bdi class="strong">{props.chat.title}</bdi>
+        <span class="name-line">
+          <bdi class="strong">{props.chat.title}</bdi>
+          <Show when={props.unread}>
+            <span class="dot" />
+          </Show>
+        </span>
         <span class="muted small reach-line">
           <PlatformIcon network={props.chat.network} colour />
           <bdi>{reach()}</bdi>
@@ -188,7 +193,8 @@ function Platform(props: { chat: Chat; named?: boolean }) {
  * Someone on several networks, in the bar from the left: each platform as
  * itself (see Platform). The primary one is first, a thin line after it; then
  * the rest, the most recently active first. The one showing is on the grey of
- * a focused row; a dot marks one with something unread. While search within
+ * a focused row; the unread dot, at the right end of the name's line, marks
+ * one with something unread. While search within
  * the chat is on something it found, the one on grey is the platform that
  * message is on.
  */
@@ -208,7 +214,7 @@ function Tabs(props: { chatId: string }) {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => showTab(c().id)}
           >
-            <Platform chat={c()} named={group().some((o) => o.id !== c().id && o.title === c().title && o.handle === c().handle)} />
+            <Platform chat={c()} named={group().some((o) => o.id !== c().id && o.title === c().title && o.handle === c().handle)} unread={c().unread} />
           </div>
         )}
       </For>

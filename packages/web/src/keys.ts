@@ -14,6 +14,7 @@ import {
   enterThread,
   focusBox,
   focusMessage,
+  lastMessageIn,
   focusRow,
   jump,
   leapFrom,
@@ -253,8 +254,12 @@ function rowKey(key: string, chat: Chat | undefined): boolean {
       if (chat) seriesKey(key, chat, shown(threads.get().get(chat.id)?.messages ?? []), -1);
       return true;
     case 'l':
-      // One step in: the newest message.
-      if (chat) seriesKey('J', chat, shown(threads.get().get(chat.id)?.messages ?? []), -1);
+      // One step in: the message focus was last on here, else the newest.
+      if (chat) {
+        const back = lastMessageIn(chat.id);
+        if (back !== null) focusMessage(back, 'series');
+        else seriesKey('J', chat, shown(threads.get().get(chat.id)?.messages ?? []), -1);
+      }
       return true;
     case 'r':
       // The only way from the chat row to the message box.

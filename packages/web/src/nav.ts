@@ -84,7 +84,10 @@ export function startFollowing(): void {
   focusedMessage.watch(() => {
     // The choice of a reaction belongs to the message it was opened on.
     if (reacting.get() !== null && reacting.get() !== focusedMessage.get()) reacting.set(null);
-    if (focusedMessage.get() !== null) noteVisit();
+    const on = focusedMessage.get();
+    const chatId = focusedChatId();
+    if (on !== null && chatId !== null) lastIn.set(chatId, on);
+    if (on !== null) noteVisit();
   });
   // Every action is a jump point, at the message it was done to, else wherever focus is.
   lastAction.watch(() => {
@@ -102,6 +105,16 @@ export function startFollowing(): void {
 
 // ───────────────────────────── Focus ─────────────────────────────
 
+/** The message focus was last on in each chat, for as long as the page is open. */
+const lastIn = new Map<string, string>();
+
+/** Where stepping in among a chat's messages lands: the message focus was last on there, if it is still there and not unsent since; else null (the newest). */
+export function lastMessageIn(chatId: string): string | null {
+  const id = lastIn.get(chatId);
+  if (id === undefined) return null;
+  return shownMessages(threads.get().get(chatId)?.messages ?? []).some((m) => m.id === id && !m.deleted) ? id : null;
+}
+
 export function focusChat(chatId: string): void {
   const from = focusedChatId();
   if (from !== null && from !== chatId && !jumping) leave(from);
@@ -114,8 +127,8 @@ export function focusChat(chatId: string): void {
 /**
  * Shift+H / Shift+L: to the previous or next platform of the person on screen
  * (their chats, the most recently active first), round and round. From among the
- * messages, focus stays among the messages, on the newest there; otherwise it is
- * on the row.
+ * messages, focus stays among the messages, on the one it was last on there
+ * (the newest, the first time); otherwise it is on the row.
  */
 export function moveTab(delta: -1 | 1): void {
   const from = shownChatId();
@@ -134,7 +147,8 @@ export function showTab(chatId: string): void {
   focusChat(chatId);
   focusRow();
   const newest = among ? shownMessages(threads.get().get(chatId)?.messages ?? []).at(-1) : undefined;
-  if (newest) focusMessage(newest.id, 'series');
+  const to = among ? (lastMessageIn(chatId) ?? newest?.id) : undefined;
+  if (to) focusMessage(to, 'series');
 }
 
 /** `m`: merge the person on screen with another, whom search finds next ("Merge with…"). */

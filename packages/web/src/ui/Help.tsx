@@ -12,7 +12,8 @@ const COLUMNS: readonly (readonly Section[])[] = [
       [
         [['j', 'k'], 'Next, previous chat'],
         [['gg', 'G'], 'First, last chat'],
-        [['l', 'J'], 'Into the messages', 'the newest'],
+        [['l'], 'Into the messages', 'where you were, else the newest'],
+        [['J'], 'Into the messages', 'the newest'],
         [['K'], 'Into the messages', 'top of the newest series'],
         [['H', 'L'], 'Previous, next platform', 'someone on several'],
         [['i'], 'The card: who, labels, notes', 'tap keeps, hold peeks'],

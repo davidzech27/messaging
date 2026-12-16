@@ -114,7 +114,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   );
   await expect('each chat shows what was said last', async () => (await text('.list')).includes('You: did the payment go through'));
   await expect('with several unread, how many', async () => (await row()).includes('2 new messages'));
-  await expect('and how long ago, after the words', async () => / · (now|\d+[mhdwy])$/.test(await row()));
+  await expect('and how long ago, after the words', async () => / · (now|\d+[mhdwy])$/.test(await text('.row.focused .under')));
   await expect('unread: an accent dot at the far right, and the words in ink', () =>
     page.evaluate(() => {
       const r = document.querySelector('.row.focused')!;
@@ -271,7 +271,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
     (await page.locator('textarea').getAttribute('placeholder')) === 'WhatsApp' &&
     (await page.evaluate(() => [...document.querySelectorAll('.list .row')].every((r) => {
       // A row says a network only as a muted word after its name. In the demo, someone on several platforms has a full name (two words).
-      const said = r.querySelector('.name .network');
+      const said = r.querySelector('.name .network, .under > .via');
       const name = r.querySelector('.name bdi')!.textContent!;
       return said === null || name === 'Alex' || name.trim().includes(' ');
     }))),
@@ -324,6 +324,12 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   // l is one step in, onto the newest message; h is one step back out.
   await press('l');
   await expect('l on the chat row focuses the newest message', async () => (await text('.msg.focused')) === (await lastMessage()) && (await lastMessage()) !== '');
+  await press('k');
+  const lastOn = await text('.msg.focused');
+  await press('h', 'l');
+  await expect('h then l comes back to the message focus was last on, not the newest', async () => lastOn !== '' && (await text('.msg.focused')) === lastOn && lastOn !== (await lastMessage()));
+  await press('j');
+  await expect('and j from there is the newest again', async () => (await text('.msg.focused')) === (await lastMessage()));
   await press('h');
   await expect('h on a message outside a thread goes back to the chat row', async () => (await focused()) === 'BODY' && (await count('.msg.focused')) === 0);
   await press('r');
@@ -1721,7 +1727,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('/');
   await type('hanna sato');
   await expect('found', async () => (await count('input.search')) === 1 && (await row()).startsWith('Hanna Sato') && (await count('.list .row')) < 10);
-  await press('Enter', 'l');
+  await press('Enter', 'J');
   for (let i = 0; i < 30 && !(await focusedText()).startsWith('thursday then'); i++) await press('k');
   const edits = (await sent('PATCH')).length;
   await press('e');
@@ -1780,7 +1786,31 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('and taken back the same way', async () => (await text('.msg.focused .chip')).trim() === '' && (await count('.msg.focused .chip.mine')) === 0);
   await press('k');
   await expect('a heart from them is a heart', async () => (await focusedText()).startsWith('welcome back!') && (await count('.msg.focused .chip svg.tapback.heart')) === 1);
+  await press('L');
+  await expect('Shift+L from among the messages: the other platform, on its newest the first time', async () =>
+    (await page.evaluate(() => document.querySelector('.tabs > .tab.on')?.getAttribute('data-label'))) === 'WhatsApp' && (await text('.msg.focused')) === (await lastMessage()) && (await lastMessage()) !== '',
+  );
+  await press('H');
+  await expect('Shift+H back: on the message focus was last on there, not the newest', async () =>
+    (await page.evaluate(() => document.querySelector('.tabs > .tab.on')?.getAttribute('data-label'))) === 'iMessage' && (await focusedText()).startsWith('welcome back!'),
+  );
   await press('Escape');
+  // Unread on two platforms: one row still, with its one line, and a dot on each block of the bar.
+  await press('u', 'L', 'u');
+  await expect('unread on both platforms: still one line under the name, and one dot on the row', async () => (await count('.row.focused .under')) === 1 && (await count('.row.focused > .dot')) === 1);
+  await expect("in the bar each block has its dot on the name's line, at the right end of the block's words", async () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.tabs > .tab')].every((t) => {
+        const dot = t.querySelector('.name-line > .dot')?.getBoundingClientRect();
+        const name = t.querySelector('.strong')!.getBoundingClientRect();
+        const who = t.querySelector('.who')!.getBoundingClientRect();
+        return dot !== undefined && dot.left >= name.right && Math.abs(dot.right - who.right) < 1 && dot.top > name.top && dot.bottom < name.bottom;
+      }),
+    ),
+  );
+  await shot('unread-on-two');
+  await press('u', 'H', 'u');
+  await expect('read again: one line, and no dot', async () => (await count('.row.focused .under')) === 1 && (await count('.row.focused > .dot')) === 0 && (await count('.tabs .dot')) === 0);
   // Back to someone on one network for what follows.
   await press('ControlOrMeta+k');
   await type('hanna sato');
@@ -1799,7 +1829,7 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('gg goes to the first chat', firstRowFocused);
   await press('Control+o');
   await expect('and Ctrl+O comes back from there too', async () => (await row()).startsWith('Hanna Sato'));
-  await press('l');
+  await press('J');
   const newestHere = await focusedText();
   await press('g', 'g');
   await expect('among the messages, gg goes to the oldest one held', async () => (await focusedText()) !== newestHere && (await row()).startsWith('Hanna Sato'));
@@ -1816,8 +1846,8 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await expect('someone on one network has no tabs: the line under their name says the network', async () => (await count('.tabs > .tab')) === 0 && (await count('.head .reach-line > .platform')) === 1 && (await text('.head .who .muted')) !== '');
   await press('/');
   await type('marcus bell');
-  await expect('a full name on two networks is one person: one row, which says the network what was said last is on', async () =>
-    (await page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => r.textContent!.startsWith('Marcus Bell')).map((r) => r.querySelector('.name')!.textContent!.replace(/\s+/g, ' ')).join('|'))) === 'Marcus Bell Signal',
+  await expect('a full name on two networks is one person: one row; its name says no network, and before the time is the network what was said last is on, in words alone', async () =>
+    (await page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => r.textContent!.startsWith('Marcus Bell')).map((r) => `${r.querySelector('.name')!.textContent}|${r.querySelector('.under')!.textContent}|${r.querySelectorAll('.under .platform').length}`).join('#'))) === 'Marcus Bell|yes, come by whenever · Signal · 5w|0',
   );
   await press('Enter');
   await expect('the bar has each platform as itself from the left: picture, name and how they are reached there; the most recently active first, and showing in ink', async () =>
