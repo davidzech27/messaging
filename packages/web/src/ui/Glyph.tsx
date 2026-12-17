@@ -24,6 +24,16 @@ export function Back(props: { onBack(): void }) {
   );
 }
 
+/** A pencil over a sheet with its corner open: a new chat. */
+export function Compose() {
+  return (
+    <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M11 3.5H6.5a3.5 3.5 0 0 0-3.5 3.5v10.5a3.5 3.5 0 0 0 3.5 3.5H17a3.5 3.5 0 0 0 3.5-3.5V13" />
+      <path d="M18.6 2.9a1.77 1.77 0 0 1 2.5 2.5L12.5 14l-3.4.9.9-3.4Z" />
+    </svg>
+  );
+}
+
 /**
  * An i in a ring, in Instagram's manner: a bold serif i (a rounded flag, a wide
  * foot, a full dot) inside a heavy ring. What is kept about whoever is on screen.

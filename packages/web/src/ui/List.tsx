@@ -4,12 +4,12 @@ import type { Command } from '../model.ts';
 import { parseCommand, previewLine } from '../model.ts';
 import { resetDryRun, setMode } from '../actions.ts';
 import { api } from '../api.ts';
-import { closeSearch, focusChat, focusRow, openSearch } from '../nav.ts';
+import { closeSearch, focusChat, focusRow, openSearch, startGroup } from '../nav.ts';
 import { applyChats, chats } from '../store.ts';
 import { loadList } from '../sync.ts';
 import { ago } from '../time.ts';
 import { isComposing } from './dom.ts';
-import { Back, Lens } from './Glyph.tsx';
+import { Back, Compose, Lens } from './Glyph.tsx';
 import { Row } from './Row.tsx';
 import { asLabel, labelsFrom, mergeWith } from './InfoCard.tsx';
 import { grouping, inbox, isDraftChat, merging, now, pictureOf, primaryOf, rowHints, search, searchRows, tabsOf } from './state.ts';
@@ -44,6 +44,10 @@ export function List(props: { shown: string | null }) {
           <div class="finder">
             <Lens />
             <input class="find" placeholder="Search" readonly tabindex={-1} onFocus={() => openSearch()} />
+            {/* The way to a new chat by mouse: what `n` does. */}
+            <button class="compose" type="button" title="New chat (n)" aria-label="New chat" tabindex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => startGroup()}>
+              <Compose />
+            </button>
           </div>
         }
       >

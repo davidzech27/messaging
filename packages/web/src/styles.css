@@ -228,6 +228,30 @@ body {
   width: 24px;
   height: 24px;
 }
+/*
+ * A new chat, by mouse: at the end of the search field's line. The same button
+ * as the info mark across the divide (a 32px round target, a 20px glyph, the
+ * same line), and its middle is over the rows' unread dots.
+ */
+.compose {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+  cursor: default;
+}
+.compose .glyph {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.9;
+}
 /* In place of the strip above the thread, and exactly its height. */
 .head.finder {
   margin: 0;

@@ -2331,6 +2331,12 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await shot('newchat-dry');
   await press('ControlOrMeta+a', 'Backspace', 'Escape', 'j');
   await expect('emptied and left, the draft is gone', async () => (await noChatYet()).length === 0);
+  await page.click('.finder .compose');
+  await expect('the compose button at the end of the search field does what n does', async () =>
+    (await page.evaluate(() => document.querySelector<HTMLInputElement>('input.search')?.placeholder)) === 'New chat with…' && (await focused()) === 'INPUT' && (await count('.finder .compose')) === 0,
+  );
+  await press('Escape');
+  await expect('and is back when search closes', async () => (await count('.finder .compose')) === 1);
   await press('n', 'Escape');
   await expect('Esc calls a new chat off', async () => (await count('input.search')) === 0 && (await focused()) === 'BODY');
   await press('/');
