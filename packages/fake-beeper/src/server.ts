@@ -314,6 +314,12 @@ export class FakeServer {
         return this.serve(q.get('url'));
     }
 
+    if (segs[0] === 'accounts' && segs.length === 3 && segs[2] === 'contacts' && method === 'GET') return json(w.searchContacts(segs[1]!, q));
+    if (route === 'POST /chats') {
+      if (this.config.failWrites) throw new HttpError(500, 'INTERNAL_ERROR', 'fake-beeper: failWrites is on');
+      return json(w.createChat(obj));
+    }
+
     if (segs[0] === 'accounts' && segs.length === 2 && method === 'GET') {
       const account = w.accounts.find((a) => a.accountID === segs[1]);
       return account ? json(account) : error(404, 'NOT_FOUND', `account ${segs[1]} not found`);

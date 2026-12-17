@@ -6,6 +6,7 @@
 import { asHtml } from './html.ts';
 import type { AssetRec, ChatRec, MsgRec, SeedData } from './seed.ts';
 import type {
+  BUser,
   BAccount,
   BChat,
   BChatListItem,
@@ -208,6 +209,91 @@ export class World {
     this.emit('chat.upserted', rec.chat.id, [rec.chat.id]);
     const parent = this.parent(rec);
     if (parent) this.emit('chat.upserted', parent.chat.id, [parent.chat.id]);
+  }
+
+  // ───────────────────────── contacts, and starting a chat ─────────────────────────
+
+  /** People on an account there is no chat with yet. Invented, like everyone here; the same two on every account. */
+  private strangers(accountID: string): BUser[] {
+    return [
+      { id: `@zofia.kellerman:${accountID}`, fullName: 'Zofia Kellerman', username: 'zofia.kellerman', phoneNumber: '+14155550142', isSelf: false },
+      { id: `@wren.adler:${accountID}`, fullName: 'Wren Adler', username: 'wren.adler', email: 'wren@adler.example', isSelf: false },
+      { id: `@nobody.home:${accountID}`, fullName: 'Nobody Home', username: 'nobody.home', isSelf: false, cannotMessage: true },
+    ];
+  }
+
+  /** Everyone an account knows: the people of its chats, then those there is no chat with. */
+  private known(accountID: string): BUser[] {
+    if (!this.accounts.some((a) => a.accountID === accountID)) throw notFound(`account ${accountID}`);
+    const seen = new Map<string, BUser>();
+    for (const rec of this.chats.values()) {
+      if (rec.chat.accountID !== accountID) continue;
+      for (const u of rec.chat.participants.items) if (!u.isSelf && !seen.has(u.id)) seen.set(u.id, u);
+    }
+    for (const u of this.strangers(accountID)) if (!seen.has(u.id)) seen.set(u.id, u);
+    return [...seen.values()];
+  }
+
+  /** GET /accounts/{id}/contacts?query=: those the query is found in (name, username, phone number, email). */
+  searchContacts(accountID: string, q: Query): { items: BUser[] } {
+    const query = (q.get('query') ?? '').trim().toLowerCase();
+    if (query === '') throw new HttpError(400, 'INVALID_REQUEST', 'query is required');
+    const hit = (u: BUser): boolean => [u.fullName, u.username, u.phoneNumber, u.email].some((v) => typeof v === 'string' && v.toLowerCase().includes(query));
+    return { items: structuredClone(this.known(accountID).filter(hit)) };
+  }
+
+  /** POST /chats: a one-to-one chat (the one there is, if there is one) or a group. */
+  createChat(body: Record<string, unknown>): BChat & { chatID: string; status: 'existing' | 'created' } {
+    const { accountID, participantIDs, type } = body;
+    if (typeof accountID !== 'string' || !Array.isArray(participantIDs) || participantIDs.length === 0 || participantIDs.some((p) => typeof p !== 'string')) {
+      throw new HttpError(400, 'INVALID_REQUEST', 'accountID and participantIDs are required');
+    }
+    if (type !== 'single' && type !== 'group') throw new HttpError(400, 'INVALID_REQUEST', 'type must be single or group');
+    if (type === 'single' && participantIDs.length !== 1) throw new HttpError(400, 'INVALID_REQUEST', 'a single chat has one participant');
+    const known = this.known(accountID);
+    const people = (participantIDs as string[]).map((id) => {
+      const user = known.find((u) => u.id === id);
+      if (!user) throw notFound(`user ${id}`);
+      if (user.cannotMessage) throw new HttpError(400, 'INVALID_REQUEST', `cannot message ${id}`);
+      return user;
+    });
+    if (type === 'single') {
+      for (const rec of this.chats.values()) {
+        const c = rec.chat;
+        if (c.accountID === accountID && c.type === 'single' && c.participants.items.some((u) => u.id === people[0]!.id)) {
+          return { ...structuredClone(c), chatID: c.id, status: 'existing' };
+        }
+      }
+    }
+    const account = this.accounts.find((a) => a.accountID === accountID)!;
+    const index = this.chats.size;
+    const now = Date.now();
+    const items = [...people.map((u) => structuredClone(u)), { ...structuredClone(account.user), isSelf: true }];
+    const first = (u: BUser): string => (u.fullName ?? u.id).split(/\s+/)[0]!;
+    const chat = {
+      id: `!made-${index}:fake`,
+      accountID,
+      network: account.network,
+      title: type === 'single' ? (people[0]!.fullName ?? people[0]!.id) : people.map(first).join(', '),
+      type,
+      unreadCount: 0,
+      participants: { items, hasMore: false, total: items.length },
+      isArchived: false,
+      isMuted: false,
+      isPinned: false,
+      isLowPriority: false,
+      isMarkedUnread: false,
+      isReadOnly: false,
+      localChatID: String(1000 + index),
+      lastActivity: new Date(now).toISOString(),
+      draft: null,
+      reminder: null,
+      snooze: null,
+    } as BChat;
+    const rec: ChatRec = { chat, activityMs: now, msgs: [], sortBase: (((index * 7919) % 883) + 101) * 1_000_000, sortNext: 1 };
+    this.chats.set(chat.id, rec);
+    this.emit('chat.upserted', chat.id, [chat.id]);
+    return { ...structuredClone(chat), chatID: chat.id, status: 'created' };
   }
 
   listChats(q: Query): Page<BChatListItem> {
