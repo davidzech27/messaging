@@ -4,7 +4,7 @@
  */
 import type { Chat, Message } from '@bxs/contract';
 import { openInBeeper, remove, retry, makePrimary, toggleUnread } from './actions.ts';
-import { safeHref, shown, threadMessages, threadsOf, toRuns } from './model.ts';
+import { safeHref, shown, spanText, threadMessages, threadsOf, toRuns } from './model.ts';
 import {
   backToChatField,
   backToRow,
@@ -470,6 +470,10 @@ function holdToUnsend(message: Message, chat: Chat, neighbour: string | null): v
     return;
   }
   if (!chat.can.delete) return say(`can't unsend on ${chat.network}`, true);
+  const within = chat.can.deleteWithin;
+  if (within !== null && !message.localOnly && Date.now() - message.ts > within) {
+    return say(`${chat.network} only lets a message be unsent within ${spanText(within)} of sending it`, true);
+  }
   if (unsending.get() !== null) return;
   unsending.set(message.id);
   clearTimeout(unsendTimer);

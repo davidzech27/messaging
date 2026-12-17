@@ -94,6 +94,7 @@ accepted AND is `live` at the moment it is drained. Specifically:
   converted. Resumes if mode returns to live; otherwise expires (below).
 - If the stored mode cannot be read, core behaves as dry.
 - `BXS_FORCE_DRY=1` pins dry; `PUT /api/mode` answers `409 mode_locked`.
+- `BXS_LIVE_CHATS=id,id` limits live to those Beeper chat ids (`Status.liveChats`). A write to any other chat is accepted exactly as in dry mode, whatever the mode, and the fetch under the SDK refuses any write not addressed to a listed chat.
 
 From web's point of view the two modes differ only in `Status.mode` and the
 `localOnly` flags. Same requests, same responses, same events.
@@ -144,10 +145,27 @@ queued ──(sendAt reached, gate open)──> sending ──> sent
 - `sent` or inbound: network delete (for everyone when it is the user's own
   message, otherwise for-me), subject to `chat.can.delete`. `200` + tombstone
   (`deleted: true`, `text: ''`, `attachments: []`).
+  One of the user's own messages older than `chat.can.deleteWithin` (when that is
+  not null) is `422 unsupported`: the network would refuse it. A message that
+  exists only here (`localOnly`) has no such limit.
 
 **Edit** (`PATCH message`): own messages only, `chat.can.edit`, non-empty
 text. Editing a `queued` message just changes what will be sent. Sets `edited: true`
 except while still queued.
+
+**Text and formatting** (`Message.text`, `Message.rich`): the networks' text
+reaches core as an HTML fragment. None of it is passed on as HTML. `text` is
+always the whole message as plain text (a line per block, a list item led by
+its indent, `•` or its number, and a space; a custom emoji as its name); it is
+what previews, search, reply quotes and the message box use. `rich` is the same
+message as blocks (`para`, `heading`, `quote`, `code`, `item`) of runs, each run
+plain text with marks from a closed set (`bold`, `italic`, `strike`, `code`,
+`small`, `href`, `mention`, `emoji`). It is null when the text has no formatting,
+when the message is deleted, and for wording that exists only here. A run's
+`href` is always absolute http(s); `emoji` is a same-origin url served by core
+(`GET …/messages/:id/emoji/:n`, an image or 404). Search match positions are
+positions in `text`. Everything sent from this app is plain text, so editing a
+formatted message replaces it with plain text.
 
 **Edit history** (`Message.history`): what an edited message said before, oldest
 first. Beeper gives only a message's current wording, so core keeps the record
@@ -199,6 +217,8 @@ facts and stays out of the way; the owner will design that layer later.
   the chat read either; web does that with its own PATCH if it wants to.
 - **Draft**: stored by core, local only, never sent to Beeper, not gated.
 - Lists are ordered by `lastActivity` descending, ties by `id` ascending.
+  `lastActivity` is null for a chat nothing has ever happened in; such a chat
+  sorts after all the others (as if 0) and shows no age.
   Pinned chats are NOT floated; `pinned` is just a field.
 
 **People.** `Chat.identity` lists what the other person in a DM is known by, as
@@ -337,6 +357,7 @@ Anything not under `/api/` is the built web app (static files, SPA fallback to `
 | `BEEPER_ACCESS_TOKEN` | (none) | Bearer token from Beeper Desktop settings |
 | `BXS_WEB_DIST` | `packages/web/dist` | Built UI to serve at `/` |
 | `BXS_FORCE_DRY` | unset | `1` pins dry mode |
+| `BXS_LIVE_CHATS` | unset | comma-separated Beeper chat ids; live writes go only to these |
 | `BXS_RECONCILE_MS` | 30000 | REST reconcile interval |
 | `BXS_SEND_EXPIRY_MS` | 600000 | Outbox expiry |
 | `BXS_LOG` | `info` | `debug`, `info` or `silent` |

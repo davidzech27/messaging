@@ -1,3 +1,4 @@
+import { asHtml } from '../src/html.ts';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import BeeperDesktop from '@beeper/desktop-api';
 import { SEED } from '../src/index.ts';
@@ -230,12 +231,13 @@ describe('messages', () => {
     expect(withAttachments.filter((m) => m.type === 'FILE')).toHaveLength(1);
     for (const m of withAttachments) expect(m.attachments![0]!.srcURL).toStartWith('mxc://fake/');
 
+    // Held as Beeper holds text: an HTML fragment, so what was typed as `<img …>` is escaped.
     const hostile = messages.filter((m) => m.chatID === C.hostile).map((m) => m.text);
-    expect(hostile).toContain(SEED.hostile.html);
-    expect(hostile).toContain(SEED.hostile.emoji);
-    expect(hostile).toContain(SEED.hostile.rtl);
-    expect(hostile).toContain(SEED.hostile.url);
-    expect(hostile).toContain(SEED.hostile.multiline);
+    expect(hostile).toContain(asHtml(SEED.hostile.html));
+    expect(hostile).toContain(asHtml(SEED.hostile.emoji));
+    expect(hostile).toContain(asHtml(SEED.hostile.rtl));
+    expect(hostile).toContain(asHtml(SEED.hostile.url));
+    expect(hostile).toContain(asHtml(SEED.hostile.multiline));
     expect(hostile.some((t) => t?.length === SEED.hostile.longLength)).toBe(true);
   });
 
@@ -355,7 +357,7 @@ describe('assets and focus', () => {
     const { messages } = await rig.control.state();
     const img = messages.find((m) => m.attachments?.[0]?.type === 'img')!.attachments![0]!;
     const res = await rig.client.assets.serve({ url: img.srcURL! });
-    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(res.headers.get('content-type')).toBe('application/octet-stream'); // as Beeper Desktop: the bytes are the only witness
     const bytes = new Uint8Array(await res.arrayBuffer());
     expect([...bytes.subarray(0, 8)]).toEqual([...PNG_SIGNATURE]);
     expect(await rejection(() => rig.client.assets.serve({ url: 'mxc://fake/nope' }))).toBeInstanceOf(BeeperDesktop.NotFoundError);
@@ -368,7 +370,7 @@ describe('assets and focus', () => {
     expect(await file.exists()).toBe(true);
     expect([...new Uint8Array(await file.arrayBuffer()).subarray(0, 8)]).toEqual([...PNG_SIGNATURE]);
     const served = await rig.client.assets.serve({ url: res.srcURL! });
-    expect(served.headers.get('content-type')).toBe('image/png');
+    expect(served.headers.get('content-type')).toBe('application/octet-stream');
     expect((await rig.client.assets.download({ url: 'mxc://fake/nope' })).error).toBeString();
   });
 

@@ -4,7 +4,7 @@ import type { Core } from '../core.ts';
 import { readChat } from '../project/index.ts';
 import type { ChatRow } from '../store.ts';
 import { bad, errorText, notFound, parseJson, sleep } from '../util.ts';
-import { serveAttachment, serveAvatar, serveLinkImage, serveParticipantAvatar, serveReactionImage } from './assets.ts';
+import { serveAttachment, serveAvatar, serveEmojiImage, serveLinkImage, serveParticipantAvatar, serveReactionImage } from './assets.ts';
 import { LocalIcons } from './icons.ts';
 import { error, fromError, json } from './respond.ts';
 import { rejectReason } from './security.ts';
@@ -164,6 +164,9 @@ export class Http {
     }
     if (seg.length === 6 && e === 'attachments' && f !== undefined && method === 'GET' && /^\d{1,3}$/.test(f)) {
       return serveAttachment(core, this.chat(chatId), messageId, Number(f), request);
+    }
+    if (seg.length === 6 && e === 'emoji' && f !== undefined && method === 'GET' && /^\d{1,3}$/.test(f)) {
+      return serveEmojiImage(core, this.chat(chatId), messageId, Number(f));
     }
     if (seg.length === 6 && e === 'links' && f !== undefined && method === 'GET' && /^\d{1,3}$/.test(f)) {
       return serveLinkImage(core, this.chat(chatId), messageId, Number(f));

@@ -111,7 +111,7 @@ export class Ops {
    */
   insert<K extends OpKind>(unit: Unit, spec: OpSpec<K>): OpRow {
     const now = this.store.clock.now();
-    const mode: Mode = spec.forceLocal ? 'dry' : this.gate.mode();
+    const mode: Mode = spec.forceLocal ? 'dry' : this.gate.modeFor(spec.chatId, spec.srcChatId);
     const state: OpState = mode === 'live' ? 'queued' : 'local';
     const row = this.store.sql
       .query<OpRow, [string, string, string | null, string | null, string, string, string, number, number, number]>(

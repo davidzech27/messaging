@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { RichBlock } from '@bxs/contract';
 import {
   hintsFor,
   platformRank,
@@ -8,6 +9,7 @@ import {
   inWindow,
   keyAfter,
   linkify,
+  richLines,
   listFor,
   mergeChat,
   mergeMessages,
@@ -291,5 +293,53 @@ describe('the order of platforms', () => {
     const order = ['iMessage', 'Google Messages', 'WhatsApp', 'Signal', 'Telegram', 'Instagram', 'Facebook Messenger', 'Discord', 'Twitter', 'LinkedIn', 'Slack', 'Something New'];
     expect([...order].reverse().sort((a, b) => platformRank(a) - platformRank(b))).toEqual(order);
     expect(platformRank('SMS')).toBe(platformRank('iMessage'));
+  });
+});
+
+describe('richLines: a formatted message, cut for drawing', () => {
+  const blocks: RichBlock[] = [
+    { kind: 'para', runs: [{ text: 'read ' }, { text: 'the doc', href: 'https://example.com/doc', bold: true }, { text: ' or https://plain.example/x now' }] },
+    { kind: 'item', ordered: true, number: 3, depth: 1, runs: [{ text: 'hi ' }, { text: 'Ada', mention: true }, { text: ':parrot:', emoji: '/api/e/0' }] },
+    { kind: 'code', runs: [{ text: 'see https://not.a.link/', code: true }] },
+  ];
+  // Message.text for these blocks, as core builds it.
+  const text = 'read the doc or https://plain.example/x now\n  3. hi Ada:parrot:\nsee https://not.a.link/';
+
+  test('styles and links carry through; an address in plain words becomes a link, but not inside code', () => {
+    const [para, item, code] = richLines(blocks);
+    expect(para!.pieces.map((p) => [p.text, p.href, p.bold])).toEqual([
+      ['read ', null, false],
+      ['the doc', 'https://example.com/doc', true],
+      [' or ', null, false],
+      ['https://plain.example/x', 'https://plain.example/x', false],
+      [' now', null, false],
+    ]);
+    expect(item).toMatchObject({ kind: 'item', bullet: '3.', depth: 1 });
+    expect(item!.pieces.map((p) => [p.text, p.mention, p.emoji])).toEqual([['hi ', false, null], ['Ada', true, null], [':parrot:', false, '/api/e/0']]);
+    expect(code!.pieces).toHaveLength(1);
+    expect(code!.pieces[0]).toMatchObject({ href: null, code: true });
+    expect(para!.bullet).toBeNull();
+  });
+
+  test('a link whose address is not http(s) is not a link', () => {
+    const [line] = richLines([{ kind: 'para', runs: [{ text: 'x', href: 'javascript:alert(1)' }] }]);
+    expect(line!.pieces[0]!.href).toBeNull();
+  });
+
+  test('search marks are positions in Message.text and land on the same words here', () => {
+    const mark = (word: string): [number, number] => [text.indexOf(word), text.indexOf(word) + word.length];
+    const marked = (word: string) => richLines(blocks, [mark(word)]).flatMap((l) => l.pieces.filter((p) => p.mark).map((p) => p.text));
+    expect(marked('the doc or')).toEqual(['the doc', ' or']);
+    expect(marked('Ada')).toEqual(['Ada']);
+    expect(marked('hi A')).toEqual(['hi ', 'A']);
+    expect(marked('not.a')).toEqual(['not.a']);
+    // A custom emoji is marked whole.
+    expect(marked('parrot')).toEqual([':parrot:']);
+    // Every piece put back together is the words of the message.
+    expect(richLines(blocks, [mark('doc or https')]).map((l) => l.pieces.map((p) => p.text).join(''))).toEqual([
+      'read the doc or https://plain.example/x now',
+      'hi Ada:parrot:',
+      'see https://not.a.link/',
+    ]);
   });
 });

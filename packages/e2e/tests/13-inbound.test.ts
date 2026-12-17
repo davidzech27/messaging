@@ -41,7 +41,7 @@ describe('an inbound message', () => {
       unread: true,
       view: 'inbox',
     });
-    expect(c.event.chat.lastActivity).toBeGreaterThan(before.lastActivity);
+    expect(c.event.chat.lastActivity).toBeGreaterThan(before.lastActivity ?? 0);
     expect(c.event.chat.rev).toBeGreaterThan(before.rev);
 
     // Reads agree, and the chat is now first in the inbox.

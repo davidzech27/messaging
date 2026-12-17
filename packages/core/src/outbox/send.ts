@@ -6,6 +6,7 @@ import type { Hold, Ingest } from '../sync/ingest.ts';
 import { parseTs, sleep } from '../util.ts';
 import { MAX_ATTEMPTS } from './drain.ts';
 import type { OpRow, Ops } from './ops.ts';
+import { plainText } from '../project/rich.ts';
 
 /** How long to keep asking Beeper what became of a pendingMessageID before leaving it to reconcile. */
 const RESOLVE_MS = 30_000;
@@ -204,7 +205,7 @@ export class Sender {
   // ── echo matching without ids ──
 
   private looksLikeEcho(row: MessageRow, message: BMessage): boolean {
-    if ((message.text ?? '').trim() !== (row.text ?? '').trim()) return false;
+    if (plainText(message.text).trim() !== (row.text ?? '').trim()) return false;
     const ts = parseTs(message.timestamp);
     return ts === 0 || ts >= (row.send_started_at ?? row.ts) - ECHO_SKEW_MS;
   }

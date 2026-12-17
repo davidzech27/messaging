@@ -55,6 +55,11 @@ export interface ChatCan {
   react: boolean;
   edit: boolean;
   delete: boolean;
+  /**
+   * How long (milliseconds) after it was sent one of the user's own messages can still be unsent for everyone.
+   * null when the network sets no limit that is known. (iMessage: two minutes, which is Apple's rule.)
+   */
+  deleteWithin: number | null;
 }
 
 export interface Participant {
@@ -101,8 +106,11 @@ export interface Chat {
    */
   identity: string[];
   view: View;
-  /** Sort key for lists: most recent first. */
-  lastActivity: Ms;
+  /**
+   * Sort key for lists: most recent first. Null for a chat nothing has ever happened in
+   * (a workspace channel never used, say): it sorts after every other chat and shows no age.
+   */
+  lastActivity: Ms | null;
   preview: ChatPreview | null;
   unreadCount: number;
   /** True if unreadCount > 0 OR the chat was explicitly marked unread. Use this for styling. */
@@ -195,6 +203,33 @@ export interface Reaction {
  */
 export type Delivery = 'queued' | 'sending' | 'sent' | 'failed';
 
+/**
+ * A stretch of a message's text and how it was written. Only `text` is always there; a mark that
+ * does not apply is absent. Core reads these out of what the network sent; none of it is HTML.
+ */
+export interface RichRun {
+  /** Plain text. A line break inside a block is `\n`. */
+  text: string;
+  bold?: true;
+  italic?: true;
+  strike?: true;
+  /** Fixed-width: code. */
+  code?: true;
+  /** Superscript, subscript or small print: drawn smaller. */
+  small?: true;
+  /** An absolute http(s) address: the text is a link to it. */
+  href?: string;
+  /** The text is the name of a person the message names. */
+  mention?: true;
+  /** A custom emoji: the same-origin GET url of its picture, served by core. `text` is its name, to show if the picture cannot be. */
+  emoji?: string;
+}
+
+/** One block of a formatted message, top to bottom. A list is its items, each a block of its own. */
+export type RichBlock =
+  | { kind: 'para' | 'heading' | 'quote' | 'code'; runs: RichRun[] }
+  | { kind: 'item'; ordered: boolean; /** Its number in an ordered list; counts from 1 in any list. */ number: number; /** 0 for a top-level list. */ depth: number; runs: RichRun[] };
+
 export interface Message {
   /**
    * Stable for the life of the message. For messages composed in this app it is
@@ -212,8 +247,18 @@ export interface Message {
   sortKey: string;
   ts: Ms;
   sender: { id: string; name: string; isMe: boolean };
-  /** '' when there is no text. */
+  /**
+   * The message as plain text: '' when there is none. Always complete, whatever `rich` is: it is
+   * what a preview, a search, a reply's quote and the message box (on edit) use.
+   */
   text: string;
+  /**
+   * The same message with its formatting, when it has any: links whose words are not their address,
+   * bold, lists, quotes, people named, custom emoji. null when the text is all there is to it
+   * (most messages), when the message is deleted, and for wording that exists only here (an
+   * unsent message, an edit not yet confirmed). When not null, draw this instead of `text`.
+   */
+  rich: RichBlock[] | null;
   /** 'notice' = system/state line ("X joined"); render muted. */
   kind: 'text' | 'media' | 'notice';
   attachments: Attachment[];
@@ -270,6 +315,11 @@ export interface Status {
   mode: Mode;
   /** True when the environment forces dry mode; PUT /api/mode will 409. */
   modeLocked: boolean;
+  /**
+   * null = live mode writes to any chat. A list = live mode only writes to these Beeper chat ids
+   * (BXS_LIVE_CHATS); every other chat behaves as dry-run whatever the mode.
+   */
+  liveChats: string[] | null;
   beeper: {
     /** 'down' = REST unreachable or unauthorized. Writes stay queued. */
     state: 'connected' | 'connecting' | 'down';

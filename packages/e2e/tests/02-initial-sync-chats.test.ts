@@ -38,7 +38,8 @@ describe('§5 views after the initial sync', () => {
       const items = await api.allChats(view);
       for (let i = 1; i < items.length; i++) {
         const [a, b] = [items[i - 1]!, items[i]!];
-        const inOrder = a.lastActivity > b.lastActivity || (a.lastActivity === b.lastActivity && a.id < b.id);
+        const [at, bt] = [a.lastActivity ?? 0, b.lastActivity ?? 0];
+        const inOrder = at > bt || (at === bt && a.id < b.id);
         expect(inOrder, `${view}[${i - 1}] (${a.title}, ${a.lastActivity}) before ${view}[${i}] (${b.title}, ${b.lastActivity})`).toBe(true);
       }
     }
@@ -151,10 +152,10 @@ describe('Chat fields mirror Beeper', () => {
   test('ChatCan: "treat >= 1 as allowed"; isReadOnly → cannot send; absent capabilities → everything allowed', async () => {
     const r = await rig();
     const can = async (beeperId: string) => (await r.api.chat(await r.chatId(beeperId))).can;
-    const everything = { send: true, reply: true, react: true, edit: true, delete: true };
+    const everything = { send: true, reply: true, react: true, edit: true, delete: true, deleteWithin: null };
     expect(await can(C.plain)).toEqual(everything); // levels 2
     expect(await can(C.quiet.ottoline)).toEqual(everything); // levels 1 ("partially supported")
-    expect(await can(C.pinned)).toEqual(everything); // no capabilities object at all
+    expect(await can(C.pinned)).toEqual({ ...everything, deleteWithin: 120_000 }); // no capabilities object at all; it is iMessage, where Apple allows an unsend for two minutes
     expect(await can(C.noEditNoReact)).toMatchObject({ send: true, edit: false, react: false });
     expect((await can(C.readOnly)).send).toBe(false);
   });

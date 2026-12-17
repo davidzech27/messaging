@@ -1,5 +1,5 @@
 /** Pure rules over contract objects. No DOM, no signals, no I/O. */
-import type { Chat, Message, Ms, Participant, Status, View } from '@bxs/contract';
+import type { Chat, Message, Ms, Participant, RichBlock, Status, View } from '@bxs/contract';
 
 // ───────────────────────────── The rev rule ─────────────────────────────
 
@@ -25,9 +25,9 @@ export function mergeChat(held: Chat | undefined, incoming: Chat): Chat {
 
 type ListKey = Pick<Chat, 'lastActivity' | 'id'>;
 
-/** lastActivity descending, ties by id ascending. */
+/** lastActivity descending (a chat with none comes last), ties by id ascending. */
 export function compareChats(a: ListKey, b: ListKey): number {
-  return b.lastActivity - a.lastActivity || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return (b.lastActivity ?? 0) - (a.lastActivity ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
 /**
@@ -271,6 +271,12 @@ export function initials(title: string): string {
 }
 
 /** What a chat row says under the name: the draft if there is one, else who said what last. */
+/** `2 minutes`, `1 hour`, `24 hours`: a window in the largest unit that divides it. */
+export function spanText(ms: number): string {
+  const [n, unit] = ms % 3_600_000 === 0 ? [ms / 3_600_000, 'hour'] : ms % 60_000 === 0 ? [ms / 60_000, 'minute'] : [Math.round(ms / 1000), 'second'];
+  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+}
+
 export function previewLine(chat: Chat): string {
   if (chat.draft) return `Draft: ${oneLine(chat.draft)}`;
   // Several unread: how many matters more than what the last one said.
@@ -303,6 +309,84 @@ export function linkify(text: string): Segment[] {
   return out;
 }
 
+/** A stretch of a formatted message as it is drawn: one style, one link or none, matched by a search or not. */
+export interface RichPiece {
+  text: string;
+  href: string | null;
+  mark: boolean;
+  bold: boolean;
+  italic: boolean;
+  strike: boolean;
+  code: boolean;
+  small: boolean;
+  mention: boolean;
+  /** A custom emoji's picture; `text` is its name. */
+  emoji: string | null;
+}
+
+export interface RichLine {
+  kind: RichBlock['kind'];
+  /** What stands before a list item: `•` or `3.`. null for every other block. */
+  bullet: string | null;
+  depth: number;
+  pieces: RichPiece[];
+}
+
+/** What stands before a list item in the message's plain text, and so in what a search counts positions in. */
+const bulletOf = (block: RichBlock): string | null => (block.kind === 'item' ? (block.ordered ? `${block.number}.` : '•') : null);
+
+/**
+ * A formatted message, block by block, cut where styles, links and search marks begin and end.
+ * `marks` are ranges in Message.text, which core builds from the same blocks: a line per block,
+ * a list item led by its indent, its bullet and a space. An address written out in plain words
+ * becomes a link here, as it does in a message with no formatting.
+ */
+export function richLines(blocks: readonly RichBlock[], marks: ReadonlyArray<readonly [number, number]> = []): RichLine[] {
+  const lines: RichLine[] = [];
+  let at = 0;
+  for (const block of blocks) {
+    const bullet = bulletOf(block);
+    const depth = block.kind === 'item' ? block.depth : 0;
+    if (bullet !== null) at += depth * 2 + bullet.length + 1;
+    const pieces: RichPiece[] = [];
+    for (const run of block.runs) {
+      const style = {
+        bold: run.bold === true,
+        italic: run.italic === true,
+        strike: run.strike === true,
+        code: run.code === true,
+        small: run.small === true,
+        mention: run.mention === true,
+        emoji: run.emoji ?? null,
+      };
+      const fixed = run.href !== undefined || style.mention || style.emoji !== null || style.code || block.kind === 'code';
+      const segments: Segment[] = fixed ? [{ text: run.text, href: run.href !== undefined ? safeHref(run.href) : null }] : linkify(run.text);
+      for (const segment of segments) {
+        const end = at + segment.text.length;
+        let i = at;
+        const cut = (to: number, mark: boolean) => {
+          if (to > i) pieces.push({ text: segment.text.slice(i - at, to - at), href: segment.href, mark, ...style });
+          i = Math.max(i, to);
+        };
+        // A custom emoji is one thing: it is marked whole or not at all.
+        if (style.emoji !== null) cut(end, marks.some(([from, to]) => from < end && to > at));
+        else {
+          for (const [from, to] of marks) {
+            if (to <= i || from >= end) continue;
+            cut(from, false);
+            cut(Math.min(to, end), true);
+          }
+          cut(end, false);
+        }
+        at = end;
+      }
+    }
+    lines.push({ kind: block.kind, bullet, depth, pieces });
+    at += 1; // the line break between blocks
+  }
+  return lines;
+}
+
 /** An absolute http(s) URL, or null. Keeps `javascript:` and friends out of href and window.open. */
 export function safeHref(url: string, base?: string): string | null {
   try {
@@ -321,7 +405,14 @@ export function statusText(status: Status | null, coreDown: boolean): string {
   if (coreDown || (status !== null && status.beeper.state !== 'connected')) parts.push('offline');
   else if (status?.sync.state === 'initial') parts.push('syncing');
   if (status?.mode === 'dry') parts.push('dry');
+  else if (status?.liveChats) parts.push(`live in ${status.liveChats.length} ${status.liveChats.length === 1 ? 'chat' : 'chats'}, dry elsewhere`);
   return parts.join(' · ');
+}
+
+/** Would a write to this chat stay on this machine (dry mode, or live with the chat off the allowlist)? */
+export function staysLocal(status: Status | null, chatId: string): boolean {
+  if (status?.mode !== 'live') return true;
+  return status.liveChats != null && !status.liveChats.includes(chatId);
 }
 
 export type Command = 'live' | 'dry' | 'reset';

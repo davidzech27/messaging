@@ -18,6 +18,7 @@ const status = () => ({
   contract: 1,
   mode: 'dry',
   modeLocked: false,
+  liveChats: null,
   beeper: { state: 'down', live: false, version: null, error: 'stub: no Beeper' },
   sync: { state: 'initial', lastReconcileAt: null },
   pending: { queued: 0, failed: 0 },

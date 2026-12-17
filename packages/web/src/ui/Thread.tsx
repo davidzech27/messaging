@@ -1,5 +1,5 @@
 import { createEffect, createMemo, For, onSettled, Show, untrack } from 'solid-js';
-import { fuzzyMatch, fuzzyQuery, type Attachment, type Chat, type LinkPreview, type Message } from '@bxs/contract';
+import { fuzzyMatch, fuzzyQuery, type Attachment, type Chat, type LinkPreview, type Message, type RichBlock } from '@bxs/contract';
 import { api } from '../api.ts';
 import {
   compareMessages,
@@ -7,6 +7,8 @@ import {
   linkify,
   oneLine,
   memberLine,
+  richLines,
+  type RichPiece,
   reachLine,
   safeHref,
   safeImage,
@@ -752,7 +754,7 @@ function MessageRow(props: RowProps) {
             <div class="text">{props.message.sender.isMe ? 'You' : props.message.sender.name || 'They'} unsent a message</div>
           </Show>
           <Show when={text() !== null}>
-            <Text text={text() ?? ''} marks={props.marks} />
+            <Text text={text() ?? ''} rich={props.message.rich} marks={props.marks} />
           </Show>
           <For each={files()} keyed={false}>
             {(a) => <FileLine attachment={a()} />}
@@ -831,7 +833,58 @@ function pieces(text: string, marks: ReadonlyArray<[number, number]>): Piece[] {
 }
 
 /** Network text goes in as text nodes. http(s) URLs become links, built as elements; what a search matched is marked. */
-function Text(props: { text: string; marks?: Array<[number, number]> }) {
+function Text(props: { text: string; rich?: RichBlock[] | null; marks?: Array<[number, number]> }) {
+  return (
+    <Show when={props.rich} fallback={<PlainText text={props.text} marks={props.marks} />}>
+      {(rich) => <RichText blocks={rich()} marks={props.marks} />}
+    </Show>
+  );
+}
+
+/**
+ * A message the network formatted: paragraphs, lists, quotes, headings, code, and within them bold,
+ * italics, links, people named and custom emoji. Core has already read the network's markup into
+ * plain runs; every word here goes in as a text node and every element is built here.
+ */
+function RichText(props: { blocks: RichBlock[]; marks?: Array<[number, number]> }) {
+  return (
+    <div class="text rich" dir="auto">
+      <For each={richLines(props.blocks, props.marks ?? [])} keyed={false}>
+        {(line) => (
+          <div class={['rb', line().kind]} style={line().depth > 0 ? { 'margin-inline-start': `${line().depth * 18}px` } : undefined}>
+            <Show when={line().bullet}>{(bullet) => <span class="bullet">{bullet()}</span>}</Show>
+            <span class="words">
+              <For each={line().pieces} keyed={false}>{(piece) => <RichWords piece={piece()} />}</For>
+            </span>
+          </div>
+        )}
+      </For>
+    </div>
+  );
+}
+
+function RichWords(props: { piece: RichPiece }) {
+  const p = (): RichPiece => props.piece;
+  const picture = (): string | null => (p().emoji === null ? null : safeImage(p().emoji, location.href));
+  const words = (): unknown => (p().mark ? <mark>{p().text}</mark> : p().text);
+  const styled = (): unknown => (
+    <Show when={picture()} fallback={<span class={{ b: p().bold, i: p().italic, s: p().strike, code: p().code, small: p().small, mention: p().mention }}>{words() as never}</span>}>
+      {(src) => <img class={['emoji', { marked: p().mark }]} src={src()} alt={p().text} title={p().text} draggable={false} />}
+    </Show>
+  );
+  return (
+    <Show when={p().href} fallback={styled() as never}>
+      {(href) => (
+        <a href={href()} target="_blank" rel="noopener noreferrer">
+          {styled() as never}
+        </a>
+      )}
+    </Show>
+  );
+}
+
+/** Network text goes in as text nodes. http(s) URLs become links, built as elements; what a search matched is marked. */
+function PlainText(props: { text: string; marks?: Array<[number, number]> }) {
   return (
     <div class="text" dir="auto">
       <For each={pieces(props.text, props.marks ?? [])} keyed={false}>

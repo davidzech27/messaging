@@ -5,7 +5,7 @@
 import { localMessageId, sameReaction } from '@bxs/contract';
 import type { Chat, ChatPatch, Message, Mode, Status } from '@bxs/contract';
 import { api, ApiError } from './api.ts';
-import { keyAfter, oneLine, unsendable, type Sent } from './model.ts';
+import { keyAfter, oneLine, staysLocal, unsendable, type Sent } from './model.ts';
 import {
   applyChats,
   applyMessages,
@@ -242,6 +242,7 @@ export function send(chat: Chat, text: string, reply: Message | null): void {
     ts: sentAt,
     sender: mine?.sender ?? { id: '', name: '', isMe: true },
     text,
+    rich: null,
     kind: 'text',
     attachments: [],
     links: [],
@@ -255,7 +256,7 @@ export function send(chat: Chat, text: string, reply: Message | null): void {
     error: null,
     sendAt: sentAt + (status.get()?.settings.undoSendMs ?? 0),
     seen: false,
-    localOnly: status.get()?.mode !== 'live',
+    localOnly: staysLocal(status.get(), chat.id),
     network: null,
   };
   pinned.current = true;
@@ -340,7 +341,7 @@ export function saveEdit(message: Message, text: string): void {
   void change(
     message,
     // What a sent message said before stays on record; one still waiting to leave is simply reworded.
-    (m) => (m.delivery === 'queued' ? { text } : { text, edited: true, history: [...m.history, m.text] }),
+    (m) => (m.delivery === 'queued' ? { text, rich: null } : { text, rich: null, edited: true, history: [...m.history, m.text] }),
     (m) => api.edit(m.chatId, m.id, text),
   );
 }
@@ -374,7 +375,7 @@ export function remove(message: Message): void {
   acted(message.chatId, message.id);
   void change(
     message,
-    (m) => (cancels(m) ? null : { deleted: true, text: '', attachments: [], links: [], reactions: [], history: [], edited: false }),
+    (m) => (cancels(m) ? null : { deleted: true, text: '', rich: null, attachments: [], links: [], reactions: [], history: [], edited: false }),
     (m) => api.remove(m.chatId, m.id),
   );
 }

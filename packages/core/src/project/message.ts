@@ -5,6 +5,7 @@ import { type OpRow, type Ops, payloadOf } from '../outbox/ops.ts';
 import type { MessageRow, Store, Unit } from '../store.ts';
 import { parseJson, singleLine, webDomain } from '../util.ts';
 import { sendTarget } from './chat.ts';
+import { isPlain, parseRich, plainOf, plainText } from './rich.ts';
 
 const MEDIA_TYPES = new Set(['IMAGE', 'VIDEO', 'VOICE', 'AUDIO', 'FILE', 'STICKER']);
 /** Synthetic participant for reactions that exist only as an overlay. */
@@ -31,6 +32,10 @@ export function reactionImageUrl(listId: string, messageId: string, key: string)
   return `/api/chats/${encodeURIComponent(listId)}/messages/${encodeURIComponent(messageId)}/reactions/${encodeURIComponent(key)}`;
 }
 
+export function emojiImageUrl(listId: string, messageId: string, index: number): string {
+  return `/api/chats/${encodeURIComponent(listId)}/messages/${encodeURIComponent(messageId)}/emoji/${index}`;
+}
+
 export function linkImageUrl(listId: string, messageId: string, index: number): string {
   return `/api/chats/${encodeURIComponent(listId)}/messages/${encodeURIComponent(messageId)}/links/${index}`;
 }
@@ -45,8 +50,8 @@ function linksOf(raw: BMessage | null, listId: string, messageId: string): LinkP
     if (!domain || out.length >= MAX_LINKS) continue;
     out.push({
       url: link.url as string,
-      title: singleLine(link.title || domain, 200),
-      summary: link.summary ? singleLine(link.summary, 300) : null,
+      title: singleLine(plainText(link.title) || domain, 200),
+      summary: link.summary ? singleLine(plainText(link.summary), 300) || null : null,
       domain: webDomain(link.originalURL) ?? domain,
       image: link.img ? linkImageUrl(listId, messageId, i) : null,
     });
@@ -109,7 +114,7 @@ function shown(op: OpRow, raw: BMessage | null, isSelf: (id: string) => boolean)
   if (!raw) return false;
   switch (op.kind) {
     case 'edit':
-      return (raw.text ?? '') === payloadOf(op, 'edit').text;
+      return plainText(raw.text).trim() === payloadOf(op, 'edit').text.trim();
     case 'delete':
       return raw.isDeleted === true;
     case 'react': {
@@ -144,7 +149,9 @@ export function projectMessage(ctx: MessageContext, unit: Unit, row: MessageRow)
   }
 
   const isMe = row.is_me === 1;
-  const mirrored = raw ? (raw.text ?? '') : (row.text ?? '');
+  // What Beeper holds is an HTML fragment; what was typed here and has not come back yet is plain text.
+  const parsed = raw?.text ? parseRich(raw.text, (index) => emojiImageUrl(listId, row.id, index)).blocks : null;
+  const mirrored = raw ? (parsed ? plainOf(parsed) : '') : (row.text ?? '');
   let text = mirrored;
   let edited = Boolean(raw?.editedTimestamp);
   let deleted = raw?.isDeleted === true;
@@ -192,6 +199,8 @@ export function projectMessage(ctx: MessageContext, unit: Unit, row: MessageRow)
       isMe,
     },
     text: deleted ? '' : text,
+    // Formatting belongs to the wording Beeper holds: an edit laid over it is plain until it comes back.
+    rich: !deleted && parsed && text === mirrored && !isPlain(parsed) ? parsed : null,
     kind: raw?.type === 'NOTICE' ? 'notice' : attachments.length > 0 || MEDIA_TYPES.has(raw?.type ?? '') ? 'media' : 'text',
     attachments,
     links: deleted ? [] : linksOf(raw, listId, row.id),
@@ -257,7 +266,7 @@ function replyOf(ctx: MessageContext, row: MessageRow, raw: BMessage | null, lis
  * and, while an edit made here is still laid over the mirror, the mirror's own.
  */
 function historyOf(row: MessageRow, mirrored: string, text: string): string[] {
-  const versions = parseJson<string[]>(row.versions) ?? [];
+  const versions = (parseJson<string[]>(row.versions) ?? []).map((was) => plainText(was));
   const pending = mirrored !== text && mirrored !== '' && versions[versions.length - 1] !== mirrored;
   return pending ? [...versions, mirrored] : versions;
 }

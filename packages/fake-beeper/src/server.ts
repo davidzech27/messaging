@@ -433,16 +433,19 @@ export class FakeServer {
     if (!url) throw new HttpError(400, 'INVALID_REQUEST', 'url is required');
     if (url.startsWith('file://') && this.tmp && url.slice('file://'.length).startsWith(`${this.tmp}/`)) {
       const file = Bun.file(url.slice('file://'.length));
-      const isPng = file.name?.endsWith('.png') ?? false;
-      return new Response(file, { headers: { 'content-type': isPng ? 'image/png' : 'application/octet-stream' } });
+      return new Response(file, { headers: BARE });
     }
     const found = this.assetBytes(url);
     if (!found) throw new HttpError(404, 'NOT_FOUND', `asset ${url} not found`);
-    return new Response(found.bytes, {
-      headers: { 'content-type': found.mime, 'content-length': String(found.bytes.length), 'content-disposition': `inline; filename="${found.fileName}"` },
-    });
+    return new Response(found.bytes, { headers: { ...BARE, 'content-length': String(found.bytes.length) } });
   }
 }
+
+/**
+ * Beeper Desktop 4.3 answers /v1/assets/serve with the bytes and no usable type: a client has
+ * to tell what it was given from the bytes, or from what the message said about the attachment.
+ */
+const BARE = { 'content-type': 'application/octet-stream' } as const;
 
 function validateConfigPatch(patch: Body): string | null {
   const bools = ['down', 'dropEvents', 'omitEntries', 'eventBeforeResponse', 'failWrites'] as const;

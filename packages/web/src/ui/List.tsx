@@ -89,7 +89,7 @@ function ChatRow(props: { chat: Chat; hint?: { network: string; handle: string |
   // Someone on several platforms: the line under the name says which one what was said last is on (and the handle, if they have two chats there).
   const first = () => ({
     preview: previewLine(newest()),
-    ago: ago(newest().lastActivity, now.get()),
+    ago: newest().lastActivity === null ? '' : ago(newest().lastActivity!, now.get()),
     via: all().length > 1 ? { network: newest().network, handle: all().some((o) => o.id !== newest().id && o.network === newest().network) ? newest().handle : null } : null,
   });
   return (

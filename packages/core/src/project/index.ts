@@ -100,7 +100,7 @@ export class Projector {
     const seq = store.nextSeq();
     store.sql
       .query('UPDATE chats SET proj = ?, rev = ?, view = ?, last_activity = ?, search_text = ? WHERE id = ?')
-      .run(json, seq, body.view, body.lastActivity, searchText, id);
+      .run(json, seq, body.view, body.lastActivity ?? 0, searchText, id);
     unit.events.push({ type: 'chat.upserted', seq, chat: { ...body, rev: seq } });
   }
 

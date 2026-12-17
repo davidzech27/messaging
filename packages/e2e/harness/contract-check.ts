@@ -49,6 +49,11 @@ const count: Spec = (v, p, out) => {
 const ms: Spec = (v, p, out) => {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 1e11) out.push(`${p}: expected epoch milliseconds, got ${show(v)}`);
 };
+/** ChatCan.deleteWithin: a length of time in milliseconds, not a moment. */
+const span: Spec = (v, p, out) => {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v <= 0) out.push(`${p}: expected a positive whole number of milliseconds, got ${show(v)}`);
+};
+
 /** Settings.undoSendMs: "Range 0–60000". */
 const undoMs: Spec = (v, p, out) => {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > 60000) out.push(`${p}: expected an integer in 0–60000, got ${show(v)}`);
@@ -87,7 +92,7 @@ const obj =
 const attachmentKind = literal('image', 'video', 'audio', 'file');
 
 const chatPreview = obj({ text: str, media: nullable(attachmentKind), senderName: str, isMe: bool, ts: ms });
-const chatCan = obj({ send: bool, reply: bool, react: bool, edit: bool, delete: bool });
+const chatCan = obj({ send: bool, reply: bool, react: bool, edit: bool, delete: bool, deleteWithin: nullable(span) });
 const chatFace = obj({ name: str, avatar: nullable(str) });
 const participant = obj({ id: nonEmptyStr, name: str, isMe: bool, avatar: nullable(str), chatId: nullable(nonEmptyStr) });
 
@@ -104,7 +109,7 @@ const chat = obj({
   notes: str,
   labels: arr(nonEmptyStr),
   view: literal('inbox', 'archive', 'low'),
-  lastActivity: ms,
+  lastActivity: nullable(ms),
   preview: nullable(chatPreview),
   unreadCount: count,
   unread: bool,
@@ -133,6 +138,30 @@ const reactor = obj({ name: nonEmptyStr, avatar: nullable(nonEmptyStr), isMe: bo
 const reaction = obj({ key: nonEmptyStr, count, mine: bool, by: arr(reactor), image: nullable(nonEmptyStr) });
 const linkPreview = obj({ url: nonEmptyStr, title: nonEmptyStr, summary: nullable(nonEmptyStr), domain: nonEmptyStr, image: nullable(nonEmptyStr) });
 
+/** RichRun: `text` always; a mark is `true` or absent, never false or null; href is absolute http(s); emoji is a same-origin path. */
+const richRun: Spec = (v, p, out) => {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return void out.push(`${p}: expected object, got ${show(v)}`);
+  const run = v as Record<string, unknown>;
+  if (typeof run.text !== 'string' || run.text === '') out.push(`${p}.text: expected non-empty string, got ${show(run.text)}`);
+  for (const [k, value] of Object.entries(run)) {
+    if (k === 'text') continue;
+    if (['bold', 'italic', 'strike', 'code', 'small', 'mention'].includes(k)) {
+      if (value !== true) out.push(`${p}.${k}: a mark is true or absent, got ${show(value)}`);
+    } else if (k === 'href') {
+      if (typeof value !== 'string' || !/^https?:\/\//.test(value)) out.push(`${p}.href: expected an absolute http(s) url, got ${show(value)}`);
+    } else if (k === 'emoji') {
+      if (typeof value !== 'string' || !value.startsWith('/api/')) out.push(`${p}.emoji: expected a same-origin url served by core, got ${show(value)}`);
+    } else out.push(`${p}.${k}: unexpected key, not in the contract type`);
+  }
+};
+const richBlock: Spec = (v, p, out) => {
+  const kind = (v as { kind?: unknown } | null)?.kind;
+  if (kind === 'item') obj({ kind: literal('item'), ordered: bool, number: count, depth: count, runs: arr(richRun) })(v, p, out);
+  else obj({ kind: literal('para', 'heading', 'quote', 'code'), runs: arr(richRun) })(v, p, out);
+  const runs = (v as { runs?: unknown } | null)?.runs;
+  if (Array.isArray(runs) && runs.length === 0) out.push(`${p}.runs: a block with nothing in it`);
+};
+
 const message = obj({
   id: nonEmptyStr,
   chatId: nonEmptyStr,
@@ -141,6 +170,7 @@ const message = obj({
   ts: ms,
   sender: obj({ id: str, name: str, isMe: bool }),
   text: str,
+  rich: nullable(arr(richBlock)),
   kind: literal('text', 'media', 'notice'),
   attachments: arr(attachment),
   links: arr(linkPreview),
@@ -162,6 +192,7 @@ const status = obj({
   contract: num,
   mode: literal('dry', 'live'),
   modeLocked: bool,
+  liveChats: nullable(arr(str)),
   beeper: obj({ state: literal('connected', 'connecting', 'down'), live: bool, version: nullable(str), error: nullable(str) }),
   sync: obj({ state: literal('initial', 'idle', 'reconciling'), lastReconcileAt: nullable(ms) }),
   pending: obj({ queued: count, failed: count }),
@@ -205,6 +236,8 @@ function messageInvariants(m: Message, p: string, out: string[], ctx: CheckConte
   if (m.kind !== 'notice' && m.delivery !== null && !m.sender.isMe) out.push(`${p}.delivery: ${show(m.delivery)} on a message that is not the user's (inbound must be null)`);
   if (m.kind !== 'notice' && m.delivery === null && m.sender.isMe) out.push(`${p}.delivery: null on the user's own message`);
   if (m.replyToText !== null && m.replyToId === null) out.push(`${p}.replyToText: set without replyToId`);
+  if (m.deleted && m.rich !== null) out.push(`${p}.rich: a deleted message carries formatting`);
+  if (m.rich !== null && m.rich.length === 0) out.push(`${p}.rich: [] (no formatting is null)`);
   if (m.deleted && m.links.length > 0) out.push(`${p}.links: a deleted message carries link previews`);
   for (const [i, l] of m.links.entries()) if (!/^https?:\/\//.test(l.url)) out.push(`${p}.links[${i}].url: not an http(s) url`);
   if (m.seen && !m.sender.isMe) out.push(`${p}.seen: true on a message that is not the user's own`);

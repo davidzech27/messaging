@@ -146,6 +146,7 @@ export class MockCore {
       contract: CONTRACT_VERSION,
       mode: this.mode,
       modeLocked: false,
+      liveChats: null,
       beeper: { state: 'connected', live: true, version: 'mock', error: null },
       sync: { state: 'idle', lastReconcileAt: Date.now() },
       pending: {
@@ -318,7 +319,7 @@ export class MockCore {
     const last = items[items.length - 1];
     const page: ChatsPage = {
       items,
-      nextCursor: all.length > limit && last ? `${last.lastActivity}|${encodeURIComponent(last.id)}` : null,
+      nextCursor: all.length > limit && last ? `${last.lastActivity ?? 0}|${encodeURIComponent(last.id)}` : null,
       seq: this.seq,
       people: this.alongside(items),
     };
@@ -431,6 +432,7 @@ export class MockCore {
       message.edited = true;
     }
     message.text = text;
+    message.rich = null;
     this.commitMessage(message);
     this.refreshPreview(chat);
     this.commitChat(chat);
@@ -450,7 +452,7 @@ export class MockCore {
     }
     if (!chat.can.delete) return fail(422, 'unsupported', `${chat.network} chat does not allow deleting`);
     this.touchMessage(message);
-    Object.assign(message, { deleted: true, edited: false, text: '', attachments: [], links: [], reactions: [], history: [] });
+    Object.assign(message, { deleted: true, edited: false, text: '', rich: null, attachments: [], links: [], reactions: [], history: [] });
     this.commitMessage(message);
     this.refreshPreview(chat);
     this.commitChat(chat);

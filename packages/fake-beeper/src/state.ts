@@ -3,6 +3,7 @@
  * and the control API perform on them. No HTTP in here; `server.ts` maps
  * requests onto these methods and turns `HttpError` into error responses.
  */
+import { asHtml } from './html.ts';
 import type { AssetRec, ChatRec, MsgRec, SeedData } from './seed.ts';
 import type {
   BAccount,
@@ -405,7 +406,7 @@ export class World {
       isSender: true,
       isUnread: false,
       type: 'TEXT',
-      text,
+      text: asHtml(text),
       sendStatus: { status: 'PENDING', timestamp: new Date(now).toISOString() },
     };
     if (typeof body.replyToMessageID === 'string') msg.linkedMessageID = body.replyToMessageID;
@@ -463,7 +464,7 @@ export class World {
     if (m.msg.sendStatus?.status !== 'SUCCESS') throw bad('message has not been sent');
     const level = rec.chat.capabilities?.edit;
     if (level !== undefined && level < 1) throw bad('this chat does not support editing');
-    m.msg.text = body.text;
+    m.msg.text = asHtml(body.text);
     m.msg.editedTimestamp = new Date().toISOString();
     this.emit('message.upserted', rec.chat.id, [m.msg.id], [structuredClone(m.msg)]);
     if (rec.msgs.filter((x) => x.listed).at(-1) === m) this.chatChanged(rec);
@@ -715,7 +716,7 @@ export class World {
       isUnread: true,
       type: 'TEXT',
     };
-    if (req.text !== '') msg.text = req.text;
+    if (req.text !== '') msg.text = asHtml(req.text);
     if (req.attachment) {
       const name = `inbound-${++this.nextAsset}`;
       const url = `mxc://fake/${name}`;

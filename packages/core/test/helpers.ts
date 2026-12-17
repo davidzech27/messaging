@@ -212,7 +212,7 @@ export class StubBeeper implements BeeperPort {
       sortKey: '',
       timestamp: new Date().toISOString(),
       isSender: true,
-      text,
+      text: asBeeperHolds(text),
       type: 'TEXT',
       sendStatus: { status: 'PENDING' },
     };
@@ -246,7 +246,7 @@ export class StubBeeper implements BeeperPort {
   async editMessage(chatId: string, messageId: string, text: string) {
     this.write('editMessage', chatId, messageId, text);
     const message = this.find(chatId, messageId);
-    message.text = text;
+    message.text = asBeeperHolds(text);
     message.editedTimestamp = new Date().toISOString();
     return structuredClone(message);
   }
@@ -314,12 +314,17 @@ export const testConfig = (extra: Partial<Config> = {}): Config => ({
   beeperToken: 'test',
   webDist: '/nonexistent-bxs-web-dist',
   iconsDir: '/nonexistent-bxs-icons',
+  beeperMediaDir: '/nonexistent-bxs-media',
   forceDry: false,
+  liveChats: null,
   reconcileMs: 3_600_000,
   sendExpiryMs: 600_000,
   logLevel: 'silent',
   ...extra,
 });
+
+/** Beeper Desktop hands text back as an HTML fragment: what was sent as `a & b` is held as `a &amp; b`. */
+export const asBeeperHolds = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export interface Rig {
   core: Core;

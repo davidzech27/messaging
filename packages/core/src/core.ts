@@ -34,7 +34,7 @@ const MAX_UNDO_MS = 60_000;
 
 /** Everything except HTTP: the store, the Beeper connection, the outbox, and the operations the routes call. */
 /** Bump whenever the shape of a projected Chat or Message changes. */
-const PROJECTION_SHAPE = '9';
+const PROJECTION_SHAPE = '13';
 
 export class Core {
   readonly store: Store;
@@ -60,7 +60,7 @@ export class Core {
     const log = (this.log = options.log ?? createLogger(config.logLevel));
     const db = openDb(config.dbPath);
     const store = (this.store = new Store(db, clock));
-    const gate = (this.gate = new Gate(db.sql, config.forceDry));
+    const gate = (this.gate = new Gate(db.sql, config.forceDry, config.liveChats));
     const port = (this.port =
       options.port ??
       (config.beeperToken ? sdkPort({ baseUrl: config.beeperBaseUrl, token: config.beeperToken, gate, log }) : noTokenPort()));
@@ -155,6 +155,7 @@ export class Core {
       contract: CONTRACT_VERSION,
       mode: this.gate.mode(),
       modeLocked: this.gate.locked,
+      liveChats: this.gate.liveChats === null ? null : [...this.gate.liveChats],
       beeper: { ...this.sync.beeper },
       sync: { ...this.sync.sync },
       pending: {

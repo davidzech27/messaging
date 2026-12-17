@@ -4,6 +4,7 @@
  *
  * Everything here is invented. No real people, no real accounts.
  */
+import { asHtml } from './html.ts';
 import type { BAccount, BAttachment, BCapabilities, BChat, BMessage, BParticipant, BReaction, SeedName } from './types.ts';
 
 // ───────────────────────── records the store works on ─────────────────────────
@@ -335,7 +336,8 @@ class Builder {
     if (o.deleted) {
       msg.isDeleted = true;
     } else {
-      if (o.text) msg.text = o.text;
+      // As Beeper holds it: an HTML fragment. What someone typed as `<b>` is `&lt;b&gt;` here.
+      if (o.text) msg.text = asHtml(o.text);
       if (o.attachments) msg.attachments = o.attachments;
       if (o.links) msg.links = o.links;
     }
