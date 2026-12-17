@@ -1,7 +1,9 @@
 import type { Chat, Message, ServerEvent } from '@bxs/contract';
 import {
   BeeperError,
+  type BAccount,
   type BChat,
+  type BUser,
   type BChatPatch,
   type BeeperPort,
   type BMessage,
@@ -150,6 +152,18 @@ export class StubBeeper implements BeeperPort {
       .sort((a, b) => Date.parse(b.timestamp as string) - Date.parse(a.timestamp as string))[0];
   }
 
+  /** The user's accounts, and who each finds for a query (matched on the name, any case). */
+  accounts: BAccount[] = [];
+  contacts = new Map<string, BUser[]>();
+  async listAccounts() {
+    this.check('listAccounts');
+    return structuredClone(this.accounts);
+  }
+  async searchContacts(accountId: string, query: string) {
+    this.check(`searchContacts ${accountId} ${query}`);
+    return structuredClone((this.contacts.get(accountId) ?? []).filter((u) => `${u.fullName} ${u.username ?? ''}`.toLowerCase().includes(query.toLowerCase())));
+  }
+
   // ── BeeperPort: reads ──
 
   async version() {
@@ -197,6 +211,30 @@ export class StubBeeper implements BeeperPort {
   }
 
   // ── BeeperPort: writes ──
+
+  /** Thrown by createChat when set. */
+  createError: BeeperError | null = null;
+  async createChat(accountId: string, userIds: string[]) {
+    this.write('createChat', accountId, userIds);
+    if (this.createError) throw this.createError;
+    // A one-to-one chat Beeper already has is the one it answers with.
+    const held = userIds.length === 1 && [...this.chats.values()].find((c) => c.accountID === accountId && c.type !== 'group' && c.participants?.items?.some((u) => u.id === userIds[0]));
+    if (held) return structuredClone(held);
+    const known = (id: string): BUser => (this.contacts.get(accountId) ?? []).find((u) => u.id === id) ?? { id };
+    const me = this.accounts.find((a) => a.accountID === accountId)?.user ?? { id: ME, isSelf: true };
+    const people = userIds.map(known);
+    const id = `new-${this.nextId++}`;
+    return structuredClone(
+      this.addChat(id, {
+        accountID: accountId,
+        network: this.accounts.find((a) => a.accountID === accountId)?.network ?? 'TestNet',
+        type: userIds.length === 1 ? 'single' : 'group',
+        title: people.map((u) => u.fullName ?? u.id).join(', '),
+        participants: { items: [me, ...people], total: people.length + 1, hasMore: false },
+        lastActivity: new Date().toISOString(),
+      }),
+    );
+  }
 
   async sendMessage(chatId: string, text: string, replyToId: string | null) {
     this.write('sendMessage', chatId, text, replyToId);

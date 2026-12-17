@@ -107,8 +107,13 @@ export class Http {
       // Whoever was found comes with their other chats.
       return json({ ...found, people: core.people.alongside(found.chats.map((c) => c.id)) });
     }
+    if (at(1, 'contacts') && method === 'GET') return json({ contacts: await core.contacts.search(url.searchParams.get('q') ?? '') });
     if (a !== 'chats') throw notFound('route');
     if (at(1, 'chats') && method === 'GET') return json(this.listChats(url));
+    if (at(1, 'chats') && method === 'POST') {
+      const { created, ...made } = await core.newChats.make(body);
+      return json(made, created ? 201 : 200);
+    }
     if (chatId === undefined) throw notFound('route');
 
     if (seg.length === 2) {

@@ -359,6 +359,55 @@ export interface ChatsPage {
   people: Chat[];
 }
 
+/**
+ * Someone a chat can be started with: a contact on one of the user's accounts,
+ * as Beeper finds them (its contacts there, and for a phone number, an email
+ * address or an @username, a lookup on the network itself).
+ */
+export interface Contact {
+  /** The account they were found on. With `id`, who they are: see NewChatMember. */
+  account: string;
+  /** Their id on that account. */
+  id: string;
+  name: string;
+  /** Display name of the account's network, e.g. 'WhatsApp'. */
+  network: string;
+  /** How they are reached: their username, else phone number, else email. null when unknown. */
+  handle: string | null;
+  /** The one-to-one chat with them on that account, if core holds one. */
+  chatId: string | null;
+}
+
+/** GET /api/contacts?q=: who a chat can be started with. Asks Beeper, account by account, so it is slower than search. */
+export interface ContactsResponse {
+  /** Best first within an account; accounts in no particular order. An account that did not answer is left out. */
+  contacts: Contact[];
+}
+
+/** One of the people of a new chat: the one-to-one chat held with them, or a contact (see Contact). */
+export type NewChatMember = { chatId: string } | { account: string; id: string };
+
+/**
+ * POST /api/chats: a new chat, made with its first message (a chat nothing has
+ * been said in is never made). One person: a one-to-one chat with them. Two or
+ * more: a group.
+ */
+export interface NewChatRequest {
+  /** As SendMessageRequest.clientId, for the first message: the same id asked again makes nothing new. */
+  clientId: string;
+  /** Who is in it besides the user, all on one account. */
+  with: NewChatMember[];
+  /** The first message. Non-empty after trim. */
+  text: string;
+}
+
+export interface NewChatResponse {
+  /** The chat, its participants populated. If Beeper already had the one-to-one chat, that chat. */
+  chat: Chat;
+  /** The first message, as POST …/messages would answer. */
+  message: Message;
+}
+
 /** GET /api/chats/{id}/person: every chat of this chat's person, itself included. */
 export interface PersonResponse {
   chats: Chat[];
@@ -578,6 +627,14 @@ export const routes = {
    * to chats carrying that label (every such word), and may stand alone. With
    * `chatId`: that chat's messages.
    */
+  /**
+   * POST NewChatRequest → NewChatResponse (201). 422 `unsupported` when the people are not all on one account.
+   * A new chat is a write to Beeper that cannot be kept local: 409 `conflict` unless the mode is live
+   * (and, with BXS_LIVE_CHATS set, always: a chat that does not exist yet is on no list).
+   */
+  newChat: () => '/api/chats',
+  /** GET → ContactsResponse. Empty q → empty. */
+  contacts: (q: string) => `/api/contacts?q=${e(q)}`,
   /** GET → PersonResponse. */
   person: (chatId: string) => `/api/chats/${encodeURIComponent(chatId)}/person`,
   /** GET → LabelsResponse. */

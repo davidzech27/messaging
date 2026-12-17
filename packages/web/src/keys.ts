@@ -29,6 +29,7 @@ import {
   moveTab,
   leapToRow,
   splitPlatform,
+  startGroup,
   startMerge,
 } from './nav.ts';
 import { chats, getMessage, threads } from './store.ts';
@@ -206,6 +207,11 @@ function dispatch(key: string): boolean {
     if (key === 'm') startMerge(chat.id);
     else if (key === 'x') splitPlatform(chat.id);
     else makePrimary(chat);
+    return true;
+  }
+  // A new chat: search finds who is in it.
+  if (key === 'n') {
+    startGroup();
     return true;
   }
   // To the very top or bottom, as in vim: of the messages when among them, else of the chats.

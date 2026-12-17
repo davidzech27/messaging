@@ -9,6 +9,8 @@ import type {
   Chat,
   ChatPatch,
   ChatsPage,
+  Contact,
+  ContactsResponse,
   ErrorCode,
   Message,
   MessagesPage,
@@ -246,6 +248,8 @@ export class MockCore {
         for (const c of this.chats.values()) for (const l of c.labels) uses.set(l, (uses.get(l) ?? 0) + 1);
         return ok({ labels: [...uses].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([l]) => l) });
       }
+      case 'GET contacts':
+        return ok(this.contacts(url.searchParams.get('q') ?? ''));
       case 'GET search':
         return ok(this.search(url.searchParams.get('q') ?? '', intParam(url, 'limit', 50, 20) ?? 20, url.searchParams.get('chat')));
     }
@@ -253,6 +257,7 @@ export class MockCore {
     if (root === 'dry-run') return method === 'POST' && chatId === 'reset' && !sub ? ok(this.reset()) : notFound;
     if (root !== 'chats') return notFound;
     if (route === 'GET chats') return this.listChats(url);
+    if (route === 'POST chats') return this.newChat(obj!);
 
     const chat = this.chats.get(chatId ?? '');
     if (!chat) return notFound;
@@ -367,6 +372,116 @@ export class MockCore {
     const older = this.messages.get(chat.id)!.filter((m) => before === null || m.sortKey < before);
     const page: MessagesPage = { items: older.slice(-limit), hasMore: older.length > limit, seq: this.seq };
     return ok(page);
+  }
+
+  /** People there is no chat with yet, by account (the network's name in lower case). Invented, like everyone here. */
+  private readonly strangers: Contact[] = [
+    { account: 'signal', id: '@zofia.kellerman:signal', name: 'Zofia Kellerman', network: 'Signal', handle: '+1 415 555 0142', chatId: null },
+    { account: 'whatsapp', id: '@zofia.kellerman:whatsapp', name: 'Zofia Kellerman', network: 'WhatsApp', handle: '+1 415 555 0142', chatId: null },
+    { account: 'telegram', id: '@tomas.quintana:telegram', name: 'Tomás Quintana', network: 'Telegram', handle: '@tomasq', chatId: null },
+    { account: 'imessage', id: '@wren.adler:imessage', name: 'Wren Adler', network: 'iMessage', handle: 'wren@adler.example', chatId: null },
+    { account: 'signal', id: '@wren.adler:signal', name: 'Wren Adler', network: 'Signal', handle: '+1 206 555 0188', chatId: null },
+    { account: 'whatsapp', id: '@priyanka.nair:whatsapp', name: 'Priyanka Nair', network: 'WhatsApp', handle: '+44 20 7946 0321', chatId: null },
+  ];
+
+  /** The other person of a one-to-one chat, as a contact. */
+  private contactOf(chat: Chat): Contact | null {
+    const other = chat.kind === 'dm' ? (this.people.get(chat.id) ?? []).filter((p) => !p.isMe) : [];
+    if (other.length !== 1) return null;
+    return { account: chat.network.toLowerCase(), id: other[0]!.id, name: chat.title, network: chat.network, handle: chat.handle, chatId: chat.id };
+  }
+
+  /** Who a chat can be started with: those there is a chat with, then those there is none with. */
+  private contacts(q: string): ContactsResponse {
+    const words = q.trim().toLowerCase();
+    if (words.length < 2) return { contacts: [] };
+    const hit = (c: Contact): boolean => `${c.name} ${c.handle ?? ''}`.toLowerCase().includes(words);
+    const held = [...this.chats.values()].sort(compareChats).flatMap((c) => this.contactOf(c) ?? []);
+    const known = new Set(held.map((c) => `${c.account}\n${c.id}`));
+    return { contacts: [...held, ...this.strangers.filter((c) => !known.has(`${c.account}\n${c.id}`))].filter(hit).slice(0, 24) };
+  }
+
+  /** A new chat with these people, made with its first message: one is a chat with them, more are a group. Live only, as in core. */
+  private newChat(req: Record<string, unknown>): Reply {
+    if (typeof req.clientId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(req.clientId)) return fail(400, 'bad_request', 'malformed clientId');
+    const made = [...this.messages.entries()].find(([, thread]) => thread.some((m) => m.id === localMessageId(req.clientId as string)));
+    if (made) return ok({ chat: { ...this.chats.get(made[0])!, participants: this.people.get(made[0])! }, message: made[1].find((m) => m.id === localMessageId(req.clientId as string))! });
+    if (typeof req.text !== 'string' || req.text.trim() === '') return fail(400, 'bad_request', 'text must be 1 to 20000 characters');
+    const asked = Array.isArray(req.with) ? (req.with as Array<{ chatId?: unknown; account?: unknown; id?: unknown } | null>) : [];
+    if (asked.length === 0) return fail(400, 'bad_request', 'with must name one person or more');
+    const members: Contact[] = [];
+    for (const m of asked) {
+      if (typeof m?.chatId === 'string') {
+        const chat = this.chats.get(m.chatId);
+        if (!chat) return notFound;
+        const contact = this.contactOf(chat);
+        if (!contact) return fail(422, 'unsupported', 'only a one-to-one chat stands for a person');
+        members.push(contact);
+      } else if (typeof m?.account === 'string' && typeof m.id === 'string') {
+        const contact = [...[...this.chats.values()].flatMap((c) => this.contactOf(c) ?? []), ...this.strangers].find((c) => c.account === m.account && c.id === m.id);
+        if (!contact) return fail(500, 'internal', 'Beeper did not make the chat: no such user');
+        members.push(contact);
+      } else return fail(400, 'bad_request', 'each of with is {chatId} or {account, id}');
+    }
+    if (new Set(members.map((c) => c.id)).size !== members.length) return fail(400, 'bad_request', 'nobody is in a chat twice');
+    if (members.some((c) => c.account !== members[0]!.account)) return fail(422, 'unsupported', 'everyone in a chat is on one account');
+    if (this.mode === 'dry') return fail(409, 'conflict', 'a new chat is made in live mode only: there is nothing to try it on in a dry run');
+    // The chat there already is with the one person asked for is the one answered.
+    const held = members.length === 1 && members[0]!.chatId !== null ? this.chats.get(members[0]!.chatId) : undefined;
+    const group = members.length > 1;
+    const id = held?.id ?? `!${group ? 'group' : 'new'}${++this.keyCounter}:mock.local`;
+    if (!held) {
+      const like = [...this.chats.values()].find((c) => c.network === members[0]!.network) ?? [...this.chats.values()][0]!;
+      const avatarOf = (c: Contact): string | null => (c.chatId === null ? null : (this.chats.get(c.chatId)?.avatar ?? null));
+      const first = (name: string): string => name.trim().split(/\s+/)[0] || name;
+      const names = members.map((c) => first(c.name));
+      const participants: Participant[] = [
+        { ...this.people.get(like.id)!.find((p) => p.isMe)! },
+        ...members.map((c) => ({ id: c.id, name: c.name, isMe: false, avatar: avatarOf(c), chatId: c.chatId })),
+      ];
+      const chat: Chat = {
+        ...clone(like),
+        id,
+        rev: 0,
+        title: group ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : members[0]!.name,
+        network: members[0]!.network,
+        kind: group ? 'group' : 'dm',
+        avatar: null,
+        faces: group ? members.slice(0, 2).map((c) => ({ name: c.name, avatar: avatarOf(c) })) : [],
+        handle: group ? null : members[0]!.handle,
+        identity: [],
+        view: 'inbox',
+        lastActivity: Date.now(),
+        preview: null,
+        unreadCount: 0,
+        unread: false,
+        archived: false,
+        pinned: false,
+        muted: false,
+        lowPriority: false,
+        draft: null,
+        primary: false,
+        notes: '',
+        labels: [],
+        participantCount: participants.length,
+        participants: null,
+        localOnly: false,
+      };
+      this.chats.set(id, chat);
+      this.people.set(id, participants);
+      this.messages.set(id, []);
+    }
+    const chat = this.chats.get(id)!;
+    const sent = this.send(chat, { clientId: req.clientId, text: req.text });
+    if (sent.status !== 201) {
+      if (!held) {
+        this.chats.delete(id);
+        this.people.delete(id);
+        this.messages.delete(id);
+      }
+      return sent;
+    }
+    return ok({ chat: { ...this.chats.get(id)!, participants: this.people.get(id)! }, message: sent.body }, 201);
   }
 
   private send(chat: Chat, req: SendMessageRequest): Reply {

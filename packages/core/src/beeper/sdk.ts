@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import BeeperDesktop, { APIError } from '@beeper/desktop-api';
 import { type FetchLike, type Gate, isGateClosed } from '../gate.ts';
 import type { Logger } from '../log.ts';
-import { BeeperError, type BChat, type BeeperPort, type BMessage, type BPage } from './port.ts';
+import { BeeperError, type BAccount, type BChat, type BeeperPort, type BMessage, type BPage, type BUser } from './port.ts';
 import { openStream } from './stream.ts';
 
 export interface SdkPortOptions {
@@ -81,7 +81,23 @@ export function sdkPort(options: SdkPortOptions): BeeperPort {
     listMessages: (chatId, cursor) => call(async () => page<BMessage>(await client.messages.list(chatId, older(cursor)))),
     getMessage: (chatId, messageId) => orNull(() => client.messages.retrieve(messageId, { chatID: chatId }) as PromiseLike<BMessage>),
     searchMessages: (query, limit) => call(async () => page<BMessage>(await client.messages.search({ query, limit })).items),
+    listAccounts: () =>
+      call(async () => {
+        const accounts = (await client.accounts.list()) as unknown;
+        return (Array.isArray(accounts) ? accounts : []).filter((a): a is BAccount => typeof (a as BAccount | null)?.accountID === 'string');
+      }),
+    searchContacts: (accountId, query) =>
+      call(async () => {
+        const found = (await client.accounts.contacts.search(accountId, { query })) as { items?: unknown };
+        return (Array.isArray(found?.items) ? found.items : []).filter((u): u is BUser => typeof (u as BUser | null)?.id === 'string');
+      }),
 
+    createChat: (accountId, userIds) =>
+      call(async () => {
+        const chat = (await client.chats.create({ accountID: accountId, participantIDs: userIds, type: userIds.length === 1 ? 'single' : 'group' })) as unknown as BChat | null;
+        if (!chat || typeof chat.id !== 'string') throw new BeeperError('http', 'Beeper did not say which chat it made', 502);
+        return chat;
+      }),
     sendMessage: (chatId, text, replyToId) =>
       call(() => client.messages.send(chatId, replyToId ? { text, replyToMessageID: replyToId } : { text })),
     editMessage: (chatId, messageId, text) =>

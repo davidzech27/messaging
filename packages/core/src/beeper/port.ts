@@ -12,6 +12,17 @@ export interface BUser {
   email?: string;
   isSelf?: boolean;
   imgURL?: string | null;
+  /** Beeper cannot start a conversation with them. */
+  cannotMessage?: boolean;
+}
+
+/** One of the user's accounts: a network they are signed in to. */
+export interface BAccount {
+  accountID: string;
+  /** Display name of its network. */
+  network?: string;
+  status?: string;
+  user?: BUser;
 }
 
 export interface BLink {
@@ -85,6 +96,8 @@ export interface BCapabilities {
 
 export interface BChat {
   id: string;
+  /** The account it is on. */
+  accountID?: string;
   imgURL?: string | null;
   network?: string;
   title?: string;
@@ -144,8 +157,16 @@ export interface BeeperPort {
   /** Accepts a final id or a pendingMessageID. null = not retrievable (yet). */
   getMessage(chatId: string, messageId: string): Promise<BMessage | null>;
   searchMessages(query: string, limit: number): Promise<BMessage[]>;
+  listAccounts(): Promise<BAccount[]>;
+  /**
+   * Who Beeper finds on this account for these words. A read: but for a phone number,
+   * an email address or an @username Beeper also looks the person up on the network.
+   */
+  searchContacts(accountId: string, query: string): Promise<BUser[]>;
 
   // Writes. Every one of these passes through the gated fetch.
+  /** Starts a chat on this account with these users: one is a one-to-one chat (the one Beeper has, if it has one), more are a group. */
+  createChat(accountId: string, userIds: string[]): Promise<BChat>;
   sendMessage(chatId: string, text: string, replyToId: string | null): Promise<{ chatID: string; pendingMessageID: string }>;
   editMessage(chatId: string, messageId: string, text: string): Promise<BMessage | null>;
   deleteMessage(chatId: string, messageId: string, forEveryone: boolean): Promise<void>;
@@ -211,7 +232,7 @@ export function noTokenPort(): BeeperPort {
   const fail = () => Promise.reject(new BeeperError('no_token', 'BEEPER_ACCESS_TOKEN is not set'));
   return {
     version: fail, selfIds: fail, listChats: fail, getChat: fail, listMessages: fail, getMessage: fail,
-    searchMessages: fail, sendMessage: fail, editMessage: fail, deleteMessage: fail, addReaction: fail,
+    searchMessages: fail, listAccounts: fail, searchContacts: fail, createChat: fail, sendMessage: fail, editMessage: fail, deleteMessage: fail, addReaction: fail,
     removeReaction: fail, archiveChat: fail, markRead: fail, markUnread: fail, updateChat: fail, focus: fail,
     serveAsset: fail, downloadAsset: fail,
     stream: () => () => {},

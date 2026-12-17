@@ -235,6 +235,29 @@ other chats of the people in `items` / `chats`, never one of those; `GET
 /api/chats/{id}/person` gives every chat of one person, itself included. A UI
 that has just learned of a chat from the stream asks that once.
 
+**Contacts.** `GET /api/contacts?q=` answers `ContactsResponse`: who a chat can
+be started with, as Beeper finds them on each connected account (`Contact`:
+`account` and `id`, which together say who they are; `name`, `network`,
+`handle`; `chatId`, the one-to-one chat core holds with them there, else null).
+Yourself and people who cannot be messaged are left out. Fewer than two
+characters, Beeper unreachable, or an account that fails or takes more than a
+few seconds: fewer contacts, never an error. It only reads, but for a phone
+number, an email address or an @username Beeper also asks the network whether
+that person is on it.
+
+**A new chat.** `POST /api/chats` with `NewChatRequest` (`clientId`; `with`: one
+person or more, each `{chatId}` (the one-to-one chat held with them) or
+`{account, id}` (a contact), all on one account; `text`: the first message)
+makes the chat and sends the message like any other: 201 with `NewChatResponse`
+(the chat, participants populated, and the message). One person is a one-to-one
+chat (the one Beeper already has, if it has one); more are a group. The same
+`clientId` again answers the same, 200, and makes nothing. 422 `unsupported`
+when the people are not all on one account, or a `chatId` is not a one-to-one
+chat. **Live only:** a chat that does not exist cannot be shadowed locally, so
+in dry mode, and whenever live is kept to a list of chats, it is `409 conflict`
+and Beeper is asked for nothing. If Beeper refuses, `500 internal` with what it
+said, and nothing is made.
+
 **Reaction keys.** Two keys that differ only in emoji variation selectors
 (U+FE0F) are one reaction (`reactionBase`, `sameReaction` in the contract
 package): core shows them as one `Reaction` under the key first seen, and a

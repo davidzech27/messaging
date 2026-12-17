@@ -30,7 +30,7 @@ import { Back, Info } from './Glyph.tsx';
 import { atBottom, followBottom, isComposing, revealMessage, revealSeries } from './dom.ts';
 import { MessageBox } from './MessageBox.tsx';
 import { Glyph, ReactionPicker } from './Reactions.tsx';
-import { info, infoFor, platformsOf, primaryOf, chatSearch, editing, editsShown, focusedMessage, now, pinned, reacting, revealBy, tabsOf, threadRoot, times, unsending, type ChatSearch } from './state.ts';
+import { info, infoFor, isDraftChat, platformsOf, primaryOf, chatSearch, editing, editsShown, focusedMessage, now, pinned, reacting, revealBy, tabsOf, threadRoot, times, unsending, type ChatSearch } from './state.ts';
 
 const NONE: readonly Message[] = [];
 const TYPE_AHEAD_MS = 60;
@@ -116,9 +116,17 @@ export function Thread(props: { chatId: string }) {
  * in the bar; the line under the name then says how they are reached on the one
  * showing. At the right, the info mark opens their card (platforms, labels, notes).
  */
+/** What a chat not made yet says of itself, after how it is reached: it is made by its first message, and only in live mode. */
+function draftNote(chat: Chat): string {
+  return `${chat.kind === 'group' ? 'new group' : 'no chat yet'}, made when you send${status.get()?.mode === 'live' ? '' : ' in live mode'}`;
+}
+
 function Head(props: { chat: Chat }) {
   const group = createMemo(() => (props.chat.kind === 'dm' ? platformsOf(props.chat.id) : []));
-  const groupLine = (): string => (props.chat.participants ? `${props.chat.network} · ${memberLine(props.chat.participants)}` : reachLine(props.chat));
+  const groupLine = (): string =>
+    isDraftChat(props.chat.id)
+      ? `${props.chat.network} · ${draftNote(props.chat)}`
+      : props.chat.participants ? `${props.chat.network} · ${memberLine(props.chat.participants)}` : reachLine(props.chat);
   const open = (): boolean => infoFor(props.chat.id)?.mode === 'open';
   return (
     <header class="head bar">
@@ -169,8 +177,8 @@ function Head(props: { chat: Chat }) {
 function Platform(props: { chat: Chat; named?: boolean; unread?: boolean }) {
   const reach = (): string => {
     const c = props.chat;
-    if (!c.handle) return c.network;
-    return hasPlatformIcon(c.network) && !props.named ? c.handle : `${c.network} · ${c.handle}`;
+    const how = !c.handle ? c.network : hasPlatformIcon(c.network) && !props.named ? c.handle : `${c.network} · ${c.handle}`;
+    return isDraftChat(c.id) ? `${how} · ${draftNote(c)}` : how;
   };
   return (
     <>

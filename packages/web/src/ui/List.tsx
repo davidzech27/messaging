@@ -12,7 +12,8 @@ import { isComposing } from './dom.ts';
 import { Back, Lens } from './Glyph.tsx';
 import { Row } from './Row.tsx';
 import { asLabel, labelsFrom, mergeWith } from './InfoCard.tsx';
-import { inbox, merging, now, pictureOf, primaryOf, rowHints, search, searchRows, tabsOf } from './state.ts';
+import { grouping, inbox, isDraftChat, merging, now, pictureOf, primaryOf, rowHints, search, searchRows, tabsOf } from './state.ts';
+import { addToGroup, foundPeople, dropFromGroup, finishGroup } from '../groups.ts';
 
 const NEAR_END_PX = 600;
 const TYPE_AHEAD_MS = 60;
@@ -89,7 +90,7 @@ function ChatRow(props: { chat: Chat; hint?: { network: string; handle: string |
   // Someone on several platforms: the line under the name says which one what was said last is on (and the handle, if they have two chats there).
   const first = () => ({
     preview: previewLine(newest()),
-    ago: newest().lastActivity === null ? '' : ago(newest().lastActivity!, now.get()),
+    ago: isDraftChat(props.chat.id) || newest().lastActivity === null ? '' : ago(newest().lastActivity!, now.get()),
     via: all().length > 1 ? { network: newest().network, handle: all().some((o) => o.id !== newest().id && o.network === newest().network) ? newest().handle : null } : null,
   });
   return (
@@ -99,9 +100,9 @@ function ChatRow(props: { chat: Chat; hint?: { network: string; handle: string |
       faces={props.chat.faces}
       network={props.hint?.network ?? null}
       handle={props.hint?.handle ?? null}
-      via={first().via}
+      via={isDraftChat(props.chat.id) ? { network: props.chat.network, handle: props.chat.kind === 'dm' ? props.chat.handle : null } : first().via}
       unread={all().some((c) => c.unread)}
-      preview={first().preview}
+      preview={isDraftChat(props.chat.id) && !props.chat.draft ? (props.chat.kind === 'group' ? 'New group' : 'No chat yet') : first().preview}
       ago={first().ago}
       focused={props.focused}
       onFocusChat={props.onFocusChat}
@@ -163,7 +164,7 @@ function SearchField() {
   let chipsEl: HTMLSpanElement | undefined;
   /** The text starts after the chips. */
   const indent = (): void => {
-    input.style.paddingLeft = chips().length > 0 && chipsEl ? `${chipsEl.offsetWidth + 22}px` : '';
+    input.style.paddingLeft = chips().length + (grouping.get()?.length ?? 0) > 0 && chipsEl ? `${chipsEl.offsetWidth + 22}px` : '';
   };
   const setLabels = (next: string[], focus: number | null): void => {
     setChips(next);
@@ -254,12 +255,42 @@ function SearchField() {
         applyChats([...found.chats, ...found.people]);
         answered = mine;
         show(found, 0);
+        if (grouping.get() !== null) return others(q, mine, found);
       },
       () => {},
     );
 
-  /** The focused result becomes the focused chat, on its row. While a merge is being made, it is merged in instead. */
+  /**
+   * Starting a chat: after the chats found come the people Beeper finds whom
+   * there is no chat with yet (asked of every account, so they come a moment
+   * later, under what is already shown, and the focus stays where it is).
+   */
+  const others = (q: string, mine: number, found: SearchResponse): Promise<void> =>
+    api.contacts(q.trim()).then(
+      ({ contacts }) => {
+        if (mine !== asked || grouping.get() === null) return;
+        const shown = new Set(found.chats.map((c) => c.id));
+        const more = foundPeople(contacts).filter((c) => !shown.has(c.id));
+        if (more.length > 0) show({ ...found, chats: [...found.chats, ...more] }, search.get()?.at ?? 0);
+      },
+      () => {},
+    );
+
+  /** While a group is being gathered: the focused result's person joins it, and the bar is empty for the next. */
+  const gather = (): void => {
+    const s = search.get();
+    const refused = addToGroup(s?.results ? searchRows(s).chats[s.at] : undefined);
+    if (refused !== null) return void setNote({ text: refused, error: true });
+    input.value = '';
+    onInput();
+    queueMicrotask(() => requestAnimationFrame(indent));
+    const chosen = grouping.get()?.length ?? 0;
+    setNote({ text: chosen > 1 ? 'Enter makes the group' : 'Enter opens the chat, or add someone for a group', error: false });
+  };
+
+  /** The focused result becomes the focused chat, on its row. While a merge is being made, it is merged in instead. While a group is being gathered, its person joins it. */
   const choose = (): void => {
+    if (grouping.get() !== null) return gather();
     if (merging.get() === null) return closeSearch(true);
     const s = search.get();
     const picked = s?.results ? searchRows(s).chats[s.at]?.id : undefined;
@@ -284,6 +315,20 @@ function SearchField() {
     const current = search.get();
     if (!current) return;
     if (chipKey(e)) return void e.preventDefault();
+    // Gathering a group: Backspace at the start takes out the last person chosen; Enter on an empty bar makes the group.
+    if (grouping.get() !== null && input.value === '') {
+      if (e.key === 'Backspace' && grouping.get()!.length > 0) {
+        dropFromGroup();
+        setNote(null);
+        queueMicrotask(() => requestAnimationFrame(indent));
+        return void e.preventDefault();
+      }
+      if (e.key === 'Enter') {
+        const refused = finishGroup();
+        if (refused !== null) setNote({ text: refused, error: true });
+        return void e.preventDefault();
+      }
+    }
     const rows = searchRows(current);
     const total = rows.chats.length + rows.messages.length;
     const move = (delta: number): void => {
@@ -324,8 +369,9 @@ function SearchField() {
     <>
       <div class="finder active">
         <Back onBack={() => closeSearch(false)} />
-        <Show when={chips().length > 0}>
+        <Show when={chips().length + (grouping.get()?.length ?? 0) > 0}>
           <span ref={chipsEl} class="chips">
+            <For each={grouping.get() ?? []} keyed={(c) => c.id}>{(c) => <span class="tag person">{c().title.trim().split(/\s+/)[0]}</span>}</For>
             <For each={chips()} keyed={false}>
               {(label, i) => (
                 <span
@@ -346,7 +392,7 @@ function SearchField() {
         <input
           ref={input}
           class="search"
-          placeholder={chips().length > 0 ? '' : merging.get() === null ? 'Search' : 'Merge with…'}
+          placeholder={chips().length + (grouping.get()?.length ?? 0) > 0 ? '' : grouping.get() !== null ? 'New chat with…' : merging.get() === null ? 'Search' : 'Merge with…'}
           dir="auto"
           spellcheck={false}
           autocapitalize="off"

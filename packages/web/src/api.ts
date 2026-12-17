@@ -11,7 +11,7 @@ import type {
   SearchResponse,
   SendMessageRequest,
   Status,
-  View, LabelsResponse, PersonResponse, IconsResponse } from '@bxs/contract';
+  View, LabelsResponse, PersonResponse, IconsResponse, ContactsResponse, NewChatRequest, NewChatResponse } from '@bxs/contract';
 
 export class ApiError extends Error {
   constructor(
@@ -54,6 +54,9 @@ export const api = {
   chats: (view: View, cursor: string | null) => request<ChatsPage>('GET', routes.chats({ view, cursor })),
   chat: (chatId: string) => request<Chat>('GET', routes.chat(chatId)),
   patchChat: (chatId: string, patch: ChatPatch) => request<Chat>('PATCH', routes.chat(chatId), patch),
+  /** A new chat, made with its first message: one person is a chat with them, more are a group. */
+  newChat: (req: NewChatRequest) => request<NewChatResponse>('POST', routes.newChat(), req),
+  contacts: (q: string, signal?: AbortSignal) => request<ContactsResponse>('GET', routes.contacts(q), undefined, signal),
   openInBeeper: (chatId: string) => request<{ ok: true }>('POST', routes.openInBeeper(chatId)),
 
   messages: (chatId: string, before: string | null, signal?: AbortSignal) =>

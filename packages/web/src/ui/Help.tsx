@@ -18,6 +18,7 @@ const COLUMNS: readonly (readonly Section[])[] = [
         [['H', 'L'], 'Previous, next platform', 'someone on several'],
         [['i'], 'The card: who, labels, notes', 'tap keeps, hold peeks'],
         [['m'], 'Merge with someone', 'search finds who'],
+        [['n'], 'New chat', 'search finds who, also people with no chat yet; one is a chat, more a group; made when you send'],
         [['x'], 'Split this platform off', 'a person of its own'],
         [['p'], 'Make this platform primary', 'its name and picture are theirs in the list; it leads the bar'],
         [['/'], 'Find a chat', 'label:work narrows'],

@@ -12,13 +12,14 @@ import {
   applyStatus,
   chats,
   dropMessage,
+  readyThread,
   getMessage,
   putChat,
   putMessage,
   status,
   threads,
 } from './store.ts';
-import { acted, box, fill, hush, pinned, primaryOf, say, shownChatId, tabsOf } from './ui/state.ts';
+import { acted, box, draftMembers, fill, hush, isDraftChat, madeChat, pinned, primaryOf, say, shownChatId, tabsOf } from './ui/state.ts';
 
 function fail(err: unknown): void {
   say(err instanceof Error ? err.message : String(err), true);
@@ -42,6 +43,8 @@ function foresee(chat: Chat, patch: ChatPatch): Chat {
 async function patchChat(chat: Chat, patch: ChatPatch): Promise<boolean> {
   const optimistic = foresee(chat, patch);
   putChat(optimistic);
+  // A chat not made yet is held here only: core has nothing to change.
+  if (isDraftChat(chat.id)) return true;
   try {
     applyChats([await api.patchChat(chat.id, patch)]);
     return true;
@@ -228,7 +231,29 @@ function giveBack(chatId: string, text: string): void {
 /** The last send from this session in each chat, for unsend. */
 const lastSent = new Map<string, Sent>();
 
+/**
+ * The first message in a chat not made yet: core is asked to make the chat
+ * with it. The chat then takes the draft's place on screen (see madeChat).
+ * Refused, the words go back into the message box and the draft stays.
+ */
+function sendFirst(draft: Chat, text: string): void {
+  api.newChat({ clientId: crypto.randomUUID(), with: draftMembers.get(draft.id) ?? [], text }).then(
+    ({ chat, message }) => {
+      applyChats([chat]);
+      readyThread(chat.id);
+      applyMessages(chat.id, [message]);
+      draftMembers.delete(draft.id);
+      madeChat.set({ from: draft.id, to: chat.id });
+    },
+    (err: unknown) => {
+      say(`the ${draft.kind === 'group' ? 'group' : 'chat'} was not made: ${err instanceof Error ? err.message : String(err)}`, true);
+      giveBack(draft.id, text);
+    },
+  );
+}
+
 export function send(chat: Chat, text: string, reply: Message | null): void {
+  if (isDraftChat(chat.id)) return sendFirst(chat, text);
   acted(chat.id);
   const clientId = crypto.randomUUID();
   const held = threads.get().get(chat.id)?.messages ?? [];

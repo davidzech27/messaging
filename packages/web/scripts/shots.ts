@@ -2165,6 +2165,178 @@ async function run(page: Page, url: string, tag: string): Promise<void> {
   await press('Escape');
   await expect('Esc closes search as ever', async () => (await count('input.search')) === 0);
 
+  // ── n: a new chat, its people gathered by search, made by its first message (in live mode: there is nothing to try it on in a dry run) ──
+  await press('/');
+  await type('>live');
+  await press('Enter', 'Enter');
+  await expect('live, for making chats', async () => (await count('.search')) === 0 && (await count('.status')) === 0);
+  const people = (): Promise<string> => page.evaluate(() => [...document.querySelectorAll('.finder .chips > .tag.person')].map((t) => t.textContent).join('|'));
+  const note = (): Promise<string> => text('.side .note');
+  const postsBefore = (await sent('POST')).length;
+  await press('n');
+  await expect('n opens search for a new chat', async () => (await page.evaluate(() => document.querySelector<HTMLInputElement>('input.search')?.placeholder)) === 'New chat with…' && (await people()) === '');
+  await press('Enter');
+  await expect('Enter with nobody chosen says someone is needed, and makes nothing', async () => (await note()) === 'choose someone first' && (await count('input.search')) === 1);
+  await type('priya');
+  await expect('someone is found', async () => (await text('.list .row.focused')).startsWith('Priya Raman'));
+  await press('Enter');
+  await expect('Enter puts them in the bar as a chip, and the bar is empty for the next', async () => (await people()) === 'Priya' && (await bar()) === '' && (await count('input.search')) === 1 && (await note()) === 'Enter opens the chat, or add someone for a group');
+  await type('priya');
+  await expect('found again', async () => (await text('.list .row.focused')).startsWith('Priya Raman'));
+  await press('Enter');
+  await expect('nobody is in a group twice', async () => (await people()) === 'Priya' && (await note()) === 'Priya Raman is already in it');
+  await press('ControlOrMeta+a', 'Backspace');
+  await type('kenji mori');
+  await expect('someone on another platform is found', async () => (await text('.list .row.focused')).startsWith('Kenji Mori'));
+  await press('Enter');
+  await expect('someone on no platform the others are on is refused, with why', async () => (await people()) === 'Priya' && (await note()) === 'Kenji Mori is on no platform the others are all on');
+  await press('ControlOrMeta+a', 'Backspace');
+  await type('climbing');
+  await expect('a group is found', async () => (await text('.list .row.focused')).startsWith('Climbing crew'));
+  await press('Enter');
+  await expect('a group is not put in a group', async () => (await people()) === 'Priya' && (await note()) === 'a group is made of people, not of groups');
+  await press('ControlOrMeta+a', 'Backspace');
+  await type('tobias');
+  await expect('a third is found', async () => (await text('.list .row.focused')).startsWith('Tobias Renner'));
+  await press('Enter');
+  await press('Backspace');
+  await expect('Backspace at the start takes the last one out', async () => (await people()) === 'Priya');
+  await type('mara lind');
+  await expect('another is found', async () => (await text('.list .row.focused')).startsWith('Mara Lindqvist'));
+  await press('Enter');
+  await expect('two chosen: the bar says Enter makes the group', async () => (await people()) === 'Priya|Mara' && (await note()) === 'Enter makes the group');
+  await shot('group-gathering');
+  await press('Enter');
+  await expect('Enter on the empty bar: the group is on screen, a draft, with the caret in its message box', async () =>
+    (await count('input.search')) === 0 &&
+    (await focused()) === 'TEXTAREA' &&
+    (await text('.head .who')) === 'Priya and MaraWhatsApp · new group, made when you send' &&
+    (await text('.row.focused .name')) === 'Priya and Mara' &&
+    (await text('.row.focused .under')).startsWith('New group · WhatsApp'),
+  );
+  await expect('nothing has been asked of core yet', async () => (await sent('POST')).length === postsBefore);
+  await shot('group-draft');
+  await type('dinner friday?');
+  await press('Enter');
+  await expect('the first message makes the group, in one request: who is in it, and the words', async () => {
+    const made = (await sent('POST')).slice(postsBefore) as Array<{ with?: Array<{ chatId: string }>; text?: string }>;
+    return made.length === 1 && made[0]!.with?.length === 2 && made[0]!.with.every((m) => typeof m.chatId === 'string') && made[0]!.text === 'dinner friday?';
+  });
+  await expect('the group takes the draft\'s place: one row, its message in it, the caret still in the message box', async () =>
+    (await focused()) === 'TEXTAREA' &&
+    (await text('.head .who')) === 'Priya and MaraWhatsApp · Priya and Mara' &&
+    (await text('.row.focused .under')).startsWith('You: dinner friday?') &&
+    (await thread()).includes('dinner friday?') &&
+    (await page.evaluate(() => [...document.querySelectorAll('.list .row .name')].filter((n) => n.textContent === 'Priya and Mara').length)) === 1,
+  );
+  await shot('group-made');
+  await press('Escape', 'n');
+  await type('priya raman');
+  await expect('found once more', async () => (await text('.list .row.focused')).startsWith('Priya Raman'));
+  await press('Enter');
+  await type('mara lind');
+  await expect('and the other', async () => (await text('.list .row.focused')).startsWith('Mara Lindqvist'));
+  await press('Enter', 'Enter');
+  await expect('a second draft is on screen', async () => (await text('.row.focused .under')).startsWith('New group'));
+  await press('Escape', 'j');
+  await expect('a draft left with nothing written in it is gone', async () => (await page.evaluate(() => [...document.querySelectorAll('.list .row .under')].filter((u) => u.textContent!.startsWith('New group')).length)) === 0);
+  // One person there is a chat with: n is a way to their chat, the caret in the message box.
+  const postsAfterGroup = (await sent('POST')).length;
+  await press('n');
+  await type('priya raman');
+  await expect('someone there is a chat with is found', async () => (await text('.list .row.focused')).startsWith('Priya Raman'));
+  await press('Enter', 'Enter');
+  await expect('one person chosen, Enter: their chat, the caret in its message box, nothing made', async () =>
+    (await count('input.search')) === 0 && (await focused()) === 'TEXTAREA' && (await text('.head .who')).startsWith('Priya Raman') && (await sent('POST')).length === postsAfterGroup,
+  );
+  // Someone there is no chat with yet: found after the chats, on each platform they are on.
+  const noChatYet = (): Promise<string[]> =>
+    page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => r.querySelector('.under')?.textContent?.startsWith('No chat yet')).map((r) => r.querySelector('.under')!.textContent!));
+  await press('Escape', 'n');
+  await type('zofia');
+  await expect('someone there is no chat with is found, once for each platform they are on, each saying how they are reached there', async () => {
+    const found = await noChatYet();
+    return found.length === 2 && found[0]!.startsWith('No chat yet · Signal · +1 415 555 0142') && found[1]!.startsWith('No chat yet · WhatsApp · +1 415 555 0142');
+  });
+  await expect('the first of them is focused, and shown: nothing said, and how the chat comes to be', async () =>
+    (await text('.list .row.focused')).startsWith('Zofia Kellerman') && (await text('.head .who')) === 'Zofia Kellerman+1 415 555 0142 · no chat yet, made when you send',
+  );
+  await shot('newchat-found');
+  await press('Enter');
+  await expect('Enter chooses them like anyone', async () => (await people()) === 'Zofia' && (await note()) === 'Enter opens the chat, or add someone for a group');
+  await press('Enter');
+  await expect('Enter on the empty bar: a draft of the chat, in the list, the caret in its message box', async () =>
+    (await count('input.search')) === 0 &&
+    (await focused()) === 'TEXTAREA' &&
+    (await text('.head .who')) === 'Zofia Kellerman+1 415 555 0142 · no chat yet, made when you send' &&
+    (await text('.row.focused .name')).startsWith('Zofia Kellerman') &&
+    (await text('.row.focused .under')).startsWith('No chat yet · Signal'),
+  );
+  await expect('the one not chosen is gone, and nothing has been asked of core', async () => (await noChatYet()).length === 1 && (await sent('POST')).length === postsAfterGroup);
+  await shot('newchat-draft');
+  await type('hello zofia');
+  await press('Enter');
+  await expect('the first message makes the chat, in one request: who, as the platform knows them, and the words', async () => {
+    const made = (await sent('POST')).slice(postsAfterGroup) as Array<{ with?: Array<{ account?: string; id?: string }>; text?: string }>;
+    return made.length === 1 && JSON.stringify(made[0]!.with) === '[{"account":"signal","id":"@zofia.kellerman:signal"}]' && made[0]!.text === 'hello zofia';
+  });
+  await expect('the chat takes the draft\'s place: one row, its message in it, the caret still in the message box', async () =>
+    (await focused()) === 'TEXTAREA' &&
+    (await text('.head .who')) === 'Zofia Kellerman+1 415 555 0142' &&
+    (await text('.row.focused .under')).startsWith('You: hello zofia') &&
+    (await noChatYet()).length === 0 &&
+    (await page.evaluate(() => [...document.querySelectorAll('.list .row .name')].filter((n) => n.textContent!.startsWith('Zofia Kellerman')).length)) === 1,
+  );
+  await shot('newchat-made');
+  await press('Escape', 'n');
+  await type('zofia');
+  await expect('found again: the chat there now is, and the platform there is still none on', async () => {
+    const found = await noChatYet();
+    return found.length === 1 && found[0]!.startsWith('No chat yet · WhatsApp') && (await text('.list .row.focused .under')).startsWith('You: hello zofia');
+  });
+  await press('Escape');
+  await expect('Esc: those found and not chosen are no chats at all', async () => (await count('input.search')) === 0 && (await noChatYet()).length === 0);
+  // A group with someone there is no chat with.
+  const postsAfterChat = (await sent('POST')).length;
+  await press('n');
+  await type('priyanka');
+  await expect('a stranger is found', async () => (await text('.list .row.focused')).startsWith('Priyanka Nair') && (await noChatYet()).length === 1);
+  await press('Enter');
+  await type('mara lind');
+  await expect('and someone known', async () => (await text('.list .row.focused')).startsWith('Mara Lindqvist'));
+  await press('Enter', 'Enter');
+  await expect('a draft group with both', async () => (await text('.head .who')) === 'Priyanka and MaraWhatsApp · new group, made when you send' && (await noChatYet()).length === 0);
+  await type('welcome');
+  await press('Enter');
+  await expect('made in one request: the stranger as the platform knows them, the other by their chat', async () => {
+    const made = (await sent('POST')).slice(postsAfterChat) as Array<{ with?: Array<{ account?: string; id?: string; chatId?: string }> }>;
+    return made.length === 1 && made[0]!.with?.length === 2 && made[0]!.with[0]!.id === '@priyanka.nair:whatsapp' && typeof made[0]!.with[1]!.chatId === 'string';
+  });
+  await expect('the group is there', async () => (await text('.head .who')) === 'Priyanka and MaraWhatsApp · Priyanka and Mara' && (await thread()).includes('welcome'));
+  // Dry mode: a chat cannot be made, and says so before and after.
+  await press('Escape', '/');
+  await type('>dry');
+  await press('Enter');
+  await expect('dry again', async () => (await status()).includes('dry'));
+  await press('n');
+  await type('quintana');
+  await expect('found in dry mode too: looking is only reading', async () => (await noChatYet()).length === 1);
+  await press('Enter', 'Enter');
+  await expect('the draft says a chat is made in live mode', async () => (await text('.head .who')) === 'Tomás Quintana@tomasq · no chat yet, made when you send in live mode');
+  await type('hola');
+  await press('Enter');
+  await expect('sent in dry mode: not made, said why, and the words are back in the message box', async () =>
+    (await page.evaluate(() => document.body.textContent!.includes('the chat was not made: a new chat is made in live mode only'))) && (await box()) === 'hola' && (await noChatYet()).length === 1,
+  );
+  await shot('newchat-dry');
+  await press('ControlOrMeta+a', 'Backspace', 'Escape', 'j');
+  await expect('emptied and left, the draft is gone', async () => (await noChatYet()).length === 0);
+  await press('n', 'Escape');
+  await expect('Esc calls a new chat off', async () => (await count('input.search')) === 0 && (await focused()) === 'BODY');
+  await press('/');
+  await expect('and search is just search again', async () => (await page.evaluate(() => document.querySelector<HTMLInputElement>('input.search')?.placeholder)) === 'Search');
+  await press('Escape');
+
   // ── An empty inbox is empty, and search still reaches the rest ──
   await page.goto(url.replace('?mock', '?mock=empty'));
   await expect('status line says dry', async () => (await status()) === 'dry');

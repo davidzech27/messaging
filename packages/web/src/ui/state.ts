@@ -1,5 +1,5 @@
 /** What is focused and what the status line says. Plain state; no framework, no network. */
-import type { Chat, Message, SearchResponse } from '@bxs/contract';
+import type { Chat, Message, SearchResponse, NewChatMember } from '@bxs/contract';
 import { cell } from '../cell.ts';
 import { hintsFor, listFor, peopleOf, personKey, platformRank } from '../model.ts';
 import { chats, paging } from '../store.ts';
@@ -116,6 +116,28 @@ export function infoFor(chatId: string | null): InfoCardState | null {
 
 /** The chat whose person is being merged with whoever search finds next. Null when search is just search. */
 export const merging = cell<string | null>(null);
+
+/**
+ * The people chosen so far for a new chat, while search is finding more
+ * ("New chat with…"): the chat each was found by, or for someone there is no
+ * chat with yet, the draft that stands for them. Null when search is just search.
+ */
+export const grouping = cell<Chat[] | null>(null);
+
+/**
+ * A chat held here only, not made yet: it is made when its first message is
+ * sent. While it is only something search found (nobody has chosen it), its
+ * view is 'archive', which keeps it out of the list.
+ */
+export function isDraftChat(chatId: string | null | undefined): boolean {
+  return chatId?.startsWith('draft:') === true;
+}
+
+/** Who is in each chat not made yet, as core is to be told. */
+export const draftMembers = new Map<string, NewChatMember[]>();
+
+/** A draft chat was made for real by its first message: `from` is the draft, `to` the chat. */
+export const madeChat = cell<{ from: string; to: string } | null>(null);
 
 /** The chat a person's row shows: the platform they were left on, else the most recently active. */
 function showing(group: readonly Chat[]): Chat {

@@ -1,4 +1,6 @@
 import { People } from './people.ts';
+import { Contacts } from './contacts.ts';
+import { NewChats } from './newchat.ts';
 import { CONTRACT_VERSION, type Mode, type Settings, type SettingsPatch, type Status } from '@bxs/contract';
 import { type BeeperPort, noTokenPort } from './beeper/port.ts';
 import { sdkPort } from './beeper/sdk.ts';
@@ -47,6 +49,8 @@ export class Core {
   readonly outbox: Outbox;
   readonly triage: Triage;
   readonly people: People;
+  readonly contacts: Contacts;
+  readonly newChats: NewChats;
   readonly messages: Messages;
   readonly threads: Threads;
   readonly search: Search;
@@ -76,9 +80,11 @@ export class Core {
     }));
     this.triage = new Triage(store, ops);
     this.people = new People(store);
+    this.contacts = new Contacts(port, store, clock);
     this.messages = new Messages(store, ops, gate, projector.isSelf, () => this.settings().undoSendMs);
     this.threads = new Threads(store, sync);
     this.search = new Search(store, sync);
+    this.newChats = new NewChats(port, store, gate, ingest, this.messages, projector);
 
     ingest.hooks = { isSelf: projector.isSelf, adoptEcho: (unit, message) => sender.adoptEcho(unit, message) };
     store.finalizer = (unit) => this.finalize(unit);

@@ -220,6 +220,29 @@ for it.
   the note (Esc stops). `m` and `x` do what they do without the card (below),
   `x` on the platform focus is on if it is on one. The card says none of its
   keys: like everything else, they are in the key list (`?`).
+- **A new chat** (`n`): search opens ("New chat with…"). Besides the chats
+  search always finds, it finds people there is no chat with yet: Beeper's
+  contacts on every connected account, each a row saying "No chat yet", the
+  platform and how they are reached there (someone on two platforms is two
+  rows). They come a moment after the chats, under them. Only `n` asks for
+  them: `/` stays a search of what is held. Looking is a read, but for a phone
+  number, an email address or an @username Beeper also asks the platform
+  whether that person is on it.
+  Enter on someone found puts them in the bar as a chip and empties it for the
+  next; Backspace at the start takes the last one out. Enter on an empty bar:
+  with one person chosen, their chat is on screen (a draft of it, when there is
+  none yet); with two or more, a draft of a group. Either way the caret is in
+  the message box. A group is on one platform: the first, in the order of
+  platforms, that everyone chosen is on, and someone on none of those is
+  refused, with why. A draft is held by the browser alone: its row and header
+  say "no chat yet" or "new group", and the platform is asked to make it only
+  when its first message is sent (`POST /api/chats`). Left with nothing written
+  in it, it is gone.
+  **A chat is made in live mode only.** A dry run has no chat to try the
+  message on, so core refuses, the header of the draft says "in live mode"
+  beforehand, and the words go back into the message box. With live kept to a
+  list of chats (`BXS_LIVE_CHATS`) it is refused too: a chat that does not
+  exist yet is on no list.
 - **Merge and split** (`m`, `x`): on the chat row, among the messages, and in
   the card alike. `m` merges this person with another: search opens ("Merge
   with…") and Enter on whoever is found makes the two one person. `x` splits
@@ -569,6 +592,7 @@ Focus is always in exactly one of three places.
 | `r` | reply: to the thread the message is part of (it opens); to the message itself if it is in none (the quote above the box) |
 | `H` `L` | the previous, next platform of the person on screen, round and round |
 | `i` | the card (platforms or people, labels, notes), over the thread: tap to keep it up (then `j` `k` move, Enter types, Esc closes), hold to peek |
+| `n` | a new chat (search finds who is in it, also people with no chat yet; one is a chat, more a group; made when its first message is sent, in live mode) |
 | `m` `x` | merge this person with another (search finds who); split the platform showing off as a person of its own |
 | `f` | react. Tap: the choices open (`h` `l` move, `k` goes up to who reacted, `j` back down, Enter gives, `1`-`6`, or type any emoji). Hold: move, and letting go gives |
 | `e` | edits. On a message of yours that can be edited: edit it in the message box (Enter saves, Esc cancels), with what it said before shown above it meanwhile. On any other message: what it said before, above it; again, or Esc, to put it away |
