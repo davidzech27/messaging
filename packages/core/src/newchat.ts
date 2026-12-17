@@ -69,7 +69,7 @@ export class NewChats {
     const members = this.members(req.with);
     if (!this.gate.isOpen()) throw new ApiError('conflict', 'a new chat is made in live mode only: there is nothing to try it on in a dry run');
     // Live kept to a list of chats (BXS_LIVE_CHATS): a chat that does not exist yet is on no list. The guarded fetch refuses it too.
-    if ((this.gate as { liveChats?: unknown }).liveChats) throw new ApiError('conflict', 'a new chat is not made while live is kept to a list of chats');
+    if (this.gate.liveChats !== null) throw new ApiError('conflict', 'a new chat is not made while live is kept to a list of chats');
     let made: BChat;
     try {
       made = await this.port.createChat(members[0]!.account, members.map((m) => m.id));

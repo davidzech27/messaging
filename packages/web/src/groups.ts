@@ -42,7 +42,7 @@ function blank(like: Pick<Chat, 'id' | 'title' | 'network' | 'kind' | 'handle' |
   };
 }
 
-const CAN = { send: true, reply: false, react: false, edit: false, delete: false };
+const CAN: Chat['can'] = { send: true, reply: false, react: false, edit: false, delete: false, deleteWithin: null };
 
 /** Drafts that are only something search found: nobody chose them, nothing is written in them. */
 function unchosen(): Chat[] {
@@ -72,7 +72,7 @@ export function foundPeople(contacts: readonly Contact[]): Chat[] {
       continue;
     }
     const draft: Chat = {
-      ...blank({ id, title: contact.name, network: contact.network, kind: 'dm', handle: contact.handle, can: { ...CAN } as Chat['can'] }),
+      ...blank({ id, title: contact.name, network: contact.network, kind: 'dm', handle: contact.handle, can: { ...CAN } }),
       view: 'archive',
       archived: true,
       lastActivity: 0,

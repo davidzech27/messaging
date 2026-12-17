@@ -63,4 +63,19 @@ describe('the SDK adapter: contacts and a new chat', () => {
     expect((refused as BeeperError).status).toBe(400);
     gate.setMode('dry');
   });
+
+  test('live kept to a list of chats: the guarded fetch refuses a new chat, which is on no list, and a lookup still passes', async () => {
+    const listed = new Gate(openDb(':memory:').sql, false, ['!some-chat:fake']);
+    listed.setMode('live');
+    const only = sdkPort({ baseUrl: fake.url, token: fake.token, gate: listed, log: silentLogger });
+    const account = (await only.listAccounts())[0]!.accountID;
+    const before = (await writes()).length;
+    expect((await only.searchContacts(account, 'wren adler')).length).toBe(1);
+    const err = await only.createChat(account, [`@wren.adler:${account}`]).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect((err as BeeperError).kind).toBe('gate');
+    expect((await writes()).length).toBe(before);
+  });
 });

@@ -58,6 +58,17 @@ describe('a new chat, made with its first message', () => {
     expect(rig.beeper.writes).toEqual([]);
   });
 
+  test('live kept to a list of chats (BXS_LIVE_CHATS): a new chat is on no list, so it is refused and Beeper is asked for nothing', async () => {
+    const rig = await makeRig({ seed: world, config: { liveChats: ['held'] } });
+    await rig.live();
+    const res = await rig.call('POST', '/api/chats', { clientId: 'client-0010', with: [ada], text: 'hello' });
+    expect([res.status, res.body.error.code]).toEqual([409, 'conflict']);
+    const empty = await makeRig({ seed: world, config: { liveChats: [] } });
+    await empty.live();
+    expect((await empty.call('POST', '/api/chats', { clientId: 'client-0011', with: [{ chatId: 'held' }], text: 'hello' })).status).toBe(409);
+    expect([...rig.beeper.writes, ...empty.beeper.writes]).toEqual([]);
+  });
+
   test('live: one person is a one-to-one chat, its first message sent like any other; asked again, nothing new', async () => {
     const rig = await makeRig({ seed: world });
     await rig.live();
